@@ -1,0 +1,40 @@
+# MELEE64 build output (Makefile; `make clean` removes it)
+
+# The disk image melee64.d64 (`make d64`) is kept in git on purpose: it is
+# small, and players can download it and start it in an emulator.
+!/melee64.d64
+
+# C64 programs (melee64.prg, the packed melee64p.prg, the benchmark
+# builds), linker maps and label files, objects
+/*.prg
+/*.map
+/*.lbl
+*.o
+
+# race code overlays (`make ovl`; the benchmarks' own in ovl_<build>/,
+# tools/raceprof.sh's in ovl_rprof/); they are on the d64
+/ovl/
+/ovl_*/
+# the benchmarks' disks (vice-bench, vice-fps, vice-rchk, vice-race,
+# tools/raceprof.sh)
+/melee64_*.d64
+
+# host programs
+/viciitest
+/test_physics
+/test_menu
+/test_fuzz
+/test_pipeline
+/game_main_host
+/vicshow
+/vicdump
+# the sanitizer builds (make sanitize)
+/san/
+
+# frames, screenshots and contact sheets written by the tests and tools
+/*.pbm
+/*.ppm
+/*.png
+
+# MP3 previews of the SID music (large; listening reference only)
+/rawmusic/*.mp3

@@ -1,0 +1,53 @@
+The Ditties are the little snippets that are heard when a ship is victorious in combat.
+
+Androsynth andditty.mod
+
+Arilou ariditty.mod
+
+Kohr-Ah bladitty.mod
+
+Chenjesu cheditty.mod
+
+Chmmr chmditty.mod
+
+Druuge druditty.mod
+
+Human humditty.mod
+
+Ilwrath ilwditty.mod
+
+Melnorme melditty.mod
+
+Mmrnmhrm mmrditty.mod
+
+Mycon mycditty.mod
+
+Orz orzditty.mod
+
+Pkunk pkuditty.mod
+
+Precursor ship (Vindicator) sisditty.mod
+
+Shofixti shoditty.mod
+
+Slylandro slyditty.mod
+
+Spathi spaditty.mod
+
+Supox supditty.mod
+
+Syreen syrditty.mod
+
+Thraddash thrditty.mod
+
+Umgah umgditty.mod
+
+Ur-Quan (Kzer-Za) urqditty.mod
+
+Utwig utwditty.mod
+
+Vux vuxditty.mod
+
+Yehat yehditty.mod
+
+Zoq-Fot-Pik zoqditty.mod

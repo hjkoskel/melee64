@@ -1,0 +1,140 @@
+;
+;  disk_c64.s - load a file with the KERNAL while the game runs with the
+;  KERNAL banked out (race64.h code slots, the ships' sprites).
+;
+;  The game owns all of zero page and $0200-$03FF (cc65 and LOWBSS,
+;  melee64.cfg), and runs its raster IRQ with the ROMs out.  For the load
+;  it stops that IRQ, saves zero page and $0200-$03FF to the hidden
+;  screen ($C400-$C6FF; the caller shows screen A and redraws all after),
+;  banks the KERNAL in, restores its vectors (RESTOR) and loads with
+;  messages off.  Then everything goes back.  Plain KERNAL LOAD: works
+;  with any drive, and cartridge / JiffyDOS / SD2IEC fast loaders speed it
+;  up on their own.
+;
+
+        .export _disk_load, _disk_device, _disk_status
+
+SAVE    = $C400                     ; hidden screen B (render64.h)
+
+RESTOR  = $FD15
+SETMSG  = $FF90
+SETLFS  = $FFBA
+SETNAM  = $FFBD
+LOAD    = $FFD5
+
+        .importzp ptr1
+        .import _dig_stop           ; digi_c64.s
+
+        .data
+_disk_device:   .byte 8             ; main_c64.c: the boot drive ($BA)
+
+        .bss
+dl_name:    .res 2
+dl_addr:    .res 2
+dl_len:     .res 1
+dl_err:     .res 1
+_disk_status: .res 1                ; KERNAL status ($90) of the last load
+
+        .code
+; ph_u8 __fastcall__ disk_load (const char *name, ph_u16 addr):
+; load file `name` (PETSCII, NUL-terminated) to addr, or to the address
+; in its first two bytes if addr is 0.  Returns 0, or the KERNAL error
+; (4 = file not found, 5 = device not present, ...).
+        .import popax
+_disk_load:
+        pha
+        txa
+        pha
+        jsr _dig_stop               ; no NMI while the KERNAL is in
+        pla
+        tax
+        pla
+        sta dl_addr
+        stx dl_addr+1
+        jsr popax
+        sta dl_name
+        stx dl_name+1
+        sta ptr1
+        stx ptr1+1
+        ldy #0
+:       lda (ptr1),y
+        beq :+
+        iny
+        bne :-
+:       sty dl_len
+
+        sei
+        lda #0                      ; raster IRQ off
+        sta $D01A
+        lda #$FF
+        sta $D019
+        ldx #2                      ; save zero page, $0200-$03FF
+:       lda $00,x
+        sta SAVE,x
+        inx
+        bne :-
+:       lda $0200,x
+        sta SAVE + $100,x
+        lda $0300,x
+        sta SAVE + $200,x
+        inx
+        bne :-
+        lda #0                      ; then clear it: the KERNAL reads its
+:       sta $0200,x                 ; variables there (in the game's data
+        sta $0300,x                 ; meanwhile), e.g. the serial code
+        inx                         ; waits while the RS-232 flags at
+        bne :-                      ; $02A1 are set: forever
+
+        lda #$36                    ; KERNAL + I/O in, BASIC out
+        sta $01
+        jsr RESTOR                  ; KERNAL vectors $0314-$0333
+        lda #0
+        sta $90                     ; status
+        sta $98                     ; no open files
+        jsr SETMSG                  ; no "SEARCHING / LOADING"
+        lda dl_len
+        ldx dl_name
+        ldy dl_name+1
+        jsr SETNAM
+        lda dl_addr                 ; SA 0: to addr, 1: the file's own
+        ora dl_addr+1
+        cmp #1
+        lda #0
+        rol a
+        eor #1
+        tay
+        lda #1
+        ldx _disk_device
+        jsr SETLFS
+        lda #0                      ; load, not verify
+        ldx dl_addr
+        ldy dl_addr+1
+        jsr LOAD
+        bcs :+
+        lda #0
+:       sta dl_err
+        lda $90
+        sta _disk_status
+
+        sei
+        lda #$35                    ; KERNAL out again (irq_c64.s)
+        sta $01
+        ldx #2
+:       lda SAVE,x
+        sta $00,x
+        inx
+        bne :-
+:       lda SAVE + $100,x
+        sta $0200,x
+        lda SAVE + $200,x
+        sta $0300,x
+        inx
+        bne :-
+        lda #$FF
+        sta $D019
+        lda #1                      ; raster IRQ on
+        sta $D01A
+        cli
+        lda dl_err
+        ldx #0
+        rts

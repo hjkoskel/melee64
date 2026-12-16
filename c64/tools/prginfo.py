@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""prginfo.py PRG MAP - print MELEE64 memory usage and fail if the program
+(code+data+BSS+stack) would reach VIC bank 3 at $C000."""
+import re
+import sys
+
+prg, mapf = sys.argv[1], sys.argv[2]
+data = open(prg, "rb").read()
+load = data[0] | (data[1] << 8)
+end = load + len(data) - 2
+text = open(mapf).read()
+segs = {}
+for m in re.finditer(r"^(\w+)\s+([0-9A-F]{6})\s+([0-9A-F]{6})\s+([0-9A-F]{6})",
+                     text, re.M):
+    segs[m.group(1)] = (int(m.group(2), 16), int(m.group(3), 16))
+bss = segs.get("BSS", (end, end))
+print("melee64.prg: load $%04X, file end $%04X (%d bytes)" % (load, end, len(data) - 2))
+for k in ("CODE", "RODATA", "DATA", "BSS"):
+    if k in segs:
+        a, b = segs[k]
+        print("  %-7s $%04X-$%04X %6d bytes" % (k, a, b, b - a + 1))
+free = 0xC000 - (bss[1] + 1)
+print("  free RAM up to $C000 (VIC bank 3): %d bytes" % free)
+print("  C stack $0700-$07FF (game/stack_c64.s)")
+if "LOWBSS" in segs:
+    a, b = segs["LOWBSS"]
+    print("  LOWBSS  $%04X-$%04X %6d bytes, %d free" % (a, b, b - a + 1, 0x0700 - (b + 1)))
+if "HIBSS" in segs:
+    a, b = segs["HIBSS"]
+    print("  HIBSS   $%04X-$%04X %6d bytes (RAM under the KERNAL), %d free"
+          % (a, b, b - a + 1, 0xFFFA - (b + 1)))
+if free < 0:
+    sys.exit("ERROR: program overlaps VIC bank 3 ($C000)")

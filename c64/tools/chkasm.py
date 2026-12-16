@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""chkasm.py - check the assembler's copies of C constants (make chkasm).
+
+The 6502 files (game/*.s) name struct offsets, sizes, enum values and
+flags as constants ("E_X = 19").  Each must equal the C (cc65's layout
+on the C64, not the host's):
+
+  - every "NAME = value" line with a plain number in game/*.s is looked
+    up in TABLE below (by "file:NAME" first, then "NAME");
+  - a C expression is checked by compiling a file of
+    typedef char chk[1 / !((expr) - value)] with cc65 -t c64 (division
+    by zero on a mismatch; cc65 takes no comparison as a constant);
+  - "=FILE:MACRO" compares with a #define in a .c file (not a header);
+  - None: a constant of the assembler's own (hardware, local).
+
+A constant that is in no list fails too: add it, so the table stays
+complete.  Exit status 1 on any mismatch.
+"""
+import glob
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+E = "offsetof (b64_element, %s)"
+S = "offsetof (b64_ship, %s)"
+D = "offsetof (b64_ship_desc, %s)"
+B = "offsetof (b64_battle, %s)"
+V = "offsetof (ph_velocity, %s)"
+EV = "offsetof (b64_element, vel) + offsetof (ph_velocity, %s)"
+
+TABLE = {
+    # b64_element
+    "E_TYPE": E % "type", "E_SIDE": E % "side", "E_FLAGS": E % "flags",
+    "W_FLAGS": E % "flags", "E_RADIUS": E % "radius", "E_ANGLE": E % "angle",
+    "E_SHAPE": E % "shape", "E_COLOR": E % "color", "E_AUX": E % "aux",
+    "W_AUX": E % "aux", "E_PX": E % "px", "EL_PX": E % "px", "E_PY": E % "py",
+    "E_LIFE": E % "life", "W_LIFE": E % "life", "E_X": E % "x", "E_Y": E % "y",
+    "E_VEL": E % "vel",
+    "E_VECTOR_W": EV % "vector_w", "E_VECTOR_H": EV % "vector_h",
+    "E_FRACT_W": EV % "fract_w", "E_FRACT_H": EV % "fract_h",
+    "E_ERROR_W": EV % "error_w", "E_ERROR_H": EV % "error_h",
+    "E_INCR_W": EV % "incr_w", "E_INCR_H": EV % "incr_h",
+    "EL_SIZE": "sizeof (b64_element)", "MAX_EL": "B64_MAX_ELEMENTS",
+    # ph_velocity
+    "V_TRAVEL": V % "travel_angle", "V_VEC_W": V % "vector_w",
+    "V_FRACT_W": V % "fract_w", "V_ERR_W": V % "error_w",
+    "V_INCR_W": V % "incr_w", "V_SIZE": "sizeof (ph_velocity)",
+    "VEL_SIZE": "sizeof (ph_velocity)",
+    # b64_ship (several files use their own prefix)
+    "SHIP_SIZE": "sizeof (b64_ship)",
+    "S_TYPE": S % "type", "S_ELEM": S % "elem", "S_ELEM_T": S % "elem",
+    "S_ACTIVE": S % "active", "S_ACTIVE_W": S % "active",
+    "A_ACTIVE": S % "active", "P_ACTIVE": S % "active",
+    "S_CREW": S % "crew", "S_ENERGY": S % "energy", "S_ENERGY_P": S % "energy",
+    "P_ENERGY": S % "energy",
+    "S_FACING": S % "facing", "S_FACING_T": S % "facing", "A_FACING": S % "facing",
+    "S_STATUS": S % "status", "S_STATUS_T": S % "status", "P_STATUS": S % "status",
+    "P_PREV": S % "prev_input", "S_ECNT": S % "energy_counter",
+    "P_WCNT": S % "weapon_counter", "P_SCNT": S % "special_counter",
+    "S_TURNW": S % "turn_wait", "S_THRUSTW": S % "thrust_wait",
+    "S_SHIELD": S % "shield", "P_SHIELD": S % "shield",
+    "S_CLOAKED": S % "cloaked", "P_CLOAKED": S % "cloaked",
+    "S_GLORY": S % "glory",
+    "S_HYPER": S % "hyper", "S_HYPER_W": S % "hyper", "A_HYPER": S % "hyper",
+    "S_BOOM": S % "boom", "S_BOOM_W": S % "boom", "A_BOOM": S % "boom",
+    "P_BOOM": S % "boom",
+    "S_FLEETCNT": S % "fleet_count", "S_FLEETNXT": S % "fleet_next",
+    # b64_ship_desc
+    "D_MAXEN": D % "max_energy", "D_REGEN": D % "energy_regen",
+    "D_EWAIT": D % "energy_wait", "D_MAXT": D % "max_thrust",
+    "D_INC": D % "thrust_inc", "D_TURNW": D % "turn_wait",
+    "D_THRUSTW": D % "thrust_wait", "PD_WWAIT": D % "weapon_wait",
+    "PD_SWAIT": D % "special_wait", "PD_WCOST": D % "weapon_cost",
+    "PD_SCOST": D % "special_cost", "D_FLAGS": D % "flags",
+    # b64_battle
+    "SHIPS": B % "ship", "B_PLANET": B % "planet", "B_SFX": B % "sfx",
+    "B_FRAME": B % "frame", "B_LINE": B % "line", "B_NLINES": B % "num_lines",
+    # race64.h
+    "O_TICK": "offsetof (b64_race_ops, tick)",
+    # element types, shapes, flags
+    "EL_FREE": "EL_FREE", "EL_SHIP": "EL_SHIP", "EL_PLANET": "EL_PLANET",
+    "EL_ASTEROID": "EL_ASTEROID", "EL_WEAPON": "EL_WEAPON",
+    "EL_FIGHTER": "EL_FIGHTER", "EL_BLAST": "EL_BLAST",
+    "T_WEAPON": "EL_WEAPON", "T_FIGHTER": "EL_FIGHTER",
+    "SH_ASTEROID": "SH_ASTEROID", "NUM_SHAPES": "SH_BLAST + 1",
+    "EF_FINITE": "EF_FINITE",
+    "WP_FLAGS": "EF_HOMING | EF_FADE | EF_ACCEL | EF_RACE",
+    "WP_MASK": "(1 << EL_WEAPON) | (1 << EL_FIGHTER)",
+    "DRAW_MASK": "(1 << EL_ASTEROID) | (1 << EL_WEAPON) | (1 << EL_FIGHTER)"
+                 " | (1 << EL_BLAST)",
+    "ASTEROID_SPIN": "2 * B64_ASTEROID_FRAMES",
+    "SS_AT_MAX": "SS_AT_MAX", "SS_IN_GRAVITY": "SS_IN_GRAVITY",
+    "TS_AT_MAX": "SS_AT_MAX", "TS_BEYOND": "SS_BEYOND_MAX",
+    "TS_GRAV": "SS_IN_GRAVITY",
+    "math_c64.s:IN_LEFT": "B64_LEFT", "math_c64.s:IN_RIGHT": "B64_RIGHT",
+    "IN_THRUST": "B64_THRUST", "IN_WEAPON": "B64_WEAPON",
+    "IN_SPECIAL": "B64_SPECIAL",
+    "keys_c64.s:IN_UP": "IN_UP", "keys_c64.s:IN_DOWN": "IN_DOWN",
+    "keys_c64.s:IN_LEFT": "IN_LEFT", "keys_c64.s:IN_RIGHT": "IN_RIGHT",
+    "keys_c64.s:IN_FIRE": "IN_FIRE",
+    "SFX_FIRE0": "SFX_FIRE0", "SFX_FIRE1": "SFX_FIRE1", "SFX_HIT": "SFX_HIT",
+    "SFX_BOOM": "SFX_BOOM", "SFX_SPEC": "SFX_SPECIAL",
+    "SFX_DIE0": "SFX_DIE0", "SFX_DIE1": "SFX_DIE0 * 2",
+    "SFX_SPEC1": "SFX_SPEC1",
+    # sizes and the arena
+    "ARENA_H": "B64_ARENA_H", "WORLD_H": "B64_WORLD_H",
+    "FRAMES_PER_STEP": "GAME_FRAMES_PER_STEP",
+    # colours (render64.h)
+    "COL_WHITE": "C_WHITE", "COL_YELLOW": "C_YELLOW", "COL_ORANGE": "C_ORANGE",
+    "COL_BLACK": "C_BLACK", "COL_LTBLUE": "C_LTBLUE",
+    "CH_BAR0": "CH_BAR0",
+    # #defines inside render64.c
+    "SPR_BOOM_BLOCK": "=render64.c:SPR_BOOM_BLOCK",
+    "AST_BLOCK": "=render64.c:SPR_AST_BLOCK",
+    "PIC_TOP": "=render64.c:PIC_TOP",
+    "PIC_DESC": "=render64.c:PIC_DESC",
+    "pic_c64.s:SCREEN_A": "R64_SCREEN_A",
+    "HUD_COL": "=render64.c:HUD_COL",
+    "DYN_FIRST": "=render64.c:DYN_FIRST",
+    "DYN_PER_BUFFER": "=render64.c:DYN_PER_BUFFER",
+    "DIGI_BUF": "=render64.c:DIGI_BUF",
+    "digi_c64.s:SLOT0": "RACE_SLOT0", "digi_c64.s:SLOT1": "RACE_SLOT1",
+    "TAIL_OFF": "RACE_TAIL_OFFSET",
+}
+
+# the assembler's own: hardware addresses, opcodes, local tuning
+OWN = set("""BEQ_PAGE BNE_LAST CHARSET COLRAM CIA_PA CIA_PB CRA2 ICR2 NMIVEC VOL
+V3AD V3CTRL V3FHI V3FLO V3PWHI V3PWLO V3SR SID SAVE RESTOR SETLFS SETMSG
+SETNAM LOAD STACK_TOP RASTER_LINE MAX_LAG FLIP_TOP HDR GRAV_BOX AST_FIRST
+AST_END NUM_SPR STALE ptr zdst zsrc""".split())
+
+HEADERS = """#include <stddef.h>
+#include "game/physics64.h"
+#include "game/battle64.h"
+#include "game/ships64.h"
+#include "game/race64.h"
+#include "game/input64.h"
+#include "game/render64.h"
+#include "game/game64.h"
+#include "data/font64.h"
+"""
+
+
+def number(v):
+    v = v.strip()
+    if re.fullmatch(r"\$[0-9A-Fa-f]+", v):
+        return int(v[1:], 16)
+    if re.fullmatch(r"[0-9]+", v):
+        return int(v)
+    if re.fullmatch(r"[0-9]+ *\+ *[0-9]+", v):
+        return sum(int(x) for x in v.split("+"))
+    if re.fullmatch(r"(\$[0-9A-Fa-f]+ *\| *)*\$[0-9A-Fa-f]+", v):
+        r = 0
+        for x in v.split("|"):
+            r |= int(x.strip()[1:], 16)
+        return r
+    return None                     # an expression of other symbols
+
+
+def cdefine(path, name):
+    """a #define of path (a .c file) or of its header, evaluated"""
+    for f in (path, path[:-2] + ".h"):
+        if not os.path.exists(f):
+            continue
+        for line in open(f):
+            m = re.match(r"\s*#\s*define\s+%s\s+(.+?)\s*(/\*.*)?$" % name,
+                         line)
+            if m:
+                v = m.group(1)
+                for other in re.findall(r"[A-Z_][A-Z0-9_]+", v):
+                    v = v.replace(other, str(cdefine(path, other)))
+                return int(eval(v))
+    return None
+
+
+def main():
+    checks, bad = [], 0
+    for path in sorted(glob.glob("game/*.s")):
+        f = os.path.basename(path)
+        for n, line in enumerate(open(path), 1):
+            m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([^;]*)", line)
+            if not m:
+                continue
+            name, value = m.group(1), number(m.group(2))
+            if value is None:
+                continue
+            key = f + ":" + name
+            expr = TABLE.get(key, TABLE.get(name))
+            where = "%s:%d %s = %d" % (path, n, name, value)
+            if expr is None:
+                if name not in OWN:
+                    print("unknown constant (add it to tools/chkasm.py): " + where)
+                    bad += 1
+                continue
+            if expr.startswith("="):
+                cf, macro = expr[1:].split(":")
+                want = cdefine(os.path.join("game", cf), macro)
+                if want != value:
+                    print("MISMATCH %s: %s is %s" % (where, expr[1:], want))
+                    bad += 1
+                continue
+            checks.append((where, expr, value))
+    # one C file, one typedef per check; cc65 names the failing lines
+    src = HEADERS + "".join(
+        "typedef char chk_%d[1 / !((long) (%s) - %dL)];  /* %s */\n"
+        % (i, e, v, w) for i, (w, e, v) in enumerate(checks))
+    with tempfile.TemporaryDirectory() as d:
+        c = os.path.join(d, "chkasm.c")
+        open(c, "w").write(src)
+        r = subprocess.run(["cc65", "-t", "c64", "-I.", "-o",
+                            os.path.join(d, "chkasm.s"), c],
+                           capture_output=True, text=True)
+        first = HEADERS.count("\n") + 1
+        if os.environ.get("CHKASM_RAW"):
+            print(r.stdout + r.stderr)
+        seen = set()
+        for line in (r.stdout + r.stderr).splitlines():
+            m = re.search(r"chkasm\.c[:(](\d+)", line)
+            if m and "rror" in line:
+                i = int(m.group(1)) - first
+                if i in seen:
+                    continue
+                seen.add(i)
+                if 0 <= i < len(checks):
+                    w, e, v = checks[i]
+                    print("MISMATCH %s: C says otherwise (%s)" % (w, e))
+                    bad += 1
+                    continue
+            if "rror" in line:
+                print(line)
+                bad += 1
+    print("chkasm: %d constants checked against the C (cc65 layout): %s"
+          % (len(checks), "FAILED" if bad else "all match"))
+    sys.exit(1 if bad else 0)
+
+
+main()

@@ -1,0 +1,378 @@
+;
+;  music_c64.s - the MELEE64 music player (music64.h).
+;
+;  Plays the event streams written by tools/mod2sid.py (the format is
+;  described there): one stream per SID voice, a tick per PAL frame from
+;  the raster interrupt (irq_c64.s).  No zero page: a stream byte is read
+;  through a self-modified absolute address.  The instruments are the
+;  table INSTR below, in the order of mod2sid.py's INSTR.
+;
+;  A voice that the sound effects hold (_mus_hold, frames) keeps its
+;  place in the stream but does not write the SID; its next note
+;  restores the whole voice.
+;
+;  mus_over plays a tune over the current one (a victory ditty over the
+;  battle music): the player's state is saved and comes back when the
+;  ditty has ended.
+;
+        .export _mus_start, _mus_stop, _mus_tick, _mus_wait
+        .export _mus_over, _mus_end_loop, _mus_pause
+        .export _mus_busy, _mus_hold
+
+SID = $D400
+
+        .bss
+_mus_hold:  .res 3              ; frames each voice belongs to the effects
+over:       .res 1              ; a tune plays over another (mus_over)
+saved:      .res 1              ; SAVE holds the tune under it
+paused:     .res 1              ; mus_pause
+STATE:                          ; (saved / restored as one block)
+_mus_busy:  .res 1              ; voices still playing
+v_on:       .res 3              ; the voice plays
+v_lo:       .res 3              ; stream position
+v_hi:       .res 3
+v_base_lo:  .res 3              ; tune start (jumps)
+v_base_hi:  .res 3
+v_wait:     .res 3              ; frames to the next event
+v_dur:      .res 3              ; duration of timed events
+v_ins:      .res 3              ; instrument * 4
+v_rlo:      .res 3              ; return from a part ($64 / $65)
+v_rhi:      .res 3
+STATE_LEN = * - STATE
+SAVE:       .res STATE_LEN
+tune_lo:    .res 1
+tune_hi:    .res 1
+t_note:     .res 1
+t_fhi:      .res 1
+
+        .rodata
+sid_off:    .byte 0, 7, 14
+; octave 7 (C-7 .. B-7), PAL; lower octaves shift right
+freq_lo:    .byte $39, $80, $45, $90, $68, $D6, $E3, $99, $00, $24, $10, $FF
+freq_hi:    .byte $8B, $93, $9C, $A5, $AF, $B9, $C4, $D0, $DD, $EA, $F8, $FF
+; wave (with gate), attack/decay, sustain/release, pulse width high
+INSTR:
+        .byte $41, $09, $00, $06    ; 0 pluck: pulse, short decay
+        .byte $21, $48, $A9, $00    ; 1 brass: sawtooth, swell
+        .byte $21, $8A, $A8, $00    ; 2 strings: sawtooth, slow attack
+        .byte $41, $0A, $40, $04    ; 3 bass: narrow pulse
+        .byte $81, $08, $00, $00    ; 4 noise: drums
+        .byte $81, $04, $00, $00    ; 5 hihat
+        .byte $41, $2A, $86, $08    ; 6 lead: square, sustained
+        .byte $11, $0B, $00, $00    ; 7 bell: triangle, long decay
+
+        .code
+
+; void __fastcall__ mus_start (const unsigned char *tune): A/X = tune
+_mus_start:
+        sei
+        ldy #0
+        sty over
+        sty saved
+start:  sta tune_lo
+        stx tune_hi
+        jsr silence
+        lda tune_lo
+        ora tune_hi
+        beq @out                ; NULL: stop
+        lda tune_lo
+        sta rd+1
+        lda tune_hi
+        sta rd+2
+        ldx #0                  ; header: 3 offsets
+        ldy #0
+@voice: jsr rdbyte              ; lo
+        sta t_note
+        jsr rdbyte              ; hi
+        sta t_fhi
+        lda #0
+        sta v_on,x
+        lda t_note
+        ora t_fhi
+        beq @next               ; voice unused
+        lda t_note
+        clc
+        adc tune_lo
+        sta v_lo,x
+        lda t_fhi
+        adc tune_hi
+        sta v_hi,x
+        lda tune_lo
+        sta v_base_lo,x
+        lda tune_hi
+        sta v_base_hi,x
+        lda #1
+        sta v_on,x
+        sta v_wait,x            ; the first tick reads its events
+        sta v_dur,x
+        lda #0
+        sta v_ins,x
+        inc _mus_busy
+@next:  inx
+        cpx #3
+        bne @voice
+@out:   cli
+        rts
+
+; void __fastcall__ mus_over (const unsigned char *tune): play a tune
+; over the current one, which resumes when it ends
+_mus_over:
+        sei
+        sta tune_lo
+        stx tune_hi
+        lda #1
+        sta over
+        lda saved               ; a ditty over a ditty: keep the first save
+        bne @go
+        lda _mus_busy
+        beq @go                 ; nothing under it
+        ldy #STATE_LEN - 1
+:       lda STATE,y
+        sta SAVE,y
+        dey
+        bpl :-
+        lda #1
+        sta saved
+@go:    lda tune_lo
+        ldx tune_hi
+        jmp start
+
+; void mus_end_loop (void): the looping tune stops (the end of a battle);
+; a tune played over it (a ditty) ends normally
+_mus_end_loop:
+        sei
+        lda #0
+        sta saved
+        lda over
+        bne :+
+        jsr silence
+:       cli
+        rts
+
+; void __fastcall__ mus_pause (unsigned char on): stop / go on (around
+; a disk load, which stops the raster IRQ: no note may hang meanwhile)
+_mus_pause:
+        sei
+        sta paused
+        tax
+        beq @out
+        ldx #2
+:       lda #0
+        sta _mus_hold,x         ; (gate_off leaves a held voice alone)
+        jsr gate_off
+        dex
+        bpl :-
+@out:   cli
+        rts
+
+; read the byte at rd+1/rd+2 and step on (header)
+rdbyte: jsr rd
+        inc rd+1
+        bne :+
+        inc rd+2
+:       rts
+rd:     lda $FFFF
+        rts
+
+; void mus_wait (void): until a tune played over another (a ditty) has
+; ended.  In assembler: cc65's optimizer reads a "volatile" variable
+; once, so a C loop would never end.
+_mus_wait:
+        lda over
+        bne _mus_wait
+        rts
+
+; void mus_stop (void)
+_mus_stop:
+        sei
+        lda #0
+        sta over
+        sta saved
+        jsr silence
+        cli
+        rts
+
+; all voices off (gate off where the music owns the voice)
+silence:
+        ldx #2
+:       lda v_on,x
+        beq @n
+        jsr gate_off
+@n:     lda #0
+        sta v_on,x
+        dex
+        bpl :-
+        lda #0
+        sta _mus_busy
+        rts
+
+; X = voice: gate off, unless the effects hold it
+gate_off:
+        lda _mus_hold,x
+        bne @out
+        ldy v_ins,x
+        lda INSTR,y
+        and #$FE
+        ldy sid_off,x
+        sta SID+4,y
+@out:   rts
+
+; one frame (raster IRQ; uses A, X, Y)
+_mus_tick:
+        lda paused
+        bne @out
+        ldx #2
+@voice: lda _mus_hold,x
+        beq :+
+        dec _mus_hold,x
+:       lda v_on,x
+        beq @next
+        dec v_wait,x
+        bne @next
+        jsr events
+@next:  dex
+        bpl @voice
+        lda _mus_busy
+        bne @out
+        sta over                ; the tune over another has ended
+        lda saved
+        beq @out
+        ldy #STATE_LEN - 1      ; the tune under it goes on
+:       lda SAVE,y
+        sta STATE,y
+        dey
+        bpl :-
+        lda #0
+        sta saved
+@out:   rts
+
+; X = voice: the next byte of its stream into A
+getb:   lda v_lo,x
+        sta @rd+1
+        lda v_hi,x
+        sta @rd+2
+        inc v_lo,x
+        bne @rd
+        inc v_hi,x
+@rd:    lda $FFFF
+        rts
+
+; X = voice: handle events up to the next timed one
+events: jsr getb
+        cmp #$60
+        bcs :+
+        jmp note
+:       cmp #$80
+        bcs ev_hi
+        sec
+        sbc #$60                ; $60..$65 -> 0..5
+        cmp #6
+        bcc :+
+        lda #5                  ; (others: return)
+:       asl a
+        tay
+        lda ev_tab+1,y
+        pha
+        lda ev_tab,y
+        pha
+        rts                     ; to the handler
+ev_tab: .word ev_off-1, wait-1, ev_end-1, ev_jump-1, ev_call-1, ev_ret-1
+
+ev_jump:
+        jsr getb                ; $63: jump to tune offset lo, hi
+        clc
+        adc v_base_lo,x
+        sta t_note
+        jsr getb
+        adc v_base_hi,x
+        sta v_hi,x
+        lda t_note
+        sta v_lo,x
+        jmp events
+ev_hi:    cmp #$C0
+        bcs ev_ins
+        and #$3F                ; duration - 1
+        clc
+        adc #1
+        sta v_dur,x
+        jmp events
+ev_call:  jsr getb                ; $64 lo hi: call the part at offset
+        clc
+        adc v_base_lo,x
+        sta t_note
+        jsr getb
+        adc v_base_hi,x
+        sta t_fhi
+        lda v_lo,x              ; return to the byte after the call
+        sta v_rlo,x
+        lda v_hi,x
+        sta v_rhi,x
+        lda t_note
+        sta v_lo,x
+        lda t_fhi
+        sta v_hi,x
+        jmp events
+ev_ret:   lda v_rlo,x             ; $65: return
+        sta v_lo,x
+        lda v_rhi,x
+        sta v_hi,x
+        jmp events
+ev_ins:   and #$1F
+        asl a
+        asl a
+        sta v_ins,x
+        jmp events
+ev_off:   jsr gate_off
+        jmp wait
+ev_end:   jsr gate_off
+        lda #0
+        sta v_on,x
+        dec _mus_busy
+        rts
+
+wait:   lda v_dur,x
+        sta v_wait,x
+        rts
+
+; A = note (0 = C-0): restart the voice
+note:   ldy _mus_hold,x
+        bne wait                ; the effects have the voice
+        ldy #7                  ; octave = 7 - shifts
+@oct:   cmp #12
+        bcc @semi
+        sbc #12
+        dey
+        bpl @oct                ; (always)
+@semi:  sty t_note              ; right shifts
+        tay
+        lda freq_hi,y
+        sta t_fhi
+        lda freq_lo,y
+        ldy t_note
+        beq @set
+@shift: lsr t_fhi
+        ror a
+        dey
+        bne @shift
+@set:   ldy sid_off,x
+        sta SID+0,y
+        lda t_fhi
+        sta SID+1,y
+        stx t_note
+        lda v_ins,x
+        tax                     ; X = instrument * 4
+        lda INSTR,x
+        and #$FE
+        sta SID+4,y             ; gate off: the envelope restarts
+        lda #0
+        sta SID+2,y
+        lda INSTR+3,x
+        sta SID+3,y
+        lda INSTR+1,x
+        sta SID+5,y
+        lda INSTR+2,x
+        sta SID+6,y
+        lda INSTR,x
+        sta SID+4,y             ; gate on
+        ldx t_note
+        jmp wait

@@ -1,0 +1,28 @@
+#!/bin/sh
+# mkd64.sh - melee64.d64: the game, then per ship its sprites (S<nn>,
+# data/ships/s<nn>.spr), digitized sounds (D<nn>, data/digi/d<nn>, and
+# E<nn>, data/digi/e<nn>, for a race with more,
+# tools/mkdigi.py) and race code (R<nn>A / R<nn>B, ovl/), see race64.h.  Needs VICE's c1541.
+# usage: tools/mkd64.sh [prg] [ovl dir] [d64]   (default melee64.prg ovl
+# melee64.d64; make d64 gives the packed melee64p.prg; the race
+# benchmark: melee64_rbench.prg ovl_rbench
+# melee64_rbench.d64)
+set -e
+PRG=${1:-melee64.prg}
+O=${2:-ovl}
+D=${3:-melee64.d64}
+c1541 -format "melee64,64" d64 $D -write $PRG melee64 >/dev/null
+for f in data/ships/s*.spr; do
+    n=$(basename "$f" .spr)
+    c1541 $D -write "$f" "$n" >/dev/null
+done
+for f in data/pics/p??; do         # loading-screen pictures (mkpic.py)
+    c1541 $D -write "$f" "$(basename "$f")" >/dev/null
+done
+for f in data/digi/d?? data/digi/e??; do
+    c1541 $D -write "$f" "$(basename "$f")" >/dev/null
+done
+for f in $O/R??A $O/R??B; do
+    c1541 $D -write "$f" "$(basename "$f" | tr '[:upper:]' '[:lower:]')" >/dev/null
+done
+c1541 $D -list 2>/dev/null | grep "blocks free"
