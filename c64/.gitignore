@@ -33,6 +33,19 @@
 /game_main_host
 /vicshow
 /vicdump
+/test_starmap
+# the event oracle (make evcheck, vice-ev)
+/evport
+/evuqm
+/ev_*.bin
+/ev_*.uqm
+/ev_*.port
+/ev_now.txt
+/evscen.h
+# UQM64's disks (make uqm64)
+/*.d81
+# the editor's compiler flags (clangd)
+/compile_flags.txt
 # the sanitizer builds (make sanitize)
 /san/
 

@@ -1,0 +1,44 @@
+# every story action, with the ship at the stars that hold events back
+new
+act TRACK_ALL
+until 2155-03-10
+activity hyper                  # the hyperspace encounter checks
+until 2155-04-01
+act ZOQFOT_ALLY                 # distress on Jul 1
+until 2155-04-10
+act SPATHI_ALLY                 # the Spathi hide on Oct 10
+until 2155-05-01
+act SHOFIXTI_RECRUIT            # back on Jul 1
+until 2155-05-15
+act PKUNK_ALLY                  # the Pkunk leave on Nov 15
+until 2155-06-25
+activity interplanetary
+star ZOQFOT                     # at the Zoq-Fot-Pik: the distress waits
+until 2155-07-12
+activity none
+star none
+until 2155-10-08
+activity interplanetary
+star SPATHI                     # at the Spathi: the shield waits
+until 2155-10-20
+activity hyper
+star none
+until 2156-01-01
+act YEHAT_REBEL
+until 2156-02-01
+act ILWRATH_DECEIVE             # to the Thraddash in 90 days
+until 2156-03-01
+act PKUNK_GO_HOME
+act THRADD_ATTACK               # at the Kohr-Ah, then home
+until 2156-06-01
+act MYCON_AMBUSH                # to Organon, losses, back
+until 2156-07-01
+act ARILOU_UMGAH
+act TRACK_ALL
+until 2157-01-01
+act UTWIG_BOMB                  # the Utwig and Supox fight the Kohr-Ah
+until 2157-06-01
+act SLY_DESTRUCT                # the Slylandro ramp down
+until 2159-02-10
+activity none
+until 2161-06-01                # the Kohr-Ah win a year late (Utwig)

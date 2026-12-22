@@ -1,0 +1,4 @@
+# no story: the races grow, the Arilou portal opens and closes, the
+# Slylandro ramp up, the Kohr-Ah win (Feb 17, 2159) and start the genocide
+new
+until 2160-01-01

@@ -1,0 +1,13 @@
+# the Kohr-Ah genocide: held back a week at the Sa-Matra, then on until
+# every sphere is gone
+new
+act TRACK_ALL
+act ZOQFOT_ALLY
+act SPATHI_ALLY
+until 2159-02-14
+activity interplanetary
+star SAMATRA
+until 2159-03-01
+activity hyper
+star none
+until 2166-01-01

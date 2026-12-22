@@ -10,7 +10,9 @@
  *                loader and the unpacker; installed by the boot program
  *                (game/boot_c64.s), never overwritten
  *    RES_STATE   the state the programs hand to each other (res_state
- *                below), later the whole game state
+ *                below)
+ *    RES_GAME    the UQM game: flags, clock, events, fleets (uqm_game,
+ *                game/gstate64.h)
  *
  *  A program switches mode by setting g_res.next and calling
  *  res_switch(): the resident code loads that program's file from the
@@ -31,6 +33,7 @@
 
 #define RES_BASE   0xB300u          /* the resident code (1.25 KB)     */
 #define RES_STATE  0xB800u          /* the resident state (2 KB)       */
+#define RES_GAME   0xBA00u          /* the UQM game state (gstate64.h) */
 #define RES_END    0xC000u
 
 /* the resident code's entry points (a JMP table at RES_BASE) */
@@ -40,7 +43,8 @@
 /* the mode programs (res_c64.s: their file names, in this order) */
 #define PRG_ID_MELEE   0
 #define PRG_ID_BATTLE  1
-#define PRG_ID_COUNT   2
+#define PRG_ID_STARMAP 2
+#define PRG_ID_COUNT   3
 
 #define RES_LOG_N  8
 #define RES_TEST_DONE 0xAA
@@ -72,6 +76,7 @@ typedef struct res_state
     ph_u8 fast;
     ph_u8 melee_ok;                 /* melee holds a SuperMelee set-up */
     b64_menu melee;                 /* SuperMelee: mode, fleets, seed  */
+    ph_u8 game_ok;                  /* RES_GAME holds a UQM game       */
 } res_state;
 
 #ifdef __CC65__

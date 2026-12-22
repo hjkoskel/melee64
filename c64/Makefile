@@ -52,7 +52,8 @@ all: test prg prgs
 
 # --- host ---------------------------------------------------------------
 
-test: viciitest test_physics test_menu test_fuzz game_main_host c64check chkasm
+test: viciitest test_physics test_menu test_fuzz game_main_host c64check chkasm \
+      uqm-test
 	./viciitest
 	./test_physics
 	./test_menu
@@ -91,6 +92,12 @@ sanitize:
 	$(SAN_DIR)/game_main_host bench race1
 	$(SAN_DIR)/game_main_host bench race2
 	$(SAN_DIR)/game_main_host races
+	$(CC) $(SANFLAGS) -o $(SAN_DIR)/test_starmap test_starmap.c \
+	    game/smtest64.c game/starmap64.c game/bitmap64.c $(GSTATE_SRC)
+	$(SAN_DIR)/test_starmap
+	$(CC) $(SANFLAGS) -I$(EV_DIR) -o $(SAN_DIR)/evport $(EV_PORT_SRC)
+	$(MAKE) --no-print-directory $(EV_BINS)
+	for s in $(EV_BINS); do $(SAN_DIR)/evport $$s -q || exit 1; done
 	@echo "sanitize: no memory errors or undefined behaviour found"
 
 viciitest: viciitest.c vicii.c vicii.h
@@ -121,7 +128,9 @@ vicdump: vicdump.c display_host.c vicii.c
 
 # every game source must also compile with cc65
 c64check:
-	@for f in $(GAME_SRC) $(RACE_SRC) game/input_c64.c display_c64.c game/main_c64.c; do \
+	@for f in $(GAME_SRC) $(RACE_SRC) game/input_c64.c display_c64.c game/main_c64.c \
+	          $(GSTATE_SRC) game/starmap64.c game/bitmap64.c game/smtest64.c \
+	          game/main_starmap.c; do \
 	    cc65 -t c64 -O -I. -o /dev/null $$f || exit 1; done; \
 	 echo "cc65 (C64) portability check: OK"
 
@@ -325,6 +334,140 @@ vice-switch-kernal: melee64_switch.d64
 %.pk: %.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
 	$(PYTHON) tools/pack.py --stream $(RES_BASE) $< $@
 
+# --- UQM64 (C64FULLUQMPORT.md): the full game ----------------------------
+#
+#   make uqm64          uqm64.d81 (the full game's format, section 4): the
+#                       boot, which starts STARMAP, and the programs so far
+#   make run-uqm64      ... in VICE (1581)
+#   make uqm-test       host (part of make test): the port's events give
+#                       the hashes evcheck recorded; the starmap renders
+#   make evcheck        host: the port's events against UQM's own clock.c
+#                       and gameev.c, every day (tools/evoracle; needs
+#                       ../uqm)
+#   make vice-ev        C64: the port's events against the host's
+#   make vice-starmap   C64: the starmap's renders against the host's
+#                       (-prof: and the cycles of sm_draw's parts)
+#   make uqm-data       data/state64.h, stars64.h, fleet64.h, tiny64.h
+#                       anew from ../uqm
+UQM_DIR     = ../uqm
+UQM_ASM     = game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
+              game/music_c64.s game/keys_c64.s game/kbd_c64.s game/bm_c64.s
+GSTATE_SRC  = game/gstate64.c game/gnew64.c game/clock64.c game/gameev64.c
+UQM_DATA    = data/state64.h data/stars64.h data/fleet64.h data/tiny64.h
+STARMAP_SRC = game/main_starmap.c game/starmap64.c game/bitmap64.c \
+              game/input_c64.c $(GSTATE_SRC) $(UQM_ASM)
+
+starmap.prg: $(STARMAP_SRC) $(GAME_HDR) $(UQM_DATA) prg.cfg
+	$(CL65) $(PRG_FLAGS) -DPRG_STARMAP --asm-define NO_BATTLE \
+	    -m starmap.map -Ln starmap.lbl -o $@ $(STARMAP_SRC)
+	@rm -f game/*.o *.o
+	@$(PYTHON) tools/prginfo.py $@ starmap.map $(RES_BASE)
+
+# the render check (SM_RCHK: game/smtest64.c instead of the player)
+starmap_t.prg: $(STARMAP_SRC) game/smtest64.c $(GAME_HDR) $(UQM_DATA) prg.cfg
+	$(CL65) $(PRG_FLAGS) -DPRG_STARMAP -DSM_RCHK --asm-define NO_BATTLE \
+	    -m starmap_t.map -Ln starmap_t.lbl -o $@ $(STARMAP_SRC) \
+	    game/smtest64.c
+	@rm -f game/*.o *.o
+
+# ... with SM_PROF: the cycles of sm_draw's parts too (vice-starmap-prof)
+starmap_p.prg: $(STARMAP_SRC) game/smtest64.c $(GAME_HDR) $(UQM_DATA) prg.cfg
+	$(CL65) $(PRG_FLAGS) -DPRG_STARMAP -DSM_RCHK -DSM_PROF \
+	    --asm-define NO_BATTLE -m starmap_p.map -Ln starmap_p.lbl -o $@ \
+	    $(STARMAP_SRC) game/smtest64.c
+	@rm -f game/*.o *.o
+
+# the boot that starts STARMAP (PRG_ID_STARMAP), packed
+uqmboot.prg: game/boot_c64.s res.bin drive.bin boot.cfg tools/aslink.sh
+	$(ASLINK) boot.cfg $@ game/boot_c64.s -D FIRST_PRG=2
+uqmbootp.prg: uqmboot.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
+	$(PYTHON) tools/pack.py uqmboot.prg $@
+
+UQM_PRGS = starmap=starmap.pk
+uqm64.d81: uqmbootp.prg starmap.pk tools/mkd81.sh
+	sh tools/mkd81.sh $@ uqmbootp.prg $(UQM_PRGS)
+uqm64: uqm64.d81
+uqm64_t.d81: uqmbootp.prg starmap_t.pk tools/mkd81.sh
+	sh tools/mkd81.sh $@ uqmbootp.prg starmap=starmap_t.pk
+uqm64_p.d81: uqmbootp.prg starmap_p.pk tools/mkd81.sh
+	sh tools/mkd81.sh $@ uqmbootp.prg starmap=starmap_p.pk
+
+run-uqm64: uqm64.d81
+	x64sc -pal -drive8type 1581 -autostart uqm64.d81
+
+# the event oracle (tools/evoracle/evside.h)
+EV_DIR      = tools/evoracle
+EV_SCEN     = quiet story frenzy
+EV_BINS     = $(EV_SCEN:%=ev_%.bin)
+EV_PORT_SRC = $(EV_DIR)/evhost.c $(EV_DIR)/evrun.c $(EV_DIR)/evport.c \
+              $(GSTATE_SRC)
+EV_DEP      = $(EV_DIR)/evside.h $(EV_DIR)/evact.inc game/gstate64.h \
+              $(UQM_DATA)
+
+ev_%.bin: $(EV_DIR)/scen/%.txt $(EV_DIR)/evscen.py $(EV_DIR)/evside.h \
+          data/stars64.h
+	$(PYTHON) $(EV_DIR)/evscen.py $@ $<
+evport: $(EV_PORT_SRC) $(EV_DEP)
+	$(CC) $(C89FLAGS) -I$(EV_DIR) -o $@ $(EV_PORT_SRC)
+evuqm: $(EV_DIR)/evhost.c $(EV_DIR)/evrun.c $(EV_DIR)/evuqm.c \
+       $(EV_DIR)/evfleet.c $(EV_DEP)
+	$(CC) -w -O1 -I$(EV_DIR)/stub -I$(UQM_DIR)/src -I$(UQM_DIR)/src/uqm \
+	    -I. -I$(EV_DIR) -o $@ $(EV_DIR)/evhost.c $(EV_DIR)/evrun.c \
+	    $(EV_DIR)/evuqm.c $(EV_DIR)/evfleet.c $(UQM_DIR)/src/uqm/clock.c \
+	    $(UQM_DIR)/src/uqm/gameev.c $(UQM_DIR)/src/uqm/displist.c \
+	    $(UQM_DIR)/src/libs/math/sqrt.c
+
+# every day of every scenario the same on both sides (the diff shows the
+# first difference); the hashes go to $(EV_DIR)/expect.txt
+evcheck: evuqm evport $(EV_BINS)
+	@for s in $(EV_SCEN); do \
+	    ./evuqm ev_$$s.bin > ev_$$s.uqm; ./evport ev_$$s.bin > ev_$$s.port; \
+	    diff ev_$$s.uqm ev_$$s.port | head -20; \
+	    cmp -s ev_$$s.uqm ev_$$s.port || exit 1; \
+	    echo "$$s $$(tail -1 ev_$$s.port)"; \
+	 done > ev_now.txt
+	@mv ev_now.txt $(EV_DIR)/expect.txt
+	@cat $(EV_DIR)/expect.txt
+	@echo "evcheck: the port's events are UQM's, every day"
+
+# without ../uqm: the port still gives the hashes evcheck recorded
+evexpect: evport $(EV_BINS)
+	@for s in $(EV_SCEN); do \
+	    echo "$$s $$(./evport ev_$$s.bin -q)"; done > ev_now.txt
+	@cmp ev_now.txt $(EV_DIR)/expect.txt
+	@echo "evexpect: the events give the hashes evcheck recorded"
+
+evscen.h: $(EV_SCEN:%=$(EV_DIR)/scen/%.txt) $(EV_DIR)/evscen.py
+	$(PYTHON) $(EV_DIR)/evscen.py --header $@ \
+	    $(EV_SCEN:%=$(EV_DIR)/scen/%.txt)
+evtest.prg: $(EV_DIR)/evc64.c $(EV_DIR)/fletch_c64.s $(EV_PORT_SRC) evscen.h \
+            $(EV_DEP)
+	$(CL65) -t c64 -Ors -I. -I$(EV_DIR) -DEV_TIMING \
+	    -Wl -D,__HIMEM__=0xBA00 -m evtest.map -Ln evtest.lbl -o $@ \
+	    $(EV_DIR)/evc64.c $(EV_DIR)/evrun.c $(EV_DIR)/evport.c \
+	    $(EV_DIR)/fletch_c64.s $(GSTATE_SRC)
+	@rm -f game/*.o *.o $(EV_DIR)/*.o
+vice-ev: evtest.prg evport $(EV_BINS)
+	sh $(EV_DIR)/vice-ev.sh evtest.prg evtest.lbl ./evport $(EV_BINS)
+
+test_starmap: test_starmap.c game/smtest64.c game/starmap64.c \
+              game/bitmap64.c $(GSTATE_SRC) $(GAME_HDR) $(UQM_DATA)
+	$(CC) $(C89FLAGS) -o $@ test_starmap.c game/smtest64.c \
+	    game/starmap64.c game/bitmap64.c $(GSTATE_SRC)
+vice-starmap: uqm64_t.d81 test_starmap
+	sh tools/vicesm.sh uqm64_t.d81 starmap_t.lbl ./test_starmap
+vice-starmap-prof: uqm64_p.d81 test_starmap
+	sh tools/vicesm.sh uqm64_p.d81 starmap_p.lbl ./test_starmap
+
+uqm-test: evexpect test_starmap
+	./test_starmap
+
+uqm-data:
+	$(PYTHON) tools/mkstate.py $(UQM_DIR) data/state64.h --check
+	$(PYTHON) tools/mkstars.py $(UQM_DIR) data/stars64.h
+	$(PYTHON) tools/mkfleet.py $(UQM_DIR) data/fleet64.h
+	$(PYTHON) tools/mktiny.py $(UQM_DIR)/content/base data/tiny64.h
+
 # --- assets ---------------------------------------------------------------
 
 gfx:
@@ -338,6 +481,11 @@ clean:
 	rm -f res.bin res.o drive.bin boot.prg bootp.prg melee.prg battle.prg melee.pk battle.pk \
 	      melee.map melee.lbl battle.map battle.lbl melee_t.* battle_t.* \
 	      melee64_switch.d64 vice_switch.png
+	rm -f starmap.prg starmap_t.prg starmap.pk starmap_t.pk starmap.map \
+	      starmap.lbl starmap_t.map starmap_t.lbl uqmboot.prg uqmbootp.prg \
+	      starmap_p.* uqm64.d81 uqm64_t.d81 uqm64_p.d81 test_starmap evport evuqm ev_*.bin \
+	      ev_*.uqm ev_*.port ev_now.txt evscen.h evtest.prg evtest.map \
+	      evtest.lbl
 	rm -rf ovl_switch
 	rm -f viciitest test_physics test_menu test_fuzz game_main_host test_pipeline \
 	      vicshow vicdump melee64.prg melee64p.prg melee64_*p.prg melee64_perf.prg melee64.map melee64.lbl \
@@ -352,7 +500,8 @@ clean:
 	      ovl/* ovl_rbench1/* ovl_rbench2/* ovl_melee64_*/*
 
 .PHONY: all test prg prgs ovl d64 vice-switch vice-switch-kernal run vice-test vice-bench vice-fps vice-rchk vice-race vice-race-rchk gfx font music digi pics clean c64check \
-        fuzz chkasm chkdata sanitize vice-pack
+        fuzz chkasm chkdata sanitize vice-pack uqm64 run-uqm64 evcheck evexpect \
+        vice-ev vice-starmap vice-starmap-prof uqm-test uqm-data
 
 # music (melee64port.md section 10): tools/mod2sid.py
 music:

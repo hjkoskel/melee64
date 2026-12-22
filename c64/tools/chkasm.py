@@ -133,6 +133,11 @@ TABLE = {
     "RS_FAST": "offsetof (res_state, fast)",
     "PRG_ID_COUNT": "PRG_ID_COUNT",
     "RES_MAGIC0": "RES_MAGIC0", "RES_MAGIC1": "RES_MAGIC1",
+    # the hires bitmap and the starmap (bitmap64.h, starmap64.h): bm_c64.s
+    "BM_BITMAP": "(unsigned) BM_BITMAP", "BM_SCREEN": "(unsigned) BM_SCREEN",
+    "MAP_H": "BM_MAP_H", "PRIO_STAR": "SM_PRIO_STAR",
+    "TINY_FIRST": "TINY_FIRST", "TINY_LAST": "TINY_LAST",
+    "TINY_HEIGHT": "TINY_HEIGHT",
 }
 
 # the assembler's own: hardware addresses, opcodes, local tuning
@@ -144,7 +149,7 @@ CHROUT LISTEN SECOND CIOUT UNLSN TALK TKSA ACPTR UNTLK STATUS K_LEN K_SA
 K_DEV K_NAME K_ADDR UNP_STREAM fptr facc fhdr faon faoff feof fstart
 DRV_BASE FL_ENTRY FL_SIG FL_NAME VIA1_PB VIA1_PA VIA1_IER JOB0 JOB0_T JOB0_S
 BUF0 HDR_ID DISK_ID JOB_READ JOB_SEEK OK ID_MISMATCH BUSY ATNA
-RETRIES""".split())
+RETRIES pbx pby pty psx psy pts""".split())
 
 HEADERS = """#include <stddef.h>
 #include "game/physics64.h"
@@ -156,6 +161,9 @@ HEADERS = """#include <stddef.h>
 #include "game/game64.h"
 #include "game/res64.h"
 #include "data/font64.h"
+#include "game/bitmap64.h"
+#include "game/starmap64.h"
+#include "data/tiny64.h"
 """
 
 

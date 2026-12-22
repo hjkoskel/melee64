@@ -41,7 +41,7 @@ RS_PREV   = 4                       ; offsetof (res_state, prev)
 RS_SWITCHES = 5                     ; offsetof (res_state, switches)
 RS_SW_TIME = 6                      ; offsetof (res_state, sw_time)
 RS_FAST   = 43                      ; offsetof (res_state, fast)
-PRG_ID_COUNT = 2                    ; res64.h
+PRG_ID_COUNT = 3                    ; res64.h
 
 src     = $FB                       ; packed data to read
 dst     = $FD                       ; program to write
@@ -511,9 +511,10 @@ mr_cmd: .byte "m-r", <FL_SIG, >FL_SIG, 2
 ; the programs' file names, by PRG_ID_* (res64.h)
 name_0: .byte "melee"
 name_1: .byte "battle"
+name_2: .byte "starmap"
 name_end:
-name_lo:  .byte <name_0, <name_1
-name_hi:  .byte >name_0, >name_1
-name_len: .byte name_1 - name_0, name_end - name_1
+name_lo:  .byte <name_0, <name_1, <name_2
+name_hi:  .byte >name_0, >name_1, >name_2
+name_len: .byte name_1 - name_0, name_2 - name_1, name_end - name_2
 
         .assert * <= RES_STATE, error, "the resident code is over RES_STATE"

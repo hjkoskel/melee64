@@ -147,7 +147,18 @@ Campaign battles need more than SuperMelee battles (§7.11):
   | Intro, ending and credits | ~350 |
   | **Total** | **~3750 blocks, about 6 sides** |
 
-- **Disk layout** (decided in Phase 0, checked by `chkdata`):
+- **Main format: D81** (decided 2026-12-22, after Phase 0).
+  - One 1581 image holds 3160 blocks, so the ~3750 blocks above fit in
+    2 images (perhaps 1, if the dialogue packs better), not 6 sides.
+  - SD2IEC, Ultimate, Pi1541 and VICE all take D81 images.
+  - The 1581 reads a whole track into its cache, so a 1581 fast loader
+    avoids the 1541's DOS-job limit (§4 below).
+  - The fast loader therefore needs a second drive code for the 1581
+    (its CIA bus port and job queue differ). Until then, the KERNAL
+    fallback loads from it.
+  - The 1541 D64 sides below become an optional build (Phase 10).
+    MELEE64 keeps its D64.
+- **Disk layout for the optional D64 build** (checked by `chkdata`):
   - *Side 1 "Ship"*: boot, resident block, all mode programs, star and system
     data, mode music, the flagship and the 25 battle ships. Most of the
     game (flight, systems, landing, starbase, battles) needs only this
@@ -177,8 +188,8 @@ Campaign battles need more than SuperMelee battles (§7.11):
     including unpacking.
   - MELEE64's KERNAL loader stays as a fallback for drives the fast
     loader does not support (SD2IEC, 1581, IDE64), chosen at boot. It
-    works but is slow. On such devices the D81 and EasyFlash builds
-    are the better choice.
+    works but is slow. A 1581 fast loader is the next drive code to
+    write (the main format is D81).
   - **Phase 0 built it (own code, GPL):**
     - `game/drive1541.s` runs in the 1541 at $0500. It finds the file in
       the directory, reads each sector with a DOS job, and sends it 2
@@ -215,9 +226,9 @@ Campaign battles need more than SuperMelee battles (§7.11):
     the bus to ignore ATN, because a second drive pulls DATA in answer.
     The second drive has to be silenced (its own small drive code)
     before §4's two-drive play works. This is open.
-- **Later builds** (Phase 10, optional): one D81 image (1581, 3160
-  blocks, two images) and an EasyFlash cartridge image (1 MB). Both use
-  the same file names through the loader.
+- **Later builds** (Phase 10, optional): the 1541 D64 sides above, and an
+  EasyFlash cartridge image (1 MB). Both use the same file names through
+  the loader.
 
 ## 5. Architecture
 
@@ -513,6 +524,16 @@ reductions and how it is checked.
   - Names: ~6 KB of screen-code strings.
 - **Check:** host render hash of each zoom level against a reference
   picture made from the star table.
+
+- **As built (Phase 1):**
+  - 5 zoom levels (x1..x16), not 4.
+  - The scale: a universe unit is 1671/65536 pixels across and
+    1311/65536 down at x1, doubling with each level. Coordinates are
+    first made 16-bit "base" pixels (1/256), so a zoom is shifts and adds
+    (`starmap64.c`).
+  - The names are ASCII in the tiny font, drawn with `bm_text`; the star
+    table is 8 bytes a star (x, y, type, special index, prefix, postfix).
+  - Search by name: not yet.
 
 ### 7.6 Solar system (IP)
 
@@ -873,7 +894,7 @@ with the battle checksums unchanged unless the phase says so.
 | 7 | **Lander** | LANDER program, integer surface generation, creatures, hazards, cargo, RU at the starbase | Land on every planet type; collect, stun, survive hazards; host and VICE match on a scripted landing |
 | 8 | **Ship's systems** | Devices, cargo, roster, save and load, game over | `test_save` passes; every device works in its story situation |
 | 9 | **Story complete** | All event hooks, all special systems, Sa-Matra, intro, ending, credits | A full playthrough from a new game to the ending, with saves along the way (debug jumps allowed for speed) |
-| 10 | **Polish and hardware** | Disk layout tuned to swap less; real PAL C64 with 1541, 6581 and 8580; optional D81 and EasyFlash builds; MELEE64's open items (M§9) | Plays on real hardware; no swap during one trip in the common routes |
+| 10 | **Polish and hardware** | The 1581 fast loader if not done earlier; real PAL C64 with 1581 (or SD2IEC), 6581 and 8580; optional 1541 D64 sides and EasyFlash builds; MELEE64's open items (M§9) | Plays on real hardware; no image swap during one trip in the common routes |
 
 **Phase 0 status (2026-12-22, branch `uqm64-phase0`):**
 
@@ -904,6 +925,59 @@ with the battle checksums unchanged unless the phase says so.
     builds play MELEE → BATTLE → MELEE through the same code. The release
     disk boots to the menu in VICE.
 
+**Phase 1 status (2026-12-22, branch `uqm64-phase0`):**
+
+- **Done:**
+  - Generated data, committed (`make uqm-data` remakes it from `../uqm`):
+    - `data/state64.h`: 447 flags in 155 bytes;
+    - `data/stars64.h`: 502 stars, 16 QuasiSpace stars, the names;
+    - `data/fleet64.h`: the 24 fleets' start, names and colours;
+    - `data/tiny64.h`: UQM's tiny font, ASCII 32..126.
+  - The game state in the resident block: `uqm_game` at RES_GAME $BA00
+    (`game/gstate64.h`), kept across programs; `res_state.game_ok` says
+    it holds a game.
+  - The clock and events as shared source (`gstate64.c`, `gnew64.c`,
+    `clock64.c`, `gameev64.c`; about 8 KB of code). A day costs about
+    34,000 cycles on average and at most about 165,000 (the genocide day).
+  - The STARMAP program (`game/main_starmap.c`, `starmap64.c`,
+    `bitmap64.c`, `bm_c64.s`):
+    - a hires map of 256x200 and a status panel of 64x200;
+    - the 5 zoom levels, the stars by class and colour, the names, the
+      spheres with their race names, the fuel range, the grid;
+    - sprites for the cursor, the ship and the autopilot target;
+    - a cell priority (grid 0, sphere 1, star 2 + class) decides whose
+      colour an 8x8 cell gets;
+    - until the other programs exist: D, M and Y pass days, T shows every
+      sphere, a new game starts when there is none.
+  - The disk: `make uqm64` gives `uqm64.d81` (boot "uqm64", then
+    "starmap"). On a 1581 the boot uses the KERNAL loader (the fast
+    loader is 1541-only). STARMAP is 31,890 bytes, 19,453 packed (77
+    blocks), with 7.6 KB free below RES_BASE.
+- **Checks:**
+  - `make evcheck`: UQM's own `clock.c` and `gameev.c` against the port,
+    every day of 3 scenarios to 2160 and beyond (quiet bab2, 1779 days;
+    story 44ad, 2296 days; frenzy 0530, 3971 days). Every mission, the
+    3 genocide variants and game over are covered. Without `../uqm`,
+    `make evexpect` (part of `make test`) checks the recorded hashes.
+  - `make vice-ev`: the C64 build of the events gives the same hashes.
+  - `make vice-starmap`: 8 renders on the C64 (zoom 0..4, a cursor move,
+    2159 at zoom 0 and 1) equal the host's bit for bit, colours
+    included. The 6502 routines (`bm_c64.s`) and their C versions (the
+    host's) are thereby the same.
+- **Speed** (PAL, `make vice-starmap-prof`):
+  - a zoom (one redraw) takes 1.2–1.5 s: stars and spheres about 0.4 s
+    each, the panel and grid about 0.2–0.3 s each;
+  - entering the map takes about 3.6 s the first time (the new game and
+    the stars' base coordinates);
+  - a cursor move costs about 20,000 cycles (about a frame).
+- **Not done / deferred:**
+  - Search by name, the autopilot path line, the sphere animation.
+  - The controls were not tried by hand (VICE's monitor cannot hold
+    keys): play `make run-uqm64` once.
+  - Faster drawing: draw only the visible arcs of large ovals; make the
+    stars' base coordinates at build time.
+  - `sysoracle` moves to Phase 3, where the solar systems are made.
+
 The **first vertical slice** is phases 0–2 + 3 (Sol only) + 5 (Starbase
 only) + 6: start a game, fly in Sol, dock at the starbase, talk to the
 commander, outfit the ship, go to hyperspace. It tests the resident
@@ -929,7 +1003,8 @@ block, the fast loader and the main mode switches early.
    - two-drive support;
    - battle ship files copied onto the comm sides;
    - grouping the races on the comm sides by the starmap;
-   - the D81 and EasyFlash builds (Phase 10).
+   - D81 as the main format (2 images, decided after Phase 0) and the
+     EasyFlash build (Phase 10).
    Which races share a side is decided with a route analysis of where
    each race lives and how the story moves.
 4. **The fast loader is required** (§4), so its compatibility (1541
