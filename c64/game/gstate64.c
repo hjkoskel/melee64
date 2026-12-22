@@ -9,6 +9,9 @@
 #include "gstate64.h"
 
 #ifndef __CC65__
+#include <stdio.h>
+#include <stdlib.h>
+
 uqm_game g_uqm;
 #else
 /* the game state fits in the resident block, after res_state (a
@@ -30,6 +33,20 @@ getGameState (ph_u16 startBit, ph_u16 endBit)
         v |= (ph_u16) g_uqm.state[endBit >> 3] << (ph_u8) (8 - lo);
     return (ph_u8) (v & ((1u << w) - 1u));
 }
+
+#ifndef __CC65__
+/* GET_GS1, GET_GS2 on the host: the field is within that many bytes */
+ph_u8
+gs_check (ph_u16 startBit, ph_u16 endBit, ph_u8 bytes)
+{
+    if ((endBit >> 3) - (startBit >> 3) >= bytes)
+    {
+        fprintf (stderr, "GET_GS%u: bits %u..%u\n", bytes, startBit, endBit);
+        abort ();
+    }
+    return getGameState (startBit, endBit);
+}
+#endif
 
 void
 setGameState (ph_u16 startBit, ph_u16 endBit, ph_u8 val)
@@ -166,4 +183,143 @@ square_root (ph_u32 value)
         return result;
     }
     return 0;
+}
+
+/* --- units.h: logical and universe coordinates ---------------------- */
+
+/* On the C64 in exact forms with cc65's 16 x 16 multiply and 32 / 16
+ * divide (its quotient must fit 16 bits; the remainder comes in the
+ * high word, cast off): the common factor 10 out of
+ * the LOGX_TO_UNIVERSE fraction, the whole part split off the
+ * UNIVERSE_TO_LOG ones (99840 = 15 * 6250 + 6090, 12000 = 19 * 625 +
+ * 125).  Checked against the plain forms over the ranges they are used
+ * in; outside them, the plain forms. */
+#ifdef __CC65__
+#include <cc65.h>
+
+#ifndef PRG_HYPER                  /* (HYPER: cv_div in hy_c64.s) */
+/* lx * 625, lx in 0 .. 0x3FFFF */
+static ph_u32 mul625 (ph_i32 lx)
+{
+    return umul16x16r32 ((ph_u16) lx, 625)
+            + ((ph_u32) ((ph_u16) (lx >> 16) * 625u) << 16);
+}
+#endif
+#endif
+
+#if defined(__CC65__) && defined(PRG_HYPER)
+/* hy_c64.s: (l * 625 + cv_add) / cv_den, l < 2^18 */
+extern ph_u16 cv_add, cv_den;     /* (zero page) */
+#pragma zpsym ("cv_add")
+#pragma zpsym ("cv_den")
+ph_u16 __fastcall__ cv_div (ph_u32 l);
+ph_u16 __fastcall__ cv_lx (ph_u32 l);   /* the same, X's and Y's, from */
+ph_u16 __fastcall__ cv_ly (ph_u32 l);   /* the last when l is near it  */
+#define CV_DIV(l, a, d) (cv_add = (a), cv_den = (d), cv_div (l))
+#else
+#define CV_DIV(l, a, d) ((ph_u16) udiv32by16r16 (mul625 (l) + (a), (d)))
+#endif
+
+ph_i16
+LOGX_TO_UNIVERSE (ph_i32 lx)
+{
+#if defined(__CC65__) && defined(PRG_HYPER)
+    if (lx >= 0 && lx < 0x40000L)
+        return (ph_i16) cv_lx (lx);
+#elif defined(__CC65__)
+    /* the last one again (the flagship's, several times a frame) */
+    static ph_i32 last = -1;
+    static ph_i16 res;
+    if (lx == last)
+        return res;
+    if (lx >= 0 && lx < 0x40000L)
+    {
+        last = lx;
+        return res = (ph_i16) CV_DIV (lx, 4992, 9984);
+    }
+#endif
+    return (ph_i16) ((lx * UNIVERSE_UNITS_X + (LOG_UNITS_X >> 1))
+            / LOG_UNITS_X);
+}
+
+ph_i16
+LOGY_TO_UNIVERSE (ph_i32 ly)
+{
+#if defined(__CC65__) && defined(PRG_HYPER)
+    if (ly >= 0 && ly < 0x40000L)
+        return (ph_i16) (MAX_Y_UNIVERSE - cv_ly (ly));
+#elif defined(__CC65__)
+    static ph_i32 last = -1;
+    static ph_i16 res;
+    if (ly == last)
+        return res;
+    if (ly >= 0 && ly < 0x40000L)
+    {
+        last = ly;
+        return res = (ph_i16) (MAX_Y_UNIVERSE - CV_DIV (ly, 6000, 12000));
+    }
+#endif
+    return (ph_i16) (MAX_Y_UNIVERSE - (ly * UNIVERSE_UNITS_Y
+            + (LOG_UNITS_Y >> 1)) / LOG_UNITS_Y);
+}
+
+ph_i32
+UNIVERSE_TO_LOGX (ph_i16 ux)
+{
+#ifdef __CC65__
+    if (ux >= 0)
+        return (ph_i32) (umul16x16r32 (ux, 15) + (ph_u16) udiv32by16r16
+                (umul16x16r32 (ux, 6090) + 3125, 6250));
+#endif
+    return ((ph_i32) ux * LOG_UNITS_X + (UNIVERSE_UNITS_X >> 1))
+            / UNIVERSE_UNITS_X;
+}
+
+ph_i32
+UNIVERSE_TO_LOGY (ph_i16 uy)
+{
+#ifdef __CC65__
+    if (uy <= MAX_Y_UNIVERSE)
+    {
+        ph_u16 v = (ph_u16) (MAX_Y_UNIVERSE - uy);
+        return (ph_i32) (umul16x16r32 (v, 19) + (ph_u16) udiv32by16r16
+                (umul16x16r32 (v, 125) + 312, 625));
+    }
+#endif
+    return ((ph_i32) (MAX_Y_UNIVERSE - uy) * LOG_UNITS_Y
+            + (UNIVERSE_UNITS_Y >> 1)) / UNIVERSE_UNITS_Y;
+}
+
+/* --- libs/math/random.c --------------------------------------------- */
+
+#define RAND_A 16807u
+#define RAND_M 2147483647uL
+#define RAND_Q 127773uL
+#define RAND_R 2836u
+
+ph_u32
+TFB_Random (void)
+{
+    ph_u32 s = g_uqm.seed;
+
+    s = RAND_A * (s % RAND_Q) - RAND_R * (s / RAND_Q);
+#ifndef __CC65__
+    /* UQM's DWORD wraps at 32 bits (the C64's long does): the host's
+     * unsigned long may be wider (LP64), the "negative" case then is
+     * not UQM's */
+    s &= 0xFFFFFFFFuL;
+#endif
+    if (s > RAND_M)
+        s -= RAND_M;
+    else if (!s)
+        s = 1;
+    g_uqm.seed = s;
+#ifdef RNG_LOG
+    {
+        extern ph_u32 *rng_log;
+        if (rng_log)
+            *rng_log++ = s;
+    }
+#endif
+    return s;
 }

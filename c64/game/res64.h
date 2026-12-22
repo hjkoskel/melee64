@@ -44,7 +44,8 @@
 #define PRG_ID_MELEE   0
 #define PRG_ID_BATTLE  1
 #define PRG_ID_STARMAP 2
-#define PRG_ID_COUNT   3
+#define PRG_ID_HYPER   3
+#define PRG_ID_COUNT   4
 
 #define RES_LOG_N  8
 #define RES_TEST_DONE 0xAA

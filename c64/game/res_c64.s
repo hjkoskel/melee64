@@ -41,7 +41,7 @@ RS_PREV   = 4                       ; offsetof (res_state, prev)
 RS_SWITCHES = 5                     ; offsetof (res_state, switches)
 RS_SW_TIME = 6                      ; offsetof (res_state, sw_time)
 RS_FAST   = 43                      ; offsetof (res_state, fast)
-PRG_ID_COUNT = 3                    ; res64.h
+PRG_ID_COUNT = 4                    ; res64.h
 
 src     = $FB                       ; packed data to read
 dst     = $FD                       ; program to write
@@ -116,11 +116,14 @@ res_switch:
         bpl :-
         lda #$36                    ; KERNAL + I/O in, BASIC out
         sta $01
-        lda #0
-        tax
-:       sta $0200,x
-        sta $0300,x
-        inx
+        lda #0                      ; the KERNAL's variables cleared, $90-
+        ldx #$90                    ; $FF and $0200-$03FF: the old
+:       sta $00,x                   ; program's values there wedge the
+        inx                         ; serial bus ($94 bit 7: LISTEN first
+        bne :-                      ; sends a byte "still waiting"; $91
+:       sta $0200,x                 ; $7F: STOP pressed).  (This order:
+        sta $0300,x                 ; MELEE64's boot packs to 7 blocks,
+        inx                         ; its disk has no block free)
         bne :-
         jsr RESTOR
 
@@ -512,9 +515,11 @@ mr_cmd: .byte "m-r", <FL_SIG, >FL_SIG, 2
 name_0: .byte "melee"
 name_1: .byte "battle"
 name_2: .byte "starmap"
+name_3: .byte "hyper"
 name_end:
-name_lo:  .byte <name_0, <name_1, <name_2
-name_hi:  .byte >name_0, >name_1, >name_2
-name_len: .byte name_1 - name_0, name_2 - name_1, name_end - name_2
+name_lo:  .byte <name_0, <name_1, <name_2, <name_3
+name_hi:  .byte >name_0, >name_1, >name_2, >name_3
+name_len: .byte name_1 - name_0, name_2 - name_1, name_3 - name_2
+          .byte name_end - name_3
 
         .assert * <= RES_STATE, error, "the resident code is over RES_STATE"

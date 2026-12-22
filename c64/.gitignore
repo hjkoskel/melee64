@@ -14,6 +14,7 @@
 /drive.bin
 /*.map
 /*.lbl
+/*.dbg
 *.o
 
 # race code overlays (`make ovl`; the benchmarks' own in ovl_<build>/,
@@ -34,6 +35,7 @@
 /vicshow
 /vicdump
 /test_starmap
+/test_hyper
 # the event oracle (make evcheck, vice-ev)
 /evport
 /evuqm

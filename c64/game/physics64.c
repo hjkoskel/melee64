@@ -45,7 +45,7 @@ const ph_i16 ph_sinetab[FULL_CIRCLE] =
 
 /* UQM ARCTAN lookup (trans.c): 33 entries, index 0..32. */
 
-#ifndef __CC65__                    /* C64: math_c64.s */
+#if !defined(__CC65__) || defined(PH_C)  /* C64: math_c64.s */
 ph_i16 ph_sine (ph_u8 angle, ph_i16 magnitude)
 {
     return (ph_i16) (MUL16 (ph_sinetab[NORMALIZE_ANGLE (angle)], magnitude)
@@ -54,7 +54,7 @@ ph_i16 ph_sine (ph_u8 angle, ph_i16 magnitude)
 #endif
 
 /* (a << 5 + b/2) / b without 32-bit division when it fits in 16 bits */
-#ifndef __CC65__                    /* C64: math_c64.s */
+#ifndef __CC65__                    /* C64: phys_c64.s */
 static const ph_u8 atantab[33] =
 {
     0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4, 5,
@@ -96,7 +96,7 @@ ph_u8 ph_arctan (ph_i16 delta_x, ph_i16 delta_y)
 }
 #endif
 
-#ifndef __CC65__                    /* C64: math_c64.s */
+#ifndef __CC65__                    /* C64: sqrt_c64.s */
 ph_u16 ph_square_root (ph_u32 value)
 {
     ph_u32 root = 0, bit = 1UL << 30;
@@ -117,7 +117,7 @@ ph_u16 ph_square_root (ph_u32 value)
 }
 #endif
 
-#ifndef __CC65__                    /* C64: math_c64.s */
+#if !defined(__CC65__) || defined(PH_C)  /* C64: math_c64.s */
 ph_u32 ph_velocity_squared (ph_i16 dx, ph_i16 dy)
 {
     return (ph_u32) (MUL16 (dx, dx) + MUL16 (dy, dy));
@@ -138,7 +138,7 @@ void ph_velocity_zero (ph_velocity *v)
     memset (v, 0, sizeof (*v));
 }
 
-#ifndef __CC65__                    /* C64: math_c64.s */
+#ifndef __CC65__                    /* C64: phys_c64.s */
 void ph_velocity_get_current (const ph_velocity *v, ph_i16 *pdx, ph_i16 *pdy)
 {
     *pdx = (ph_i16) (WORLD_TO_VELOCITY (v->vector_w)
@@ -151,7 +151,7 @@ void ph_velocity_get_current (const ph_velocity *v, ph_i16 *pdx, ph_i16 *pdy)
 /* UQM GetNextVelocityComponents(.., 1).  With one frame, error + fract
  * is < 64, so (e >> VELOCITY_SHIFT) is 0 or 1 and the UQM multiply by the
  * signed incr low byte reduces to adding it or not. */
-#ifndef __CC65__                    /* C64: math_c64.s */
+#ifndef __CC65__                    /* C64: phys_c64.s */
 void ph_velocity_get_next (ph_velocity *v, ph_i16 *pdx, ph_i16 *pdy)
 {
     ph_u8 e;
@@ -177,7 +177,7 @@ void ph_velocity_get_next (ph_velocity *v, ph_i16 *pdx, ph_i16 *pdy)
 #endif
 
 /* Store one already-velocity-scaled component (shared by Set*). */
-#ifndef __CC65__                    /* C64: math_c64.s */
+#if !defined(__CC65__) || defined(PH_C)  /* C64: math_c64.s */
 static void set_component (ph_i16 d, ph_i16 *vector, ph_i16 *fract,
         ph_u16 *incr)
 {
@@ -196,7 +196,7 @@ static void set_component (ph_i16 d, ph_i16 *vector, ph_i16 *fract,
 }
 #endif
 
-#ifndef __CC65__                    /* C64: math_c64.s */
+#if !defined(__CC65__) || defined(PH_C)  /* C64: math_c64.s */
 void ph_velocity_set_angle (ph_velocity *v, ph_i16 magnitude, ph_u8 angle)
 {
     ph_i16 dx, dy;
@@ -223,7 +223,7 @@ void ph_velocity_set_vector (ph_velocity *v, ph_i16 magnitude, ph_u8 facing)
  * but only collisions and ship thrust read the angle.  The result is the
  * same, since ph_velocity_get_current() returns exactly the dx, dy stored
  * here. */
-#ifndef __CC65__                    /* C64: math_c64.s */
+#if !defined(__CC65__) || defined(PH_C)  /* C64: math_c64.s */
 void ph_velocity_set_components (ph_velocity *v, ph_i16 dx, ph_i16 dy)
 {
     if (dx == 0 && dy == 0)
@@ -237,7 +237,7 @@ void ph_velocity_set_components (ph_velocity *v, ph_i16 dx, ph_i16 dy)
 }
 #endif
 
-#ifndef __CC65__                    /* C64: math_c64.s */
+#if !defined(__CC65__) || defined(PH_C)  /* C64: math_c64.s */
 ph_u8 ph_velocity_travel_angle (ph_velocity *v)
 {
     if (v->travel_angle == PH_ANGLE_STALE)
@@ -250,7 +250,7 @@ ph_u8 ph_velocity_travel_angle (ph_velocity *v)
 }
 #endif
 
-#ifndef __CC65__                    /* C64: math_c64.s */
+#if !defined(__CC65__) || defined(PH_C)  /* C64: math_c64.s */
 void ph_velocity_delta (ph_velocity *v, ph_i16 dx, ph_i16 dy)
 {
     ph_i16 cx, cy;

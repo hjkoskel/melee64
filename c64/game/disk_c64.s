@@ -16,7 +16,11 @@
 
         .export _disk_load, _disk_device, _disk_status
 
+.ifdef DISK_SAVE
+SAVE    = DISK_SAVE                 ; (HYPER: $C000, its screen, blank
+.else                               ; while it loads; $C400 holds sprites)
 SAVE    = $C400                     ; hidden screen B (render64.h)
+.endif
 
 RESTOR  = $FD15
 SETMSG  = $FF90
@@ -29,7 +33,9 @@ LOAD    = $FFD5                     ; program, C64FULLUQMPORT.md section 5)
 .endif
 
         .importzp ptr1
+.ifndef NO_BATTLE
         .import _dig_stop           ; digi_c64.s
+.endif
 
         .data
 _disk_device:   .byte 8             ; main_c64.c: the boot drive ($BA)
@@ -48,6 +54,7 @@ _disk_status: .res 1                ; KERNAL status ($90) of the last load
 ; (4 = file not found, 5 = device not present, ...).
         .import popax
 _disk_load:
+.ifndef NO_BATTLE
         pha
         txa
         pha
@@ -55,6 +62,7 @@ _disk_load:
         pla
         tax
         pla
+.endif
         sta dl_addr
         stx dl_addr+1
         jsr popax
@@ -90,6 +98,10 @@ _disk_load:
         sta $0300,x                 ; meanwhile), e.g. the serial code
         inx                         ; waits while the RS-232 flags at
         bne :-                      ; $02A1 are set: forever
+        ldx #$90                    ; and its zero page, $90-$FF (the
+:       sta $00,x                   ; game's ptr2 at $94, C3PO, with bit 7
+        inx                         ; set: LISTEN first sends a byte
+        bne :-                      ; "still waiting", the bus is wedged)
 
         lda #$36                    ; KERNAL + I/O in, BASIC out
         sta $01

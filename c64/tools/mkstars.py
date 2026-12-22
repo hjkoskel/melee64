@@ -18,6 +18,8 @@ Output: one header (data/stars64.h) with the constants and, under
   star_names                  the postfix names (STAR_STRING_COUNT),
                               then the prefixes (STAR_NUMBER_COUNT),
                               each NUL-terminated, with star_name_off[]
+                              (not with STARS64_NO_NAMES: a program that
+                              needs no names)
 
 usage: tools/mkstars.py UQM_DIR OUT.h
 """
@@ -156,6 +158,7 @@ int main (void)
     for n in names:
         offs.append(len(blob))
         blob += [ord(ch) for ch in n] + [0]
+    L.append("#ifndef STARS64_NO_NAMES")
     L.append("const ph_u16 star_name_off[%d] = {" % len(offs))
     for i in range(0, len(offs), 12):
         L.append("    " + ", ".join("%4d" % o for o in offs[i: i + 12]) + ",")
@@ -163,7 +166,7 @@ int main (void)
     L.append("const char star_names[%d] = {" % len(blob))
     for i in range(0, len(blob), 16):
         L.append("    " + ", ".join("%3d" % x for x in blob[i: i + 16]) + ",")
-    L += ["};", "#else",
+    L += ["};", "#endif", "#else",
           "extern const star64 star_table[NUM_STARS];",
           "extern const star64 quasi_table[NUM_QUASI];",
           "extern const ph_u16 star_name_off[];",

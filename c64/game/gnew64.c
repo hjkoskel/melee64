@@ -35,16 +35,26 @@ uqm_new_game (void)
         f->func_index = 0xFF;
     }
 
-    /* the SIS */
+    /* the SIS (InitGameStructures) */
+    memset (g_uqm.drive_slots, EMPTY_SLOT + 0, NUM_DRIVE_SLOTS);
+    g_uqm.drive_slots[5] = g_uqm.drive_slots[6] = FUSION_THRUSTER;
+    memset (g_uqm.jet_slots, EMPTY_SLOT + 1, NUM_JET_SLOTS);
+    g_uqm.jet_slots[0] = g_uqm.jet_slots[6] = TURNING_JETS;
+    memset (g_uqm.module_slots, EMPTY_SLOT + 2, NUM_MODULE_SLOTS);
+    g_uqm.module_slots[15] = GUN_WEAPON;
+    g_uqm.module_slots[2] = CREW_POD;
+    g_uqm.module_slots[8] = STORAGE_BAY;
+    g_uqm.module_slots[1] = FUEL_TANK;
     g_uqm.crew_enlisted = CREW_POD_CAPACITY;
     g_uqm.fuel = 10 * FUEL_TANK_SCALE;
     g_uqm.activity = IN_INTERPLANETARY | START_INTERPLANETARY;
     g_uqm.crew_cost = 3;
     g_uqm.fuel_cost = 20;
     ActivateStarShip (HUMAN_SHIP, SET_ALLIED);
-    g_uqm.ship_x = 1752;                /* SOL_X */
-    g_uqm.ship_y = 1450;
+    g_uqm.log_x = UNIVERSE_TO_LOGX (1752);      /* SOL_X, SOL_Y */
+    g_uqm.log_y = UNIVERSE_TO_LOGY (1450);
     g_uqm.star_index = NO_STAR_INDEX;
+    g_uqm.seed = 12345;                 /* random.c's first seed */
     g_uqm.autopilot_x = g_uqm.autopilot_y = NO_AUTOPILOT;
 
     InitGameClock ();

@@ -138,6 +138,27 @@ TABLE = {
     "MAP_H": "BM_MAP_H", "PRIO_STAR": "SM_PRIO_STAR",
     "TINY_FIRST": "TINY_FIRST", "TINY_LAST": "TINY_LAST",
     "TINY_HEIGHT": "TINY_HEIGHT",
+    # hyperspace (hyper64.h, hyrender64.h, hyrender64.c): hy_c64.s,
+    # hyr_c64.s
+    "HY_MAX_RADAR": "HY_MAX_RADAR", "STAR_SIZE": "sizeof (star64)",
+    "RW": "HR_RADAR_W * 4", "RH": "RADAR_HEIGHT", "RR": "HR_RADAR_H * 8",
+    "NDOTS": "=hyrender64.c:NDOTS", "NEAR": "=hyrender64.c:NEAR",
+    "MID": "=hyrender64.c:MID",
+    "DOT_WH": "HR_PLAY_W", "DOT_HH": "HR_PLAY_H", "HR_DOT": "HR_DOT",
+    "HR_RADAR_COL": "HR_RADAR_COL", "HR_RADAR_ROW": "HR_RADAR_ROW",
+    "HR_RADAR_WC": "HR_RADAR_W", "HR_RADAR_HC": "HR_RADAR_H",
+    "HV_MSB": "offsetof (hr_vic, msb)", "HV_ON": "offsetof (hr_vic, on)",
+    "HV_PTR": "offsetof (hr_vic, ptr)", "HV_COL": "offsetof (hr_vic, col)",
+    "HV_EXPX": "offsetof (hr_vic, expx)",
+    "HV_EXPY": "offsetof (hr_vic, expy)", "HV_MC": "offsetof (hr_vic, mc)",
+    "HV_PRIO": "offsetof (hr_vic, prio)", "HV_BG": "offsetof (hr_vic, bg)",
+    "HR_PLAY_WC": "HR_PLAY_COLS", "PLAY_CY": "HR_PLAY_H / 2",
+    "RES_GAME": "RES_GAME", "MAX_Y_U": "MAX_Y_UNIVERSE",
+    "SX_R": "XOFFS / NUM_RADAR_SCREENS", "SY_R": "YOFFS / NUM_RADAR_SCREENS",
+    "hy_c64.s:P_COL": "=hyrender64.c:P_COL",
+    "hy_c64.s:P_X": "=hyrender64.c:P_X", "hy_c64.s:P_Y": "=hyrender64.c:P_Y",
+    "UG_LOG_X": "offsetof (uqm_game, log_x)",
+    "UG_LOG_Y": "offsetof (uqm_game, log_y)",
 }
 
 # the assembler's own: hardware addresses, opcodes, local tuning
@@ -149,7 +170,7 @@ CHROUT LISTEN SECOND CIOUT UNLSN TALK TKSA ACPTR UNTLK STATUS K_LEN K_SA
 K_DEV K_NAME K_ADDR UNP_STREAM fptr facc fhdr faon faoff feof fstart
 DRV_BASE FL_ENTRY FL_SIG FL_NAME VIA1_PB VIA1_PA VIA1_IER JOB0 JOB0_T JOB0_S
 BUF0 HDR_ID DISK_ID JOB_READ JOB_SEEK OK ID_MISMATCH BUSY ATNA
-RETRIES pbx pby pty psx psy pts""".split())
+RETRIES pbx pby pty psx psy pts SCREEN COLOR""".split())
 
 HEADERS = """#include <stddef.h>
 #include "game/physics64.h"
@@ -164,6 +185,10 @@ HEADERS = """#include <stddef.h>
 #include "game/bitmap64.h"
 #include "game/starmap64.h"
 #include "data/tiny64.h"
+#include "data/stars64.h"
+#include "game/gstate64.h"
+#include "game/hyper64.h"
+#include "game/hyrender64.h"
 """
 
 

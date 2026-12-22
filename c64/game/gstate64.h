@@ -111,15 +111,80 @@ typedef struct fleet64
 #define IN_INTERPLANETARY 4
 #define WON_LAST_BATTLE   5
 #define IN_BATTLE 0x0200u           /* MAKE_WORD (0, 1 << 1) */
+#define START_ENCOUNTER      0x0400u
 #define START_INTERPLANETARY 0x0800u
 
 /* the SIS (sis.h) */
 #define FUEL_TANK_SCALE 100
 #define CREW_POD_CAPACITY 50
 #define NO_AUTOPILOT ((ph_i16) ~0)
+#define NUM_DRIVE_SLOTS 11
+#define NUM_JET_SLOTS 8
+#define NUM_MODULE_SLOTS 16
+/* the modules (sis.h) */
+#define PLANET_LANDER   0
+#define FUSION_THRUSTER 1
+#define TURNING_JETS    2
+#define CREW_POD        3
+#define STORAGE_BAY     4
+#define FUEL_TANK       5
+#define HIGHEFF_FUELSYS 6
+#define GUN_WEAPON      9
+#define EMPTY_SLOT     20           /* NUM_MODULES */
 
 /* the star the ship is at (CurStarDescPtr->Index), or none */
 #define NO_STAR_INDEX 0
+/* CurStarDescPtr itself (uqm_game.cur_star): 0 none, 1 + i star_table[i],
+ * CUR_QUASI + i quasi_table[i] (the QuasiSpace portals) */
+#define CUR_NONE  0
+#define CUR_QUASI 504               /* 1 + NUM_STARS + 1 (UQM's sentinel) */
+
+/* --- the logical coordinates (units.h; UQM's original hyperspace
+ * speed, not NORMALIZED_HYPERSPACE_SPEED) ------------------------------ */
+#ifndef MAX_X_UNIVERSE              /* (data/stars64.h has them too) */
+#define MAX_X_UNIVERSE 9999
+#define MAX_Y_UNIVERSE 9999
+#endif
+#define LOG_SPACE_WIDTH  8192L      /* DISPLAY_TO_WORLD (256) << 3      */
+#define LOG_SPACE_HEIGHT 7680L      /* DISPLAY_TO_WORLD (240) << 3      */
+#define LOG_UNITS_X      99840L     /* (LOG_SPACE_WIDTH >> 4) * 195     */
+#define LOG_UNITS_Y      12000L     /* (LOG_SPACE_HEIGHT >> 4) * 25     */
+#define UNIVERSE_UNITS_X 6250L
+#define UNIVERSE_UNITS_Y 625L
+ph_i16 LOGX_TO_UNIVERSE (ph_i32 lx);
+ph_i16 LOGY_TO_UNIVERSE (ph_i32 ly);
+ph_i32 UNIVERSE_TO_LOGX (ph_i16 ux);
+ph_i32 UNIVERSE_TO_LOGY (ph_i16 uy);
+/* MAX_X_LOGICAL, MAX_Y_LOGICAL (gstate64.c checks them on the host) */
+#define MAX_X_LOGICAL 159735L
+#define MAX_Y_LOGICAL 191990L
+
+/* --- the hyperspace encounters (encount.h ENCOUNTER) ---------------- */
+#define MAX_ENCOUNTERS 16
+#define MAX_HYPER_SHIPS 7
+#define ONE_SHOT_ENCOUNTER  (1 << 7)
+#define ENCOUNTER_REFORMING (1 << 6)
+
+typedef struct enc64
+{
+    ph_i16 origin_x, origin_y;      /* the fleet's centre (universe)     */
+    ph_u16 radius;
+    ph_i16 star_x, star_y;          /* SD.star_pt: where it is now        */
+    ph_i32 log_x, log_y;            /* the same, logical                  */
+    ph_i16 transition_state;
+    ph_u8 type;                     /* SD.Type: the race                  */
+    ph_u8 index;                    /* SD.Index: ships (low nibble) and
+                                     * ONE_SHOT / REFORMING               */
+    ph_u8 crew[MAX_HYPER_SHIPS];    /* ShipList[].crew_level (race_id is
+                                     * type; max_crew, max_energy are the
+                                     * race's)                            */
+} enc64;
+
+/* how the HYPER program starts (uqm_game.hyper_entry) */
+#define HYPER_APPEAR 0              /* the flagship appears (a system,
+                                     * an encounter)                      */
+#define HYPER_RESUME 1              /* as it was: back from the menu (UQM
+                                     * stays in its battle loop there)    */
 
 /* --- the shared state ---------------------------------------------- */
 
@@ -145,13 +210,39 @@ typedef struct uqm_game
     ph_u8 fuel_cost;                /* GLOBAL (FuelCost)               */
     ph_u16 crew_enlisted;           /* GLOBAL_SIS (CrewEnlisted)       */
     ph_u32 fuel;                    /* GLOBAL_SIS (FuelOnBoard)        */
-    /* the ship in the universe (UQM: GLOBAL_SIS (log_x, log_y), in
-     * logical units) and where the autopilot goes (NO_AUTOPILOT) */
-    ph_i16 ship_x, ship_y;
+    /* the ship in the universe: GLOBAL_SIS (log_x, log_y), logical
+     * units (LOGX_TO_UNIVERSE gives the starmap's); where the autopilot
+     * goes, universe units (NO_AUTOPILOT) */
+    ph_i32 log_x, log_y;
     ph_i16 autopilot_x, autopilot_y;
     /* HYPERSPACE_ENCOUNTER_EVENT calls to check_hyperspace_encounter ()
      * that the hyperspace program has still to make */
     ph_u8 hyper_checks;
+
+    /* the flagship: GLOBAL (velocity), GLOBAL (ShipFacing) (0: none,
+     * else the facing + 1), the SIS's slots */
+    ph_velocity velocity;
+    ph_u8 ship_facing;
+    ph_u8 drive_slots[NUM_DRIVE_SLOTS];
+    ph_u8 jet_slots[NUM_JET_SLOTS];
+    ph_u8 module_slots[NUM_MODULE_SLOTS];
+    ph_u16 cur_star;                /* CurStarDescPtr (CUR_*)           */
+    ph_u8 hyper_entry;              /* HYPER_APPEAR or HYPER_RESUME     */
+    ph_u32 seed;                    /* TFB_Random's                    */
+    /* hyperspace's statics (hyper.c), kept while the hyperspace menu's
+     * programs run: MoveSIS's fuel bookkeeping, where a player's
+     * QuasiSpace portal opens (SeedUniverse's portal_pt) */
+    ph_u8 fuel_ticks;
+    ph_u16 hyper_dx, hyper_dy, hyper_extra;
+    ph_i16 portal_x, portal_y;
+    /* the flagship in hyperspace while the menu's programs run (UQM
+     * stays in its battle loop): hyper64.c hy_save, HYPER_RESUME */
+    ph_u8 hy_facing, hy_status, hy_turn_wait, hy_thrust_wait;
+    ph_u8 hy_special, hy_flags;
+    ph_s8 hy_rx, hy_ry;
+    /* the encounter queue (GLOBAL (encounter_q)), in queue order */
+    ph_u8 n_enc;
+    enc64 enc[MAX_ENCOUNTERS];
 } uqm_game;
 
 #ifdef __CC65__
@@ -173,6 +264,21 @@ void setGameState32 (ph_u16 startBit, ph_u32 val);
 #define GET_GAME_STATE(n) getGameState ((n), (END_##n))
 #define SET_GAME_STATE(n, v) setGameState ((n), (END_##n), (ph_u8) (v))
 #define GET_GAME_STATE_32(n) getGameState32 (n)
+
+/* GET_GAME_STATE inline, for the hot paths: a field within one byte
+ * (GET_GS1) or two (GET_GS2).  The host checks that it is and calls
+ * getGameState: the C64's forms are then checked against it. */
+#ifdef __CC65__
+#define GET_GS1(n) ((ph_u8) ((g_uqm.state[(n) >> 3] >> ((n) & 7)) \
+        & ((1u << (END_##n - (n) + 1)) - 1u)))
+#define GET_GS2(n) ((ph_u8) (((g_uqm.state[(n) >> 3] \
+        | ((ph_u16) g_uqm.state[((n) >> 3) + 1] << 8)) >> ((n) & 7)) \
+        & ((1u << (END_##n - (n) + 1)) - 1u)))
+#else
+ph_u8 gs_check (ph_u16 startBit, ph_u16 endBit, ph_u8 bytes);
+#define GET_GS1(n) gs_check ((n), (END_##n), 1)
+#define GET_GS2(n) gs_check ((n), (END_##n), 2)
+#endif
 #define SET_GAME_STATE_32(n, v) setGameState32 ((n), (v))
 
 /* a new game: everything zero, the fleets as at the start
@@ -185,6 +291,10 @@ void uqm_new_game (void);
 ph_i16 ActivateStarShip (ph_u8 which_ship, ph_i16 state);
 
 ph_u16 square_root (ph_u32 value);
+
+/* UQM's TFB_Random (libs/math/random.c) on g_uqm.seed, as UQM computes
+ * it (its unsigned arithmetic included) */
+ph_u32 TFB_Random (void);
 
 /* --- clock64.c ------------------------------------------------------ */
 

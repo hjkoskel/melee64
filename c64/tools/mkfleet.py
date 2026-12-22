@@ -107,6 +107,25 @@ def fleet_stuff(src):
     sys.exit("mkfleet: an unclosed FLEET_STUFF")
 
 
+def ship_info(src):
+    """crew_level, max_crew, energy_level, max_energy of the SHIP_INFO
+    initializer, as C expressions"""
+    i = src.index("/* SHIP_INFO */")
+    a = src.index("{", i - 4)
+    body = src[a + 1: src.index("}", a)]
+    items = [x.strip() for x in body.split(",")]
+    return items[2:6]
+
+
+def ship_defines(src):
+    """the ship file's object-like #defines (its MAX_CREW, ...), as lines"""
+    out = []
+    for m in re.finditer(r"^#define ([A-Z_][A-Z0-9_]*)[ \t]+(.*)$", src, re.M):
+        out.append("#undef %s\n#define %s %s" % (m.group(1), m.group(1),
+                                                    m.group(2)))
+    return out
+
+
 def main():
     uqm, dst = sys.argv[1:]
     u = os.path.join(uqm, "src/uqm")
@@ -119,15 +138,24 @@ def main():
             "typedef struct { COUNT strength; POINT known_loc; } FLEET_STUFF;",
             "#define INFINITE_RADIUS ((COUNT) ~0)"]
     prog += ["#define %s %s" % c for c in consts]
+    races = open(os.path.join(u, "element.h")).read()
+    prog += ["#define %s %s" % c for c in re.findall(
+        r"^#define (MAX_CREW_SIZE|MAX_ENERGY_SIZE)\s+(.*)$", races, re.M)]
     for i, (name, path) in enumerate(RACES):
         src = open(os.path.join(u, "ships", path)).read()
-        src = re.sub(r"/\*.*?\*/", " ", src.replace("/* FLEET_STUFF */", "@@F@@"),
-                     flags=re.S).replace("@@F@@", "/* FLEET_STUFF */")
+        src = re.sub(r"/\*.*?\*/", " ", src.replace("/* FLEET_STUFF */", "@@F@@")
+                     .replace("/* SHIP_INFO */", "@@S@@"),
+                     flags=re.S).replace("@@F@@", "/* FLEET_STUFF */") \
+            .replace("@@S@@", "/* SHIP_INFO */")
         prog.append("static FLEET_STUFF f%d = %s;" % (i, fleet_stuff(src)))
+        prog += ship_defines(src)
+        prog.append("static unsigned c%d[4] = { %s };"
+                    % (i, ", ".join(ship_info(src))))
     prog.append("int main (void) {")
     for i in range(len(RACES)):
-        prog.append('printf ("%%u %%d %%d\\n", f%d.strength, f%d.known_loc.x, '
-                    'f%d.known_loc.y);' % (i, i, i))
+        prog.append('printf ("%%u %%d %%d %%u %%u %%u %%u\\n", f%d.strength, '
+                    'f%d.known_loc.x, f%d.known_loc.y, c%d[0], c%d[1], c%d[2], '
+                    'c%d[3]);' % ((i,) * 7))
     prog.append('printf ("%d %d\\n", SPHERE_RADIUS_INCREMENT, MAX_FLEET_STRENGTH);')
     prog.append("return 0; }")
     with tempfile.TemporaryDirectory() as d:
@@ -157,6 +185,13 @@ def main():
     for (name, _), r in zip(RACES, rows):
         st = "INFINITE_RADIUS" if r[0] == 0xFFFF else "%u" % r[0]
         L.append("    { %15s, %5d, %5d },  /* %s */" % (st, r[1], r[2], name))
+    L += ["};", "#endif", "",
+          "#ifdef FLEET64_CREW",
+          "/* the ship's crew_level, max_crew, max_energy (SHIP_INFO; an",
+          " * encounter's ships start with them) */",
+          "static const ph_u8 fleet_crew[NUM_AVAILABLE_RACES][3] = {"]
+    for (name, _), r in zip(RACES, rows):
+        L.append("    { %3d, %3d, %3d },  /* %s */" % (r[3], r[4], r[6], name))
     L += ["};", "#endif", ""]
     cols = race_colours(u)
     if len(cols) != len(RACES) - 1:

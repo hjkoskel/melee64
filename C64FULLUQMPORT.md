@@ -9,7 +9,8 @@ loaded from disk, and host-versus-VICE checks that prove bit-exactness.
 Each game mode is a **separate program** loaded from disk when the game
 switches to it; the modes share source code, not RAM (§5).
 
-**Status (2026-12-22): plan only.** No code for the adventure exists yet.
+**Status (2026-12-22): phases 0–2 done** (§11): the mode programs and
+the resident block, the galaxy data and STARMAP, and HYPER.
 Section numbers (§) refer to this file; "M§n" refers to section n of
 `melee64port.md`.
 
@@ -268,7 +269,7 @@ source file is compiled into every program that needs it:
 
 | Shared source | Used by |
 |---|---|
-| IRQ, music player, SID effects, input, keys, text printing, status panel, math (`math_c64.s` mul/div/sqrt/sine/arctan), Park-Miller RNG, clock and events | all programs |
+| IRQ, music player, SID effects, input, keys, text printing, status panel, math (`math_c64.s` mul/div/sine, `sqrt_c64.s`, `phys_c64.s` arctan and velocity), Park-Miller RNG, clock and events | all programs |
 | Element engine: `battle64.c` element pool, `move_c64.s`, `coll_c64.s`, gravity, `physics64.c`, soft sprites and double-buffered screen (`render64.c`, `render_c64.s`) | BATTLE, HYPER, LANDER |
 | Bitmap drawing, 4x8 font, raster split | SOLARSYS, STARMAP, COMM, STARBASE, MENU, TITLE |
 | Digi player | BATTLE (others if they play samples) |
@@ -977,6 +978,120 @@ with the battle checksums unchanged unless the phase says so.
   - Faster drawing: draw only the visible arcs of large ovals; make the
     stars' base coordinates at build time.
   - `sysoracle` moves to Phase 3, where the solar systems are made.
+
+**Phase 2 status (2026-12-22, branch `uqm64-phase0`):**
+
+- **Done:**
+  - The HYPER program (`game/main_hyper.c`):
+    - `hyper64.c`: the flight, a port of `hyper.c` with the parts of
+      `sis_ship.c`, `ship.c`, `process.c` and `starcon.c` it runs
+      through; the header lists the differences from UQM;
+    - `hyrender64.c`: the screen;
+    - `stars64.c`: star lookup;
+    - 6502 kernels in `hy_c64.s` and `hyr_c64.s`.
+
+    HYPER does not use the battle element engine: its stars, portals
+    and globes are small tables made anew every frame, as UQM makes
+    them.
+  - **Hyperspace and QuasiSpace:** fuel, the autopilot, the stars to
+    enter, the encounter globes, the Arilou portal and the player's
+    portal.
+  - **The screen:**
+    - sprites for the flagship, stars, portals and globes;
+    - a starfield of 36 dots in 3 planes (UQM has about 180);
+    - the radar, redrawn every 8th frame with the work spread over 4
+      frames (UQM redraws it every frame);
+    - the panel: the place, fuel and date.
+  - **Stubs until the later phases:**
+    - a new game leaves Sol at once;
+    - an encounter shows the race and ends in peace;
+    - a star shows its name;
+    - fire or RETURN opens the STARMAP program, and RUN/STOP there comes
+      back with the flagship where it was.
+  - **Data:** `tools/mkhyper.py` makes `data/hyper64.h` from `../uqm`:
+    the sprites, the flagship's collision masks as row spans, and the
+    font.
+  - **Memory:**
+    - The player build is 42,002 bytes from $0801, with 1,288 free below
+      RES_BASE; LOWBSS has 28 bytes free.
+    - Two more files load to $E000 at start:
+      - "hyspr" (4,994 bytes): the sprites and the font, copied into
+        the VIC bank;
+      - "hyhi" (7,879 bytes): code and data under the KERNAL, 309 bytes
+        free.
+    - The VIC bank:
+      - screen at $C000;
+      - sprites at $C400 and $D000 (under I/O);
+      - characters at $C800, including the radar's two sets;
+      - buffers that are written before they are read at $C600 and
+        $CEA0.
+  - **The disk:** `uqm64.d81` holds "uqm64", "hyper" (105 blocks
+    packed), "hyspr", "hyhi" and "starmap", with 2,916 blocks free. The
+    boot starts HYPER.
+  - **The math split:** `phys_c64.s` (arctan, the velocity's current and
+    next step) and `sqrt_c64.s` moved out of `math_c64.s`, so HYPER
+    links them without the battle code. The square root now skips
+    leading zero bytes.
+- **A loader fix (MELEE64 too):**
+  - **The bug:** `disk_c64.s` (every load) and the switch in
+    `res_c64.s` cleared $0200–$03FF before calling the KERNAL, but not
+    the KERNAL's zero page. A game variable at $94 with bit 7 set made
+    LISTEN first send a "waiting" byte, so the bus jammed and every
+    retry failed with status $80. A value of $7F at $91 would read as
+    STOP held down.
+  - **The fix:** $90–$FF are now cleared too. HYPER hung on its first
+    load in some builds, depending on where cc65 placed the variables.
+  - **MELEE64's boot:** it still packs to exactly 7 blocks (1,778
+    bytes); its disk has 0 blocks free, as before.
+- **Checks:**
+  - **The marks:** `test_hyper` (in `make uqm-test`) flies a scripted
+    check, `game/hytest64.c`, through 8 marks:
+    - sol, to_star, manual and menu;
+    - spathi (an encounter);
+    - reform;
+    - portal (into QuasiSpace);
+    - quasi_out.
+
+    At each mark it prints the state checksum and a hash of the whole
+    screen: VIC registers, colours and sprites.
+  - **`make vice-hyper`:** the C64 build gives the same values at
+    every mark, over 2,014 frames, drawing every frame.
+  - **Speed** (`make vice-hyper-speed`): the flight from Sol to the
+    nearest star (161 frames, the exit criterion) takes 38,704 cycles a
+    frame, which is 25.5 Hz against a budget of 39,408. Of that,
+    hy_step is 21,042 and the drawing 17,662.
+    - Over all 2,014 frames the average is 29.8 Hz.
+    - The slowest single frames are about 80,000 cycles in flight and
+      up to 147,000 at events.
+  - **`make vice-hyper-prof`:** a sampling profile of one segment
+    (`tools/viceprof.py` reads the PC over the remote monitor).
+  - **Unchanged:**
+    - `make test` and `make sanitize` pass;
+    - MELEE64's `d64` builds (chkdata good);
+    - `vice-bench` matches (8168);
+    - `vice-switch` and `vice-switch-kernal` pass (MELEE → BATTLE 10.2 s
+      and 6.0 s, as before);
+    - `vice-ev` matches all 3 scenarios;
+    - `vice-starmap` matches all 8 renders.
+- **What made 25 Hz:**
+  - Exact integer shortcuts, each checked over its whole range on the
+    host:
+    - the fuel distance's LOGX/LOGY identities;
+    - a bound that skips the square root.
+  - A cache of the stars near the screen, refreshed with the radar's
+    list.
+  - Exact rejects before the mask tests. Unsigned 16-bit sums are cast,
+    because on the host they would not wrap.
+  - Panel numbers that change in place.
+  - 6502 code for:
+    - the dots and the radar grid;
+    - the sprite placer and the stars in the window;
+    - the coordinate conversions and the digits.
+- **Not done / deferred:**
+  - The hyperspace menu (Starmap only, for now).
+  - Encounters and entering a system lead nowhere yet (Phases 3–5).
+  - The controls were not tried by hand: play `make run-uqm64` once.
+  - Hyperspace's music.
 
 The **first vertical slice** is phases 0–2 + 3 (Sol only) + 5 (Starbase
 only) + 6: start a game, fly in Sol, dock at the starbase, talk to the

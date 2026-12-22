@@ -36,7 +36,9 @@ GAME_HDR  = $(wildcard game/*.h) display.h data/font64.h data/gfx64.h \
 HOST_SRC  = $(GAME_SRC) $(RACE_SRC) game/input_host.c display_host.c vicii.c
 C64_SRC   = $(GAME_SRC) game/input_c64.c display_c64.c game/main_c64.c \
             game/render_c64.s game/move_c64.s game/coll_c64.s \
-            game/math_c64.s game/stack_c64.s game/irq_c64.s game/disk_c64.s \
+            game/math_c64.s game/sqrt_c64.s game/phys_c64.s \
+            game/stack_c64.s game/irq_c64.s \
+            game/disk_c64.s \
             game/music_c64.s game/keys_c64.s game/sound_c64.s \
             game/digi_c64.s game/pic_c64.s game/text_c64.s
 # benchmark build only: the phase timer
@@ -93,8 +95,11 @@ sanitize:
 	$(SAN_DIR)/game_main_host bench race2
 	$(SAN_DIR)/game_main_host races
 	$(CC) $(SANFLAGS) -o $(SAN_DIR)/test_starmap test_starmap.c \
-	    game/smtest64.c game/starmap64.c game/bitmap64.c $(GSTATE_SRC)
+	    game/smtest64.c game/starmap64.c game/stars64.c game/bitmap64.c \
+	    $(GSTATE_SRC)
 	$(SAN_DIR)/test_starmap
+	$(CC) $(SANFLAGS) -o $(SAN_DIR)/test_hyper $(HYTEST_SRC)
+	$(SAN_DIR)/test_hyper
 	$(CC) $(SANFLAGS) -I$(EV_DIR) -o $(SAN_DIR)/evport $(EV_PORT_SRC)
 	$(MAKE) --no-print-directory $(EV_BINS)
 	for s in $(EV_BINS); do $(SAN_DIR)/evport $$s -q || exit 1; done
@@ -354,8 +359,8 @@ UQM_ASM     = game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
               game/music_c64.s game/keys_c64.s game/kbd_c64.s game/bm_c64.s
 GSTATE_SRC  = game/gstate64.c game/gnew64.c game/clock64.c game/gameev64.c
 UQM_DATA    = data/state64.h data/stars64.h data/fleet64.h data/tiny64.h
-STARMAP_SRC = game/main_starmap.c game/starmap64.c game/bitmap64.c \
-              game/input_c64.c $(GSTATE_SRC) $(UQM_ASM)
+STARMAP_SRC = game/main_starmap.c game/starmap64.c game/stars64.c \
+              game/bitmap64.c game/input_c64.c $(GSTATE_SRC) $(UQM_ASM)
 
 starmap.prg: $(STARMAP_SRC) $(GAME_HDR) $(UQM_DATA) prg.cfg
 	$(CL65) $(PRG_FLAGS) -DPRG_STARMAP --asm-define NO_BATTLE \
@@ -377,20 +382,81 @@ starmap_p.prg: $(STARMAP_SRC) game/smtest64.c $(GAME_HDR) $(UQM_DATA) prg.cfg
 	    $(STARMAP_SRC) game/smtest64.c
 	@rm -f game/*.o *.o
 
-# the boot that starts STARMAP (PRG_ID_STARMAP), packed
+# HYPER (C64FULLUQMPORT.md §7.3, §7.4): hyperspace and QuasiSpace.  The
+# physics in C (PH_C): math_c64.s would bring MELEE's battle with it
+#
+# The program is bigger than the room below the resident block: hyper.cfg
+# links two more files, which it loads to $E000 at start, the sprites
+# (hyspr) and the modules of HYPER_HI (hyhi: their code and constants run
+# there).  NO_BATTLE: no digitized sounds; RESIDENT: the resident
+# block's loader (disk_c64.s); DISK_SAVE: the loader's save area is the
+# blank screen ($C400 holds sprites)
+HYPER_HI    = game/gameev64.c game/gstate64.c game/gnew64.c
+HYPER_SRC   = game/main_hyper.c game/hyper64.c game/hyrender64.c \
+              game/stars64.c game/physics64.c game/input_c64.c \
+              $(filter-out $(HYPER_HI),$(GSTATE_SRC)) \
+              game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
+              game/keys_c64.s game/kbd_c64.s \
+              game/disk_c64.s game/hyaddr_c64.s game/hyr_c64.s \
+              game/hy_c64.s game/sqrt_c64.s game/phys_c64.s
+HYPER_DATA  = $(UQM_DATA) data/hyper64.h
+HYPER_FLAGS = -t c64 -C hyper.cfg -Ors -I. -DPRG_HYPER -DPH_C \
+              --asm-define NO_BATTLE --asm-define NO_MUSIC \
+              --asm-define RESIDENT \
+              --asm-define DISK_SAVE=0xC000
+
+# $(1): the program, $(2): extra C flags, $(3): extra sources
+define hyper_link
+	@rm -f hyhi_*.o
+	for f in $(HYPER_HI); do \
+	    $(CL65) $(HYPER_FLAGS) $(2) --code-name HICODE \
+	        --rodata-name HIRODATA -c -o hyhi_$$(basename $$f .c).o $$f \
+	        || exit 1; done
+	$(CL65) $(HYPER_FLAGS) $(2) -m $(1).map -Ln $(1).lbl -o $(1).prg \
+	    $(HYPER_SRC) $(3) hyhi_*.o
+	@rm -f game/*.o *.o
+	mv hyspr.bin $(1)_spr.prg
+	mv hyhi.bin $(1)_hi.prg
+	@$(PYTHON) tools/prginfo.py $(1).prg $(1).map $(RES_BASE)
+	@$(PYTHON) tools/prginfo.py --hi $(1)_spr.prg
+	@$(PYTHON) tools/prginfo.py --hi $(1)_hi.prg
+endef
+
+hyper.prg: $(HYPER_SRC) $(HYPER_HI) $(GAME_HDR) $(HYPER_DATA) hyper.cfg
+	$(call hyper_link,hyper,,)
+hyper_spr.prg hyper_hi.prg: hyper.prg
+
+# the simulation check (HY_RCHK: game/hytest64.c instead of the player)
+hyper_t.prg: $(HYPER_SRC) $(HYPER_HI) game/hytest64.c $(GAME_HDR) \
+             $(HYPER_DATA) hyper.cfg
+	$(call hyper_link,hyper_t,-DHY_RCHK -DSTARS64_NO_NAMES $(HY_XFLAGS),game/hytest64.c)
+hyper_t_spr.prg hyper_t_hi.prg: hyper_t.prg
+
+# the boot that starts HYPER (PRG_ID_HYPER), packed; and one that starts
+# STARMAP (PRG_ID_STARMAP) for the starmap's checks
 uqmboot.prg: game/boot_c64.s res.bin drive.bin boot.cfg tools/aslink.sh
-	$(ASLINK) boot.cfg $@ game/boot_c64.s -D FIRST_PRG=2
+	$(ASLINK) boot.cfg $@ game/boot_c64.s -D FIRST_PRG=3
 uqmbootp.prg: uqmboot.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
 	$(PYTHON) tools/pack.py uqmboot.prg $@
+uqmbsm.prg: game/boot_c64.s res.bin drive.bin boot.cfg tools/aslink.sh
+	$(ASLINK) boot.cfg $@ game/boot_c64.s -D FIRST_PRG=2
+uqmbsmp.prg: uqmbsm.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
+	$(PYTHON) tools/pack.py uqmbsm.prg $@
 
-UQM_PRGS = starmap=starmap.pk
-uqm64.d81: uqmbootp.prg starmap.pk tools/mkd81.sh
+UQM_PRGS = hyper=hyper.pk hyspr=hyper_spr.prg hyhi=hyper_hi.prg \
+           starmap=starmap.pk
+uqm64.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg starmap.pk \
+           tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmbootp.prg $(UQM_PRGS)
 uqm64: uqm64.d81
-uqm64_t.d81: uqmbootp.prg starmap_t.pk tools/mkd81.sh
-	sh tools/mkd81.sh $@ uqmbootp.prg starmap=starmap_t.pk
-uqm64_p.d81: uqmbootp.prg starmap_p.pk tools/mkd81.sh
-	sh tools/mkd81.sh $@ uqmbootp.prg starmap=starmap_p.pk
+uqm64_t.d81: uqmbsmp.prg starmap_t.pk tools/mkd81.sh
+	sh tools/mkd81.sh $@ uqmbsmp.prg starmap=starmap_t.pk
+uqm64_p.d81: uqmbsmp.prg starmap_p.pk tools/mkd81.sh
+	sh tools/mkd81.sh $@ uqmbsmp.prg starmap=starmap_p.pk
+uqm64_h.d81: uqmbootp.prg hyper_t.pk hyper_t_spr.prg hyper_t_hi.prg \
+             tools/mkd81.sh
+	sh tools/mkd81.sh $@ uqmbootp.prg hyper=hyper_t.pk \
+	    hyspr=hyper_t_spr.prg hyhi=hyper_t_hi.prg
 
 run-uqm64: uqm64.d81
 	x64sc -pal -drive8type 1581 -autostart uqm64.d81
@@ -451,22 +517,46 @@ vice-ev: evtest.prg evport $(EV_BINS)
 	sh $(EV_DIR)/vice-ev.sh evtest.prg evtest.lbl ./evport $(EV_BINS)
 
 test_starmap: test_starmap.c game/smtest64.c game/starmap64.c \
-              game/bitmap64.c $(GSTATE_SRC) $(GAME_HDR) $(UQM_DATA)
+              game/stars64.c game/bitmap64.c $(GSTATE_SRC) $(GAME_HDR) \
+              $(UQM_DATA)
 	$(CC) $(C89FLAGS) -o $@ test_starmap.c game/smtest64.c \
-	    game/starmap64.c game/bitmap64.c $(GSTATE_SRC)
+	    game/starmap64.c game/stars64.c game/bitmap64.c $(GSTATE_SRC)
 vice-starmap: uqm64_t.d81 test_starmap
 	sh tools/vicesm.sh uqm64_t.d81 starmap_t.lbl ./test_starmap
 vice-starmap-prof: uqm64_p.d81 test_starmap
 	sh tools/vicesm.sh uqm64_p.d81 starmap_p.lbl ./test_starmap
 
-uqm-test: evexpect test_starmap
+HYTEST_SRC  = test_hyper.c game/hytest64.c game/hyper64.c game/hyrender64.c \
+              game/stars64.c game/physics64.c $(GSTATE_SRC)
+test_hyper: $(HYTEST_SRC) $(GAME_HDR) $(HYPER_DATA)
+	$(CC) $(C89FLAGS) -o $@ $(HYTEST_SRC)
+vice-hyper: uqm64_h.d81 test_hyper
+	sh tools/vicehy.sh uqm64_h.d81 hyper_t.lbl ./test_hyper
+
+# Phase 2's exit criterion: the speed of the flight from Sol to a star
+# (the to_star segment's frames alone, HY_SEGT=1); its checks as above.
+# (main_hyper.c touched: the build with the flag, then without it again)
+vice-hyper-speed: test_hyper
+	touch game/main_hyper.c
+	$(MAKE) uqm64_h.d81 HY_XFLAGS=-DHY_SEGT=1
+	sh tools/vicehy.sh uqm64_h.d81 hyper_t.lbl ./test_hyper
+	touch game/main_hyper.c
+
+# a sampling profile of the check's segment HY_SEG (default 1, to_star)
+HY_SEG ?= 1
+vice-hyper-prof:
+	sh tools/hyprof.sh $(HY_SEG)
+
+uqm-test: evexpect test_starmap test_hyper
 	./test_starmap
+	./test_hyper
 
 uqm-data:
 	$(PYTHON) tools/mkstate.py $(UQM_DIR) data/state64.h --check
 	$(PYTHON) tools/mkstars.py $(UQM_DIR) data/stars64.h
 	$(PYTHON) tools/mkfleet.py $(UQM_DIR) data/fleet64.h
 	$(PYTHON) tools/mktiny.py $(UQM_DIR)/content/base data/tiny64.h
+	/usr/bin/python3 tools/mkhyper.py $(UQM_DIR)/content/base data/hyper64.h
 
 # --- assets ---------------------------------------------------------------
 
@@ -484,6 +574,9 @@ clean:
 	rm -f starmap.prg starmap_t.prg starmap.pk starmap_t.pk starmap.map \
 	      starmap.lbl starmap_t.map starmap_t.lbl uqmboot.prg uqmbootp.prg \
 	      starmap_p.* uqm64.d81 uqm64_t.d81 uqm64_p.d81 test_starmap evport evuqm ev_*.bin \
+	      hyper.prg hyper_t.prg hyper.pk hyper_t.pk hyper.map hyper.lbl \
+	      hyper_t.map hyper_t.lbl hyper_t.dbg uqm64_h.d81 uqmbsm.prg uqmbsmp.prg \
+	      test_hyper \
 	      ev_*.uqm ev_*.port ev_now.txt evscen.h evtest.prg evtest.map \
 	      evtest.lbl
 	rm -rf ovl_switch
@@ -501,7 +594,8 @@ clean:
 
 .PHONY: all test prg prgs ovl d64 vice-switch vice-switch-kernal run vice-test vice-bench vice-fps vice-rchk vice-race vice-race-rchk gfx font music digi pics clean c64check \
         fuzz chkasm chkdata sanitize vice-pack uqm64 run-uqm64 evcheck evexpect \
-        vice-ev vice-starmap vice-starmap-prof uqm-test uqm-data
+        vice-ev vice-starmap vice-starmap-prof vice-hyper vice-hyper-speed \
+        vice-hyper-prof         uqm-test uqm-data
 
 # music (melee64port.md section 10): tools/mod2sid.py
 music:

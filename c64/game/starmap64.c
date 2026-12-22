@@ -21,7 +21,6 @@
 #include <ascii_charmap.h>
 #endif
 
-#define STARS64_DATA
 #include "data/stars64.h"
 #define FLEET64_NAMES
 #undef FLEET64_DATA_H
@@ -78,6 +77,8 @@ static const char *const month_name[12] =
 ph_u8 sm_zoom;
 ph_i16 sm_ox, sm_oy;
 ph_i16 sm_cux, sm_cuy;
+/* the ship (universe units; sm_enter) */
+static ph_i16 sm_shx, sm_shy;
 ph_i16 sm_star = -1;
 char sm_name[40];
 
@@ -234,6 +235,8 @@ sm_enter (void)
     sm_zoom = 0;
     sm_ox = MAX_X_UNIVERSE >> 1;
     sm_oy = MAX_Y_UNIVERSE >> 1;
+    sm_shx = LOGX_TO_UNIVERSE (g_uqm.log_x);
+    sm_shy = LOGY_TO_UNIVERSE (g_uqm.log_y);
     if (g_uqm.autopilot_x != NO_AUTOPILOT
             || g_uqm.autopilot_y != NO_AUTOPILOT)
     {
@@ -242,8 +245,8 @@ sm_enter (void)
     }
     else
     {
-        sm_cux = g_uqm.ship_x;
-        sm_cuy = g_uqm.ship_y;
+        sm_cux = sm_shx;
+        sm_cuy = sm_shy;
     }
     if (!quasi ())
         sm_update_spheres ();
@@ -266,8 +269,8 @@ draw_fuel (void)
     if (r > 30000)
         r = 30000;
     rx = (ph_i16) px_len ((ph_u16) r);
-    cx = sm_disp_x (g_uqm.ship_x);
-    cy = sm_disp_y (g_uqm.ship_y);
+    cx = sm_disp_x (sm_shx);
+    cy = sm_disp_y (sm_shy);
     rr = mul16 ((ph_u16) rx, (ph_u16) rx);
     /* the farthest column centre from cx: a row in the range that far
      * is all in it */
@@ -811,8 +814,8 @@ sm_zoom_by (ph_s8 dir)
 ph_u16
 sm_fuel_required (void)
 {
-    ph_i32 dx = (ph_i32) g_uqm.ship_x - sm_cux;
-    ph_i32 dy = (ph_i32) g_uqm.ship_y - sm_cuy;
+    ph_i32 dx = (ph_i32) sm_shx - sm_cux;
+    ph_i32 dy = (ph_i32) sm_shy - sm_cuy;
     ph_u32 f = (ph_u32) (dx * dx + dy * dy);
 
     if (f == 0 || quasi ())
@@ -826,8 +829,8 @@ sm_markers (ph_i16 *cx, ph_i16 *cy, ph_i16 *shx, ph_i16 *shy,
 {
     *cx = sm_disp_x (sm_cux);
     *cy = sm_disp_y (sm_cuy);
-    *shx = sm_disp_x (g_uqm.ship_x);
-    *shy = sm_disp_y (g_uqm.ship_y);
+    *shx = sm_disp_x (sm_shx);
+    *shy = sm_disp_y (sm_shy);
     if (g_uqm.autopilot_x == NO_AUTOPILOT
             && g_uqm.autopilot_y == NO_AUTOPILOT)
         *apx = *apy = -1;

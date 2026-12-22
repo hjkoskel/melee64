@@ -65,6 +65,37 @@ static const ph_u16 fleet_start[NUM_AVAILABLE_RACES][3] = {
 };
 #endif
 
+#ifdef FLEET64_CREW
+/* the ship's crew_level, max_crew, max_energy (SHIP_INFO; an
+ * encounter's ships start with them) */
+static const ph_u8 fleet_crew[NUM_AVAILABLE_RACES][3] = {
+    {   6,   6,  20 },  /* ARILOU */
+    {  42,  42,  42 },  /* CHMMR */
+    {  18,  18,  18 },  /* HUMAN */
+    {  16,  16,  20 },  /* ORZ */
+    {   8,   8,  12 },  /* PKUNK */
+    {   6,   6,   4 },  /* SHOFIXTI */
+    {  30,  30,  10 },  /* SPATHI */
+    {  12,  12,  16 },  /* SUPOX */
+    {   8,   8,  24 },  /* THRADDASH */
+    {  20,  20,  20 },  /* UTWIG */
+    {  20,  20,  40 },  /* VUX */
+    {  20,  20,  10 },  /* YEHAT */
+    {  20,  20,  42 },  /* MELNORME */
+    {  14,  14,  32 },  /* DRUUGE */
+    {  22,  22,  16 },  /* ILWRATH */
+    {  20,  20,  40 },  /* MYCON */
+    {  12,  12,  20 },  /* SLYLANDRO */
+    {  10,  10,  30 },  /* UMGAH */
+    {  42,  42,  42 },  /* URQUAN */
+    {  10,  10,  10 },  /* ZOQFOTPIK */
+    {  12,  42,  16 },  /* SYREEN */
+    {  42,  42,  42 },  /* BLACK_URQUAN */
+    {  20,  20,  10 },  /* YEHAT_REBEL */
+    {   1,   1,   1 },  /* URQUAN_DRONE */
+};
+#endif
+
 #ifdef FLEET64_NAMES
 /* the name on each race's sphere and its colour (C64) */
 static const char *const fleet_name[NUM_AVAILABLE_RACES] = {

@@ -18,7 +18,9 @@
 ;
         .export _irq_install
         .export _frame_count, _flip_pending, _flip_took
+.ifndef NO_MUSIC                    ; (HYPER: no music yet)
         .import _mus_tick           ; music_c64.s
+.endif
 .ifndef NO_BATTLE
         .import _r64_battle_flip    ; render_c64.s
         .import dig_init            ; digi_c64.s
@@ -128,7 +130,9 @@ irq:
         lda #$FF
         sta $D019           ; acknowledge VIC IRQ
         inc _frame_count
+.ifndef NO_MUSIC
         jsr _mus_tick       ; music: one tick per frame
+.endif
         lda _flip_pending
         beq @out
         lda _frame_count

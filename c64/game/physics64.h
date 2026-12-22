@@ -49,13 +49,16 @@ typedef signed long    ph_i32;
 
 extern const ph_i16 ph_sinetab[FULL_CIRCLE];
 
+/* PH_C: a program without math_c64.s (which brings MELEE's battle with
+ * it) builds the C versions on the C64 as well */
+
 /* UQM SINE(a,m) / COSINE(a,m) */
 ph_i16 ph_sine (ph_u8 angle, ph_i16 magnitude);
 
 /* signed 16 x 16 -> 32 multiply, and (ph_i16) (n / d) for 0 < d < 65536
  * with C truncation (C64: math_c64.s; cc65's long multiply and divide
  * are several times slower) */
-#if defined(__CC65__)
+#if defined(__CC65__) && !defined(PH_C)
 ph_i32 ph_mul16s (ph_i16 a, ph_i16 b);
 ph_i16 b64_sdiv32 (ph_i32 n, ph_u16 d);
 #define PH_MUL16(a, b) ph_mul16s ((ph_i16) (a), (ph_i16) (b))

@@ -5,6 +5,16 @@ the resident block for a mode program ($B300, game/res64.h)."""
 import re
 import sys
 
+if sys.argv[1] == "--hi":
+    # prginfo.py --hi FILE: a file the program loads itself to $E000
+    # (hyper.cfg), which must end below the CPU vectors
+    data = open(sys.argv[2], "rb").read()
+    load = data[0] | (data[1] << 8)
+    end = load + len(data) - 2
+    print("%s: $%04X-$%04X %d bytes, %d free below $FFFA"
+          % (sys.argv[2], load, end - 1, len(data) - 2, 0xFFFA - end))
+    sys.exit(0 if end <= 0xFFFA else "ERROR: over the CPU vectors")
+
 prg, mapf = sys.argv[1], sys.argv[2]
 top = int(sys.argv[3].replace("$", "0x"), 0) if len(sys.argv) > 3 else 0xC000
 what = "VIC bank 3" if top == 0xC000 else "the resident block"

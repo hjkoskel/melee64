@@ -604,6 +604,7 @@ const star64 quasi_table[16] = {
     { 5200, 5400, 135,  0,  0, 132 },
     { 6134, 5900, 167,  0,  0, 132 },
 };
+#ifndef STARS64_NO_NAMES
 const ph_u16 star_name_off[147] = {
        0,    5,   13,   20,   28,   36,   41,   49,   57,   67,   73,   88,
       95,  101,  108,  119,  130,  138,  150,  158,  165,  170,  179,  187,
@@ -694,6 +695,7 @@ const char star_names[1156] = {
     112, 112,  97,   0,  76,  97, 109,  98, 100,  97,   0,  77, 117,   0,  78, 117,
       0,  88, 105,   0,
 };
+#endif
 #else
 extern const star64 star_table[NUM_STARS];
 extern const star64 quasi_table[NUM_QUASI];
