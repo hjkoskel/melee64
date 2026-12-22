@@ -119,132 +119,12 @@ ph_u8 g_hud[2][2][5];            /* per buffer, side: crew, energy,
 /* bar reciprocals per side: crew, energy (set when the ship type shows) */
 ph_u16 g_recip[2][2];
 
-static const char *const g_short_names[B64_NUM_SHIPS] =
-{
-    "EARTHLNG", "SPATHI", "ARILOU", "YEHAT",
-    "SHOFIXTI", "ILWRATH", "MYCON", "UR-QUAN",
-    "ANDROSYN", "CHENJESU", "CHMMR", "DRUUGE", "KOHR-AH", "MELNORME",
-    "MMRNMHRM", "ORZ", "PKUNK", "SLYLANDR", "SUPOX", "SYREEN",
-    "THRADASH", "UMGAH", "UTWIG", "VUX", "ZOQFOTPK"
-};
-
-const char *r64_short_name (ph_u8 type)
-{
-    return g_short_names[type];
-}
-
-/* ---------------------------------------------------------------------- */
-/*  text                                                                    */
-/* ---------------------------------------------------------------------- */
-
-#ifndef __CC65__                        /* C64: render_c64.s */
-/* ASCII (host) or cc65's PETSCII string literals (C64: 'A' = $C1) to
- * screen codes of our charset */
-static ph_u8 screen_code (char c)
-{
-    ph_u8 u = (ph_u8) c;
-    if (u >= 0xC1 && u <= 0xDA) return (ph_u8) (u - 0xC0);
-    if (u >= 64 && u < 96) return (ph_u8) (u - 64);
-    if (u >= 97 && u < 123) return (ph_u8) (u - 96);
-    if (u >= 32 && u < 64) return u;
-    return 32;
-}
-#endif
-
-#ifdef __CC65__                         /* C64: render_c64.s */
-void r64_put_text (ph_u16 screen, ph_u8 cx, ph_u8 cy, const char *s,
-        ph_u8 color);
-void r64_fill_screen (ph_u16 screen, ph_u8 code, ph_u8 color);
-#define put_text    r64_put_text
-#define fill_screen r64_fill_screen
-#else
-static void put_text (ph_u16 screen, ph_u8 cx, ph_u8 cy, const char *s,
-        ph_u8 color)
-{
-    ph_u16 off = (ph_u16) (cy * 40 + cx);
-    while (*s && cx < 40)
-    {
-        disp_poke ((ph_u16) (screen + off), screen_code (*s));
-        disp_poke ((ph_u16) (0xD800 + off), color);
-        ++s;
-        ++off;
-        ++cx;
-    }
-}
-#endif
-
-#ifndef __CC65__                        /* C64: render_c64.s */
-void r64_print (ph_u8 cx, ph_u8 cy, const char *s, ph_u8 color)
-{
-    put_text (R64_SCREEN_A, cx, cy, s, color);
-}
-#endif
-
-void r64_print_centered (ph_u8 cy, const char *s, ph_u8 color)
-{
-    ph_u8 n = (ph_u8) strlen (s);
-    r64_print ((ph_u8) ((40 - n) >> 1), cy, s, color);
-}
-
-#ifndef __CC65__                        /* C64: render_c64.s */
-/* decimal without division (cc65's 16-bit divide is slow) */
-static const ph_u16 g_pow10[5] = { 10000, 1000, 100, 10, 1 };
-
-static void num_to_str (char *buf, ph_u16 n, ph_u8 width)
-{
-    char tmp[5];
-    ph_u8 i = 0, j = 0, k;
-    for (k = 0; k < 5; ++k)
-    {
-        ph_u16 p = g_pow10[k];
-        char dgt = '0';
-        while (n >= p)
-        {
-            n = (ph_u16) (n - p);
-            ++dgt;
-        }
-        if (dgt != '0' || i || k == 4)
-            tmp[i++] = dgt;             /* most significant first */
-    }
-    while ((ph_u8) (i + j) < width)
-        buf[j++] = ' ';
-    for (k = 0; k < i; ++k)
-        buf[j++] = tmp[k];
-    buf[j] = 0;
-}
-
-void r64_print_num (ph_u8 cx, ph_u8 cy, ph_u16 n, ph_u8 width, ph_u8 color)
-{
-    char buf[8];
-    num_to_str (buf, n, width);
-    r64_print (cx, cy, buf, color);
-}
-#endif
-
-#ifndef __CC65__
-static void fill_screen (ph_u16 screen, ph_u8 code, ph_u8 color)
-{
-    ph_u16 i;
-    for (i = 0; i < 1000; ++i)
-    {
-        disp_poke ((ph_u16) (screen + i), code);
-        disp_poke ((ph_u16) (0xD800 + i), color);
-    }
-}
-#endif
-
-void r64_clear (void)
-{
-    fill_screen (R64_SCREEN_A, 32, C_WHITE);
-}
-
 /* ---------------------------------------------------------------------- */
 /*  setup                                                                   */
 /* ---------------------------------------------------------------------- */
 
 void r64_init (void)
 {
-    ph_u16 i;
     ph_u8 r;
 
     for (r = 0; r < PF_ROWS; ++r)
@@ -252,23 +132,7 @@ void r64_init (void)
         g_row40[r] = (ph_u16) (r * 40);
     }
 
-    disp_poke (0xD011, 0x0B);                 /* blank while setting up */
-    /* CIA #2 port A: bits 0-1 select the VIC bank, %00 = bank 3 */
-    disp_poke (0xDD02, (ph_u8) (disp_peek (0xDD02) | 0x03));
-    disp_poke (0xDD00, (ph_u8) (disp_peek (0xDD00) & 0xFC));
-    disp_poke (0xD020, C_BLACK);
-    disp_poke (0xD021, C_BLACK);
-    disp_poke (0xD016, 0xC8);                 /* hires, 40 columns */
-    disp_poke (0xD015, 0);                    /* sprites off */
-    disp_poke (0xD017, 0);
-    disp_poke (0xD01B, 0);
-    disp_poke (0xD01C, 0);
-    disp_poke (0xD01D, 0);
-
-    for (i = 0; i < FONT64_NUM * 8; ++i)
-        disp_poke ((ph_u16) (R64_CHARSET + i), font64[i]);
-    for (; i < 2048; ++i)
-        disp_poke ((ph_u16) (R64_CHARSET + i), 0);
+    r64_text_init ();                         /* VIC bank 3, the font */
 
     /* explosion frames, resident in bank-3 RAM under the I/O area; the
      * two ships in play come from disk (race64.c, r64_load_ship) */
@@ -371,7 +235,7 @@ void r64_load_ship (ph_u8 slot, ph_u8 type)
     mus_pause (1);
     r64_text_mode ();
     r64_print_centered (PIC_TEXT, "LOADING", C_WHITE);
-    r64_print_centered (PIC_TEXT + 2, g_short_names[type],
+    r64_print_centered (PIC_TEXT + 2, r64_short_names[type],
             hires_col[gfx_ship_colour[type]]);
     race_loaded = 1;
     /* its picture, shown while the rest loads; the packed sprites go
@@ -456,14 +320,6 @@ void r64_unpack (const ph_u8 *z, ph_u16 dst, ph_u16 n)
     disp_ram_end ();
 }
 
-void r64_text_mode (void)
-{
-    disp_poke (0xD015, 0);
-    disp_poke (0xD016, 0xC8);                 /* hires (a picture: mc) */
-    disp_poke (0xD018, 0x02);                 /* screen A, charset $C800 */
-    r64_clear ();
-    disp_poke (0xD011, 0x1B);
-}
 
 /* ---------------------------------------------------------------------- */
 /*  battle: soft sprites                                                    */
@@ -748,8 +604,8 @@ void hud_newship (ph_u8 side)
     ph_u8 *c = g_hud[g_hidden][side];
     ph_u8 r0 = (ph_u8) (side ? 13 : 1);
     c[4] = (ph_u8) (s->type + 1);
-    put_text (g_screen, HUD_COL, r0, "        ", C_WHITE);
-    put_text (g_screen, HUD_COL, r0, g_short_names[s->type],
+    r64_put_text (g_screen, HUD_COL, r0, "        ", C_WHITE);
+    r64_put_text (g_screen, HUD_COL, r0, r64_short_names[s->type],
             gfx_ship_colour[s->type]);
     c[0] = c[1] = c[2] = c[3] = 0xFF;
     g_recip[side][0] = bar_recip (s->d->max_crew);
@@ -762,7 +618,7 @@ void hud_status (ph_u8 side)            /* g_hud[..][side][3] is set */
     { "        ", "SHIELD  ", "CLOAKED ", "HYPER   ",
       "GLORY 1 ", "GLORY 2 ", "GLORY!! " };
     ph_u8 status = g_hud[g_hidden][side][3];
-    put_text (g_screen, HUD_COL, (ph_u8) ((side ? 13 : 1) + 8),
+    r64_put_text (g_screen, HUD_COL, (ph_u8) ((side ? 13 : 1) + 8),
             words[status < 7 ? status : 0], C_YELLOW);
 }
 
@@ -826,11 +682,11 @@ static void hud_static (ph_u16 screen)
     for (side = 0; side < 2; ++side)
     {
         ph_u8 r0 = (ph_u8) (side ? 13 : 1);
-        put_text (screen, HUD_COL, (ph_u8) (r0 - 1), side ? "-- P2 --" : "-- P1 --",
+        r64_put_text (screen, HUD_COL, (ph_u8) (r0 - 1), side ? "-- P2 --" : "-- P1 --",
                 C_GREY);
-        put_text (screen, HUD_COL, (ph_u8) (r0 + 2), "CREW", C_GREY);
-        put_text (screen, HUD_COL, (ph_u8) (r0 + 4), "BATT", C_GREY);
-        put_text (screen, HUD_COL, (ph_u8) (r0 + 6), "SHIPS", C_GREY);
+        r64_put_text (screen, HUD_COL, (ph_u8) (r0 + 2), "CREW", C_GREY);
+        r64_put_text (screen, HUD_COL, (ph_u8) (r0 + 4), "BATT", C_GREY);
+        r64_put_text (screen, HUD_COL, (ph_u8) (r0 + 6), "SHIPS", C_GREY);
         {
             /* field colours (colour RAM, shared by both buffers) */
             static const ph_u8 rows[5] = { 2, 3, 4, 5, 6 };
@@ -906,8 +762,8 @@ static void battle_screen (const b64_battle *b)
         g_bgcol[c0 + PF_COLS] = g_bgcol[c0 + PF_COLS + 1] = C_LTRED;
     }
 
-    fill_screen (R64_SCREEN_A, 32, C_BLACK);
-    fill_screen (R64_SCREEN_B, 32, C_BLACK);
+    r64_fill_screen (R64_SCREEN_A, 32, C_BLACK);
+    r64_fill_screen (R64_SCREEN_B, 32, C_BLACK);
     for (k = 0; k < 8; ++k)                 /* no stale sprite pointers */
     {
         disp_poke ((ph_u16) (R64_SCREEN_A + 0x3F8 + k), 0);

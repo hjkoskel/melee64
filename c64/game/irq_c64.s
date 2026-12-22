@@ -7,6 +7,10 @@
 ;  calls the KERNAL afterwards (the game reads the joysticks and the VIC
 ;  directly, and never exits).
 ;
+;  NO_BATTLE (assembler define; a mode program without the battle, such
+;  as the SuperMelee menu, game/res64.h): no screen flips, no digitized
+;  sounds, no HIBSS / LOWBSS to clear.
+;
 ;  One raster IRQ per frame at line 251 (first line of the PAL lower
 ;  border) increments _frame_count, which paces the game at 50 Hz / 25 sim
 ;  steps per second and flips the screen buffers while the beam is in the
@@ -14,11 +18,13 @@
 ;
         .export _irq_install
         .export _frame_count, _flip_pending, _flip_took
-        .import _r64_battle_flip    ; render_c64.s
         .import _mus_tick           ; music_c64.s
+.ifndef NO_BATTLE
+        .import _r64_battle_flip    ; render_c64.s
         .import dig_init            ; digi_c64.s
         .import __HIBSS_RUN__, __HIBSS_SIZE__
         .import __LOWBSS_RUN__, __LOWBSS_SIZE__
+.endif
 
 RASTER_LINE = 251
 ptr     = $FB               ; free zero page (render_c64.s uses it later)
@@ -42,7 +48,9 @@ _irq_install:
         lda $DD0D
         lda #$35            ; RAM at $A000-$BFFF and $E000-$FFFF, I/O in
         sta $01
+.ifndef NO_BATTLE
         jsr dig_init        ; which SID (the digitized sounds)
+.endif
         lda #<irq
         sta $FFFE
         lda #>irq
@@ -52,6 +60,7 @@ _irq_install:
         lda #>nmi
         sta $FFFB
 
+.ifndef NO_BATTLE
         ; zero HIBSS and LOWBSS (the cc65 start-up code only clears BSS)
         lda #<__HIBSS_RUN__
         ldx #>__HIBSS_RUN__
@@ -65,6 +74,7 @@ _irq_install:
         sty npages
         ldy #<__LOWBSS_SIZE__
         jsr zero_mem
+.endif
         lda #RASTER_LINE
         sta $D012
         lda $D011
@@ -152,7 +162,9 @@ flip:   cmp #MAX_LAG
         sec
         sbc flip_last
         sta _flip_took
+.ifndef NO_BATTLE
         jsr _r64_battle_flip
+.endif
         lda _frame_count
         sta flip_last
         lda #0

@@ -702,7 +702,9 @@ and render hashes stayed the same).
 
 | File | Content | Size |
 |---|---|---|
-| `melee64` | the program, packed (`melee64p.prg`, below) | 89 blocks |
+| `melee64` | the boot file (`bootp.prg`): installs the resident block and the fast loader, starts `melee` | 7 blocks |
+| `melee` | the SuperMelee menu program (`melee.pk`) | 25 blocks |
+| `battle` | the battle program (`battle.pk`) | 81 blocks |
 | `s00`..`s24` | each ship's 16-facing sprites, zero-run packed (`tools/mkgfx.py`, `data/ships/sNN.spr`) | 2-5 blocks |
 | `p00`..`p24` | a ship's loading-screen picture and description (`tools/mkpic.py`, `data/pics/pNN`, §11.6) | 2-5 blocks |
 | `d00`..`d24` | a race's digitized sounds (`tools/mkdigi.py`, `data/digi/dNN`, §11.5) | 3 blocks (Pkunk 6) |
@@ -719,7 +721,28 @@ the latter (the KERNAL's variables: game data left at $02A1, its RS-232
 flags, made the serial code wait forever), switches the KERNAL in, uses `LOAD`, and puts everything back. A disk error asks for
 the disk and fire.
 
-The program on the disk is `melee64p.prg`: `melee64.prg` (151 blocks)
+**Since the UQM64 Phase 0** (C64FULLUQMPORT.md §5), the disk holds
+separate programs instead of one:
+- The boot file puts the resident block at $B300-$BFFF (`game/res64.h`,
+  `game/res_c64.s`): the mode switch, the loader and the unpacker, and
+  the state the programs hand to each other.
+- With a 1541, the boot also puts the fast loader's drive code in the
+  drive (`game/drive1541.s`).
+- It then starts `melee`, the menu. For each battle, `melee` switches to
+  `battle`, which switches back at the end.
+- Both programs are packed by `pack.py --stream`, and the switch unpacks
+  them while they load.
+- `battle` loads the ship files through the same loader (`disk_c64.s`
+  with RESIDENT).
+- On other drives (SD2IEC, ...) the KERNAL's LOAD does it all.
+- Switch times on a 1541 in VICE: the menu after 5–7 s, a battle after
+  10 s (the KERNAL alone: 17 s and 55 s).
+- `make vice-switch` and `make vice-switch-kernal` check the switches.
+
+The one-program `melee64.prg` (below) still builds, for the benchmarks
+and checks in §6.
+
+The one-program disk's file was `melee64p.prg`: `melee64.prg` (151 blocks)
 packed by `tools/pack.py` to 89 blocks, so it loads in about 60% of the
 time (VICE, true drive: the menu after 67 s instead of 100 s).  The
 format is LZ77 with gamma-coded lengths and offsets (an offset's low
@@ -734,7 +757,9 @@ address.  Moving and unpacking take 4.2 s of the start.  `make
 vice-pack` (`tools/packtest.sh`) checks the unpacker on the C64: a test
 build saves what it unpacked back to its disk (BASIC's `SAVE`), which
 must equal `melee64.prg` byte for byte, and reports the time (CIA #2's
-timers).
+timers).  The program now reaches past $A000, where BASIC's `SAVE` reads
+the ROM, so the check fails from that address on (before Phase 0 too);
+all below it matches.
 
 ### 11.2 Race code
 

@@ -5,8 +5,13 @@
 !/melee64.d64
 
 # C64 programs (melee64.prg, the packed melee64p.prg, the benchmark
-# builds), linker maps and label files, objects
+# builds, the mode programs and boot file), the packed mode programs
+# (*.pk), the resident block (res.bin), linker maps and label files,
+# objects
 /*.prg
+/*.pk
+/res.bin
+/drive.bin
 /*.map
 /*.lbl
 *.o

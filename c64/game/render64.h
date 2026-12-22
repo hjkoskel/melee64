@@ -32,46 +32,20 @@
 
 #include "battle64.h"
 
-#define R64_SCREEN_A   0xC000
-#define R64_SCREEN_B   0xC400
-#define R64_CHARSET    0xC800
+#include "text64.h"
+
 #define R64_SPRITES    0xD000
 /* the loading screen's "LOADING" row (render64.c r64_load_ship; the
  * battle's "READY - PRESS FIRE" goes there: game64.c ready_wait) */
 #define R64_LOAD_TEXT_ROW 16
 
-/* colours */
-#define C_BLACK 0
-#define C_WHITE 1
-#define C_RED 2
-#define C_CYAN 3
-#define C_PURPLE 4
-#define C_GREEN 5
-#define C_BLUE 6
-#define C_YELLOW 7
-#define C_ORANGE 8
-#define C_BROWN 9
-#define C_LTRED 10
-#define C_DGREY 11
-#define C_GREY 12
-#define C_LTGREEN 13
-#define C_LTBLUE 14
-#define C_LGREY 15
-
 void r64_init (void);
 
-/* --- text screens (menus): always screen A, no sprites --------------- */
-void r64_text_mode (void);
-/* ship type's name in at most 8 characters */
-const char *r64_short_name (ph_u8 type);
+/* (text: text64.h) */
 /* zero-RLE unpack of n bytes to VIC bank 3 RAM (also under the I/O) */
 void r64_unpack (const ph_u8 *z, ph_u16 dst, ph_u16 n);
 /* race64.c race_loader: ship type's sprites (and code) into a slot */
 void r64_load_ship (ph_u8 slot, ph_u8 type);
-void r64_clear (void);
-void r64_print (ph_u8 cx, ph_u8 cy, const char *s, ph_u8 color);
-void r64_print_centered (ph_u8 cy, const char *s, ph_u8 color);
-void r64_print_num (ph_u8 cx, ph_u8 cy, ph_u16 n, ph_u8 width, ph_u8 color);
 
 /* --- battle -------------------------------------------------------- */
 void r64_battle_begin (const b64_battle *b);

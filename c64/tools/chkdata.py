@@ -33,7 +33,7 @@ HDR = 5
 
 def cdefine(path, name):
     for line in open(path):
-        m = re.match(r"\s*#\s*define\s+%s\s+(0x[0-9A-Fa-f]+|\d+)\b"
+        m = re.match(r"\s*#\s*define\s+%s\s+(0x[0-9A-Fa-f]+|\d+)[uU]?\b"
                      % name, line)
         if m:
             return int(m.group(1), 0)
@@ -166,6 +166,20 @@ def main():
     files = disk_files(d64)
     if "melee64" not in files:
         bad.append("%s: no program" % d64)
+    # the mode programs (name=file, C64FULLUQMPORT.md section 5): on the
+    # disk at their files' sizes, each ending at the resident block
+    res_base = cdefine("game/res64.h", "RES_BASE")
+    for arg in sys.argv[3:]:
+        name, src = arg.split("=", 1)
+        if name not in files:
+            bad.append("%s: no program %s" % (d64, name))
+            continue
+        if files[name] != blocks(os.path.getsize(src)):
+            bad.append("%s: %s is %d blocks, %s %d" % (
+                d64, name, files[name], src, blocks(os.path.getsize(src))))
+        data = open(src, "rb").read()
+        if (data[0] | data[1] << 8) + len(data) - 2 != res_base:
+            bad.append("%s: does not end at RES_BASE $%04X" % (src, res_base))
     for t in range(NUM_SHIPS):
         want = {"s%02d" % t: "data/ships/s%02d.spr" % t,
                 "d%02d" % t: "data/digi/d%02d" % t,

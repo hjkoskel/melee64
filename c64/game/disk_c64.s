@@ -9,7 +9,9 @@
 ;  banks the KERNAL in, restores its vectors (RESTOR) and loads with
 ;  messages off.  Then everything goes back.  Plain KERNAL LOAD: works
 ;  with any drive, and cartridge / JiffyDOS / SD2IEC fast loaders speed it
-;  up on their own.
+;  up on their own.  In a mode program (BATTLE: RESIDENT) it is the
+;  resident block's LOAD (res_c64.s res_load): the fast loader with a
+;  1541, else the KERNAL's.
 ;
 
         .export _disk_load, _disk_device, _disk_status
@@ -20,7 +22,11 @@ RESTOR  = $FD15
 SETMSG  = $FF90
 SETLFS  = $FFBA
 SETNAM  = $FFBD
-LOAD    = $FFD5
+.ifdef RESIDENT
+LOAD    = $B303                     ; RES_JMP_LOAD (res64.h): the KERNAL's
+.else                               ; LOAD, or the fast loader's (a mode
+LOAD    = $FFD5                     ; program, C64FULLUQMPORT.md section 5)
+.endif
 
         .importzp ptr1
         .import _dig_stop           ; digi_c64.s

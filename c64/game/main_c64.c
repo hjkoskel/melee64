@@ -48,6 +48,97 @@ unsigned char plat_flip_wait (void)
     return flip_took;
 }
 
+#if defined(PRG_MELEE) || defined(PRG_BATTLE)
+/* A mode program (game/res64.h): MELEE runs the SuperMelee menu, then
+ * switches to BATTLE, which fights one battle and switches back.  The
+ * menu's set-up (mode, fleets, seed, music, level) goes through the
+ * resident state.  The boot program checked PAL already. */
+#include <string.h>
+#include "game/res64.h"
+
+/* PRG_AUTOTEST (make vice-switch): no player.  MELEE starts a CPU vs
+ * CPU battle of random fleets at once, BATTLE stops it after
+ * AUTOTEST_STEPS steps; after AUTOTEST_SWITCHES switches MELEE stops
+ * with RES_TEST_DONE (tools/viceswitch.sh reads the switch times) */
+#define AUTOTEST_STEPS 100
+#define AUTOTEST_SWITCHES 5
+
+int main (void)
+{
+    b64_menu menu;
+
+    if (g_res.switches && g_res.switches <= RES_LOG_N)
+        memcpy (g_res.sw_log[g_res.switches - 1], g_res.sw_time, 4);
+#ifdef PRG_BATTLE
+    disk_device = g_res.device;     /* the race files (race64.c) */
+    if (!g_res.melee_ok)
+    {                               /* (no set-up: to the menu) */
+        g_res.next = PRG_ID_MELEE;
+        res_switch ();
+    }
+#endif
+    irq_install ();
+#ifdef PRG_BATTLE
+    r64_init ();
+    mul_init ();
+#else
+    r64_text_init ();
+    r64_text_mode ();
+#endif
+    in_init ();
+    g_last_sync = frame_count;
+
+#ifdef PRG_MELEE
+    if (g_res.melee_ok)
+        memcpy (&menu, &g_res.melee, sizeof menu);
+    else
+        b64_menu_init (&menu, (ph_u16) (disp_peek (0xD012) * 257u + 1u));
+#else
+    memcpy (&menu, &g_res.melee, sizeof menu);
+#endif
+#ifdef PRG_MELEE
+#ifdef PRG_AUTOTEST
+    if (g_res.switches >= AUTOTEST_SWITCHES)
+    {
+        r64_print_centered (11, "SWITCH TEST DONE", C_GREEN);
+        g_res.test_done = RES_TEST_DONE;
+        for (;;)
+            ;
+    }
+    menu.mode = MODE_CVC;
+    menu.count[0] = menu.count[1] = 0;
+    b64_menu_random_fleet (&menu, 0);
+    b64_menu_random_fleet (&menu, 1);
+#else
+    game_menu (&menu);
+#endif
+    r64_text_mode ();
+    r64_print_centered (11, "LOADING", C_GREY);
+    g_res.next = PRG_ID_BATTLE;
+#else
+#ifdef PRG_AUTOTEST
+    g_game_step_limit = AUTOTEST_STEPS;
+#endif
+    game_battle (&menu, 0);
+    /* keep the chosen mode/fleets, back to the mode screen */
+    menu.screen = MENU_MODE;
+    menu.cursor = (ph_u8) menu.mode;
+    r64_text_mode ();
+    r64_print_centered (11, "LOADING", C_GREY);
+    g_res.next = PRG_ID_MELEE;
+#endif
+    memcpy (&g_res.melee, &menu, sizeof menu);
+    g_res.melee_ok = 1;
+#ifdef PRG_MELEE
+    g_res.prev = PRG_ID_MELEE;
+#else
+    g_res.prev = PRG_ID_BATTLE;
+#endif
+    res_switch ();
+    return 0;
+}
+
+#else /* the one-program build (melee64.prg, the benchmarks) */
 int main (void)
 {
     b64_menu menu;
@@ -100,3 +191,4 @@ int main (void)
     }
 #endif
 }
+#endif

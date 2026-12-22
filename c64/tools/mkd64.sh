@@ -3,7 +3,7 @@
 # data/ships/s<nn>.spr), digitized sounds (D<nn>, data/digi/d<nn>, and
 # E<nn>, data/digi/e<nn>, for a race with more,
 # tools/mkdigi.py) and race code (R<nn>A / R<nn>B, ovl/), see race64.h.  Needs VICE's c1541.
-# usage: tools/mkd64.sh [prg] [ovl dir] [d64]   (default melee64.prg ovl
+# usage: [MODE_PRGS="name=file ..."] tools/mkd64.sh [prg] [ovl dir] [d64]   (default melee64.prg ovl
 # melee64.d64; make d64 gives the packed melee64p.prg; the race
 # benchmark: melee64_rbench.prg ovl_rbench
 # melee64_rbench.d64)
@@ -12,6 +12,11 @@ PRG=${1:-melee64.prg}
 O=${2:-ovl}
 D=${3:-melee64.d64}
 c1541 -format "melee64,64" d64 $D -write $PRG melee64 >/dev/null
+# the mode programs (C64FULLUQMPORT.md section 5): MODE_PRGS="name=file
+# ..." (make d64), right after the boot file
+for p in $MODE_PRGS; do
+    c1541 $D -write "${p#*=}" "${p%%=*}" >/dev/null
+done
 for f in data/ships/s*.spr; do
     n=$(basename "$f" .spr)
     c1541 $D -write "$f" "$n" >/dev/null

@@ -27,7 +27,7 @@ UQM       = ../uqm/content/base
 
 GAME_SRC  = game/battle64.c game/physics64.c game/weapons64.c game/ai64.c \
             game/ships64.c game/menu64.c game/render64.c game/sound64.c \
-            game/game64.c game/race64.c game/music64.c
+            game/game64.c game/race64.c game/music64.c game/text64.c
 # race code (race64.h): linked in on the host, overlays on the C64
 RACE_SRC  = $(sort $(wildcard game/races/*.c))
 GAME_HDR  = $(wildcard game/*.h) display.h data/font64.h data/gfx64.h \
@@ -38,7 +38,7 @@ C64_SRC   = $(GAME_SRC) game/input_c64.c display_c64.c game/main_c64.c \
             game/render_c64.s game/move_c64.s game/coll_c64.s \
             game/math_c64.s game/stack_c64.s game/irq_c64.s game/disk_c64.s \
             game/music_c64.s game/keys_c64.s game/sound_c64.s \
-            game/digi_c64.s game/pic_c64.s
+            game/digi_c64.s game/pic_c64.s game/text_c64.s
 # benchmark build only: the phase timer
 PERF_SRC  = game/perf_c64.s
 
@@ -48,7 +48,7 @@ CL65FLAGS = -t c64 -C melee64.cfg -Ors -I.
 # cl65 that fails on an assembler or linker warning (tools/cl65.sh)
 CL65      = sh tools/cl65.sh
 
-all: test prg
+all: test prg prgs
 
 # --- host ---------------------------------------------------------------
 
@@ -141,10 +141,10 @@ melee64_perf.prg: $(C64_SRC) $(PERF_SRC) $(GAME_HDR) melee64.cfg
 	    -o $@ $(C64_SRC) $(PERF_SRC)
 	@rm -f game/*.o *.o
 
-# the race code overlays (race64.h), linked against melee64.prg
+# the race code overlays (race64.h), linked against the BATTLE program
 OVL_DEP   = $(RACE_SRC) $(wildcard game/races/*_c64.s) ovl.cfg tools/mkovl.sh
-ovl: melee64.prg $(OVL_DEP)
-	sh tools/mkovl.sh
+ovl: battle.prg $(OVL_DEP)
+	sh tools/mkovl.sh battle.lbl ovl
 
 # the game, then per ship its sprites (S<nn>) and race code (R<nn>A/B)
 # the release program packed (tools/pack.py: 151 -> 89 blocks, so it
@@ -157,13 +157,16 @@ melee64p.prg: melee64.prg tools/pack.py tools/unpack_c64.s
 vice-pack: melee64.prg
 	sh tools/packtest.sh melee64.prg
 
-d64: melee64p.prg ovl
-	sh tools/mkd64.sh melee64p.prg
-	$(PYTHON) tools/chkdata.py melee64.d64 ovl
+# the release disk: the boot file as "melee64" (packed), the mode
+# programs, then the ships' files
+MODE_PRGS = melee=melee.pk battle=battle.pk
+d64: prgs bootp.prg ovl
+	MODE_PRGS="$(MODE_PRGS)" sh tools/mkd64.sh bootp.prg
+	$(PYTHON) tools/chkdata.py melee64.d64 ovl $(MODE_PRGS)
 
 # the sound files and the disk (tools/chkdata.py; d64 runs it)
 chkdata:
-	$(PYTHON) tools/chkdata.py melee64.d64 ovl
+	$(PYTHON) tools/chkdata.py melee64.d64 ovl $(MODE_PRGS)
 
 # the disk, not the prg alone: the ships load from it
 run: d64
@@ -243,6 +246,85 @@ vice-test: melee64.prg
 	    -autostart melee64.prg || true
 	@ls -l vice_menu.png
 
+# --- mode programs (C64FULLUQMPORT.md section 5) -------------------------
+#
+# The release disk holds separate programs instead of one: the boot file
+# (boot.prg, on the disk as "melee64") installs the resident block
+# (game/res64.h, res.bin) and starts MELEE (the SuperMelee menu), which
+# switches to BATTLE for each battle, and back.  Both are packed to load
+# just below the resident block (tools/pack.py --stream).
+#
+#   make prgs       the resident block, the boot file and the programs,
+#                   with each program's free RAM
+RES_BASE    = 0xB300
+PRG_FLAGS   = -t c64 -C prg.cfg -Ors -I.
+# assembled and linked with ld65 alone (no C library), failing on a warning
+ASLINK      = sh tools/aslink.sh
+PRG_ASM     = game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
+              game/music_c64.s game/keys_c64.s game/text_c64.s
+MELEE_SRC   = game/menu64.c game/ships64.c game/text64.c game/game64.c \
+              game/input_c64.c display_c64.c game/main_c64.c $(PRG_ASM)
+BATTLE_SRC  = game/crt0_prg.s $(filter-out game/menu64.c,$(C64_SRC))
+
+prgs: boot.prg melee.pk battle.pk
+
+res.bin: game/res_c64.s game/unpack.inc res.cfg tools/aslink.sh
+	$(ASLINK) res.cfg $@ game/res_c64.s
+
+drive.bin: game/drive1541.s drive.cfg tools/aslink.sh
+	$(ASLINK) drive.cfg $@ game/drive1541.s
+
+boot.prg: game/boot_c64.s res.bin drive.bin boot.cfg tools/aslink.sh
+	$(ASLINK) boot.cfg $@ game/boot_c64.s -D FIRST_PRG=0
+
+# the boot file as it goes on the disk: packed (a self-unpacking program)
+bootp.prg: boot.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
+	$(PYTHON) tools/pack.py boot.prg $@
+
+melee.prg: $(MELEE_SRC) $(GAME_HDR) prg.cfg
+	$(CL65) $(PRG_FLAGS) -DPRG_MELEE --asm-define NO_BATTLE -m melee.map \
+	    -Ln melee.lbl -o $@ $(MELEE_SRC)
+	@rm -f game/*.o *.o
+	@$(PYTHON) tools/prginfo.py $@ melee.map $(RES_BASE)
+
+battle.prg: $(BATTLE_SRC) $(GAME_HDR) prg.cfg
+	$(CL65) $(PRG_FLAGS) -DPRG_BATTLE --asm-define RESIDENT -m battle.map \
+	    -Ln battle.lbl \
+	    -o $@ $(BATTLE_SRC)
+	@rm -f game/*.o *.o
+	@$(PYTHON) tools/prginfo.py $@ battle.map $(RES_BASE)
+
+# the switch test: PRG_AUTOTEST builds of both programs (no player: CPU
+# battles of 100 steps), their overlays and a disk of their own; VICE
+# with a 1541's true drive emulation reports each switch's time
+# (tools/viceswitch.sh)
+melee_t.prg: $(MELEE_SRC) $(GAME_HDR) prg.cfg
+	$(CL65) $(PRG_FLAGS) -DPRG_MELEE -DPRG_AUTOTEST --asm-define NO_BATTLE \
+	    -m melee_t.map -Ln melee_t.lbl -o $@ $(MELEE_SRC)
+	@rm -f game/*.o *.o
+battle_t.prg: $(BATTLE_SRC) $(GAME_HDR) prg.cfg
+	$(CL65) $(PRG_FLAGS) -DPRG_BATTLE -DPRG_AUTOTEST --asm-define RESIDENT \
+	    -m battle_t.map \
+	    -Ln battle_t.lbl -o $@ $(BATTLE_SRC)
+	@rm -f game/*.o *.o
+melee64_switch.d64: bootp.prg melee_t.pk battle_t.pk $(OVL_DEP)
+	sh tools/mkovl.sh battle_t.lbl ovl_switch >/dev/null
+	MODE_PRGS="melee=melee_t.pk battle=battle_t.pk" \
+	    sh tools/mkd64.sh bootp.prg ovl_switch $@ >/dev/null
+# SW_LIMIT_S: the slowest switch allowed.  Measured (phase 0, 1541,
+# fast loader, unpacking while loading): MELEE 25 blocks 5-7 s, BATTLE 81
+# blocks 10.2 s; C64FULLUQMPORT.md section 4 has what brings them under 5.
+vice-switch: melee64_switch.d64
+	SW_LIMIT_S=11 sh tools/viceswitch.sh melee64_switch.d64
+
+# the same with the KERNAL's LOAD (no 1541: VICE's virtual drive, as an
+# SD2IEC or another drive would be): the fallback must work too
+vice-switch-kernal: melee64_switch.d64
+	SW_LIMIT_S=11 sh tools/viceswitch.sh melee64_switch.d64 +drive8truedrive -trapdevice8
+
+%.pk: %.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
+	$(PYTHON) tools/pack.py --stream $(RES_BASE) $< $@
+
 # --- assets ---------------------------------------------------------------
 
 gfx:
@@ -253,6 +335,10 @@ font:
 
 clean:
 	rm -rf $(SAN_DIR)
+	rm -f res.bin res.o drive.bin boot.prg bootp.prg melee.prg battle.prg melee.pk battle.pk \
+	      melee.map melee.lbl battle.map battle.lbl melee_t.* battle_t.* \
+	      melee64_switch.d64 vice_switch.png
+	rm -rf ovl_switch
 	rm -f viciitest test_physics test_menu test_fuzz game_main_host test_pipeline \
 	      vicshow vicdump melee64.prg melee64p.prg melee64_*p.prg melee64_perf.prg melee64.map melee64.lbl \
 	      melee64_perf.map melee64_perf.lbl \
@@ -265,7 +351,7 @@ clean:
 	      melee64_fps.d64 melee64_rchk.d64 \
 	      ovl/* ovl_rbench1/* ovl_rbench2/* ovl_melee64_*/*
 
-.PHONY: all test prg ovl d64 run vice-test vice-bench vice-fps vice-rchk vice-race vice-race-rchk gfx font music digi pics clean c64check \
+.PHONY: all test prg prgs ovl d64 vice-switch vice-switch-kernal run vice-test vice-bench vice-fps vice-rchk vice-race vice-race-rchk gfx font music digi pics clean c64check \
         fuzz chkasm chkdata sanitize vice-pack
 
 # music (melee64port.md section 10): tools/mod2sid.py

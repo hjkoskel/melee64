@@ -170,10 +170,12 @@ def main():
         fh.write("#define CH_STAR0   64\n#define CH_PLANET  68\n"
                  "#define CH_BAR0    72\n#define CH_LINE    81\n"
                  "#define CH_SOLID   82\n\n")
+        fh.write("/* the glyphs: only text64.c needs them (FONT64_DATA) */\n"
+                 "#ifdef FONT64_DATA\n")
         fh.write("static const unsigned char font64[%d] = {\n" % (len(glyphs) * 8))
         for i, g in enumerate(glyphs):
             fh.write("    " + ", ".join("0x%02x" % b for b in g) + ",  /* %d */\n" % i)
-        fh.write("};\n\n#endif /* FONT64_H */\n")
+        fh.write("};\n#endif /* FONT64_DATA */\n\n#endif /* FONT64_H */\n")
 
 
 if __name__ == "__main__":

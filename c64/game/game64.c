@@ -275,8 +275,13 @@ static void perf_results (void)
 static unsigned char g_prev_joy;
 
 /* the benchmark builds go straight to their battle and stop at the
- * results: no menu (it would not fit next to the measuring code) */
-#if !(defined(MELEE64_PERF) && defined(__CC65__))
+ * results: no menu (it would not fit next to the measuring code); the
+ * BATTLE mode program has no menu either (the MELEE program has it,
+ * game/res64.h) */
+#if !(defined(MELEE64_PERF) && defined(__CC65__)) && !defined(PRG_BATTLE)
+#define GAME_MENU
+#endif
+#ifdef GAME_MENU
 /* edge-triggered menu input from either port */
 static unsigned char menu_edges (void)
 {
@@ -483,6 +488,8 @@ int game_menu (b64_menu *m)
 
 #endif /* menu */
 
+/* the MELEE mode program has no battle (the BATTLE program has it) */
+#ifndef PRG_MELEE
 static ph_u8 joy_to_battle (unsigned char j)
 {
     ph_u8 in = 0;
@@ -567,7 +574,8 @@ int game_battle (b64_menu *m, int demo)
 {
     b64_battle *b = &g_battle;
     ph_u8 input[2], ai_in[2];
-    int cpu0 = b64_menu_is_cpu (m, 0), cpu1 = b64_menu_is_cpu (m, 1);
+    /* b64_menu_is_cpu (the BATTLE program links no menu64.c) */
+    int cpu0 = m->mode == MODE_CVC, cpu1 = m->mode != MODE_HVH;
     unsigned short steps = 0;
     int result;
     ph_u8 stop;
@@ -693,3 +701,4 @@ int game_battle (b64_menu *m, int demo)
     }
     return result;
 }
+#endif /* !PRG_MELEE: battle */

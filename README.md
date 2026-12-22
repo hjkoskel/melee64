@@ -22,8 +22,9 @@ or on a real PAL C64 with a 1541 (or a drive emulator) and a joystick:
     LOAD"*",8
     RUN
 
-The program unpacks itself after loading (about 4 s of an unchanged
-screen).  **PAL only**: the game is timed for a PAL C64.  It is tested in
+The boot file loads the menu, and the menu loads the battle program for
+each battle (a fast loader with a 1541: the menu after about 6 s, a
+battle after about 10 s; with other drives the KERNAL's slower loading).  **PAL only**: the game is timed for a PAL C64.  It is tested in
 VICE as a stock PAL C64, not yet on real hardware.
 
 ### The game
@@ -63,7 +64,7 @@ the host tests, and VICE (its `c1541` writes the disk image; `x64sc` runs
 the checks).  From `c64/`:
 
     make test     # host tests: physics, menu, random battles, ...
-    make d64      # the C64 program and the disk image melee64.d64
+    make d64      # the C64 programs and the disk image melee64.d64
     make run      # run it in VICE
 
 The data in `c64/data/` (sprites, sounds, music, pictures) is generated

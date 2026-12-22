@@ -123,13 +123,28 @@ TABLE = {
     "DIGI_BUF": "=render64.c:DIGI_BUF",
     "digi_c64.s:SLOT0": "RACE_SLOT0", "digi_c64.s:SLOT1": "RACE_SLOT1",
     "TAIL_OFF": "RACE_TAIL_OFFSET",
+    # the resident block (res64.h): res_c64.s and boot_c64.s
+    "RES_BASE": "RES_BASE", "RES_STATE": "RES_STATE", "RES_END": "RES_END",
+    "RS_DEVICE": "offsetof (res_state, device)",
+    "RS_NEXT": "offsetof (res_state, next)",
+    "RS_PREV": "offsetof (res_state, prev)",
+    "RS_SWITCHES": "offsetof (res_state, switches)",
+    "RS_SW_TIME": "offsetof (res_state, sw_time)",
+    "RS_FAST": "offsetof (res_state, fast)",
+    "PRG_ID_COUNT": "PRG_ID_COUNT",
+    "RES_MAGIC0": "RES_MAGIC0", "RES_MAGIC1": "RES_MAGIC1",
 }
 
 # the assembler's own: hardware addresses, opcodes, local tuning
 OWN = set("""BEQ_PAGE BNE_LAST CHARSET COLRAM CIA_PA CIA_PB CRA2 ICR2 NMIVEC VOL
 V3AD V3CTRL V3FHI V3FLO V3PWHI V3PWLO V3SR SID SAVE RESTOR SETLFS SETMSG
 SETNAM LOAD STACK_TOP RASTER_LINE MAX_LAG FLIP_TOP HDR GRAV_BOX AST_FIRST
-AST_END NUM_SPR STALE ptr zdst zsrc""".split())
+AST_END NUM_SPR STALE ptr zdst zsrc src dst cp lenlo lenhi bitbuf
+CHROUT LISTEN SECOND CIOUT UNLSN TALK TKSA ACPTR UNTLK STATUS K_LEN K_SA
+K_DEV K_NAME K_ADDR UNP_STREAM fptr facc fhdr faon faoff feof fstart
+DRV_BASE FL_ENTRY FL_SIG FL_NAME VIA1_PB VIA1_PA VIA1_IER JOB0 JOB0_T JOB0_S
+BUF0 HDR_ID DISK_ID JOB_READ JOB_SEEK OK ID_MISMATCH BUSY ATNA
+RETRIES""".split())
 
 HEADERS = """#include <stddef.h>
 #include "game/physics64.h"
@@ -139,6 +154,7 @@ HEADERS = """#include <stddef.h>
 #include "game/input64.h"
 #include "game/render64.h"
 #include "game/game64.h"
+#include "game/res64.h"
 #include "data/font64.h"
 """
 

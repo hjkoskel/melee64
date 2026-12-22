@@ -1,0 +1,963 @@
+# C64FULLUQMPORT — plan for porting the whole of The Ur-Quan Masters to the PAL C64
+
+This plan extends **MELEE64** (`melee64port.md`, code in `c64/`) from the
+SuperMelee battle mode to the **complete UQM adventure**, for a stock **PAL
+Commodore 64**, built with **cc65**. It follows MELEE64's methods: strict
+C89 with a C reference that runs on the host, 6502 kernels where speed
+matters, data converted from `./uqm` by tools in `c64/tools/`, overlays
+loaded from disk, and host-versus-VICE checks that prove bit-exactness.
+Each game mode is a **separate program** loaded from disk when the game
+switches to it; the modes share source code, not RAM (§5).
+
+**Status (2026-12-22): plan only.** No code for the adventure exists yet.
+Section numbers (§) refer to this file; "M§n" refers to section n of
+`melee64port.md`.
+
+All sizes below are **estimates** from the UQM sources and content
+(line counts, `gzip` ratios, picture sizes). Phase 0 (§11) measures them
+again, and every later phase must check its RAM and disk budget against
+§4 and §5.
+
+---
+
+## 1. Licence
+
+The licence is the same as MELEE64's (M§1). Code ported from UQM is under
+GPL v2 or later. UQM's content is under CC BY-NC-SA 2.5: dialogue text,
+portraits, music, planet colour maps, lander and lifeform graphics, and
+cutscenes. Converted content keeps that licence and may not be sold. The
+title screen and the credits keep the UQM attribution, and the C64
+credits list both UQM's credits (`uqm/AUTHORS`, the cutscene credits) and
+the port's.
+
+## 2. What the full game is in the UQM source
+
+UQM's main loop is `starcon.c` `StarCon2Main`. After the title menu
+(`restart.c`) it loops over three **activities** until the game is won,
+lost or aborted:
+
+```
+          +-----------------------------------------------+
+          v                                               |
+  START_ENCOUNTER? --yes--> RaceCommunication() / VisitStarBase()
+          |                    (dialogue, then maybe a battle)
+          no
+          v
+  START_INTERPLANETARY? --yes--> ExploreSolarSys()
+          |                    (solar system, orbit, scan, lander)
+          no
+          v
+  Battle(on_battle_frame) with IN_HYPERSPACE
+          (hyperspace and quasispace run inside the battle loop!)
+```
+
+The game clock (`clock.c`) runs all the time, and timed story events
+(`gameev.c`) move alien fleets and change the galaxy.
+
+### 2.1 Inventory: UQM modules to C64 modes
+
+Line counts are from `uqm/src/uqm` (C only, without headers).
+
+| C64 mode / part | UQM sources | Lines | What it is |
+|---|---|---|---|
+| **Resident: game state** | `globdata.c/h`, `state.c`, `gendef.c`, `build.c` | ~1.3k | `GLOBDATA`: SIS state (flagship modules, crew, fuel, cargo, landers, escorts, position), 1238 bits of `GameState` (448 named flags), the fleet info of each race, encounter and group queues |
+| **Shared source: clock and events** | `clock.c`, `gameev.c` | 1.0k | The calendar from 17 Feb 2155, day ticks at a rate set by the activity, timed events (Arilou portal, race growth, Kohr-Ah genocide, race missions) |
+| **Title, new game, load** | `restart.c`, `gameopt.c`, `load.c`, `save.c`, `setupmenu.c` (dropped) | 2.8k | Title menu, save and load slots, naming the captain and ship |
+| **Intro, ending, credits** | `intro.c`, `credits.c`, `fmv.c`, `content/base/cutscene/` | 1.9k | Slide shows with text and music, the ending, the credits |
+| **Flight menu and status panel** | `menu.c`, `sis.c`, `flash.c`, `confirm.c` | 3.1k | The flight menu (Scan, Starmap, Devices, Cargo, Roster, Game, Navigate) and the SIS status panel (crew, fuel, date, location, modules) |
+| **Hyperspace** | `hyper.c`, `galaxy.c`, `encount.c` (encounter part), `grpinfo.c` (hyperspace groups) | ~3k | Flying between the 502 stars, fuel use, black-globe encounters, entering systems |
+| **QuasiSpace** | `hyper.c` (`ARILOU_SPACE_*`, portal code) | (in hyper.c) | The Arilou realm: green space, portal exits to fixed hyperspace points, the periodic portal |
+| **Starmap** | `planets/pstarmap.c`, `plandata.c` (`star_array`) | 3.5k | Zoomable map of 502 stars, names, spheres of influence, autopilot, search |
+| **Solar system (IP)** | `planets/solarsys.c`, `orbits.c`, `calc.c`, `planets.c`, `oval.c`, `ipdisp.c`, `grpinfo.c` (IP groups), `planets/generate/*.c` (30 generators) | ~11k | Outer and inner system views, flying between planets, alien ships moving in the system, system generation from the star's seed |
+| **Orbit and scan** | `planets/scan.c`, `plangen.c`, `gentopo.c`, `pl_stuff.c`, `report.c` | 4.2k | Rotating planet, mineral, energy and bio scans, planet report, generating the surface topography |
+| **Lander** | `planets/lander.c`, `surface.c`, `lifeform.h` | 2.4k | Landing, driving, collecting minerals and bio, 23 creature types plus 3 special ones, hazards (quakes, lightning, fire), shooting |
+| **Devices, cargo, roster** | `planets/devices.c`, `cargo.c`, `roster.c` | 1.5k | Using artifacts (Sun Device, Portal spawner, Talking Pet, ...), the cargo list, moving crew between escorts |
+| **Dialogue** | `comm.c`, `commglue.c`, `commanim.c`, `oscill.c`, `comm/*/` (27 conversations) | 2.9k + **23.4k** | Alien conversations: portrait animation, subtitles, response choices, the story logic of each race |
+| **Starbase** | `starbase.c`, `outfit.c`, `shipyard.c`, `comm/starbas/` | 2.7k (+2k comm) | The Earth starbase: commander dialogue, outfitting the flagship, buying and crewing escort ships |
+| **Encounter battle** | `encount.c`, `pickship.c`, `tactrans.c`, `battle.c` and MELEE64's engine | 2.4k + engine | Before the battle, picking ships, crew salvage after it, retreat, the victory and defeat flow |
+| **New battle ships** | `ships/sis_ship/` (flagship), `ships/lastbat/` (Sa-Matra), `ships/probe/` (dummy for conversations) | 2.0k | Ships that are not in SuperMelee |
+| **SuperMelee** | already ported (MELEE64) | — | Kept as a choice on the title menu |
+
+Content sizes from `uqm/content/base`:
+
+| Content | Size in UQM | Notes |
+|---|---|---|
+| Dialogue text (27 `comm/*/*.txt`) | 563 KB without labels; 236 KB with `gzip -9` | Melnorme 56 KB, Starbase 62 KB, Pkunk 44 KB; the Probe has the least, 6 KB |
+| Alien portraits | 243 x 107 px background and 30–100 animation cels per race | Spathi has 44 cels; `.ani` files list the ambient and talking sequences |
+| Music | 27 conversation MODs, plus `space`, `orbit`, `hyper`, `quasispace`, `redalert`, `outfit`, `shipyard`, `starbase`, `introx`, `victory1/2/f` | `tools/mod2sid.py` already converts MODs (M§10) |
+| Planets | about 60 planet types, each with a colour map (`.ct`) and orbit pictures | Surfaces are generated, not stored |
+| Lander | 60 lander frames, 55 bio animations, hazard and energy-node pictures | |
+| Hyperspace | 32 star sizes and colours, 97 ambient frames, 16 flagship facings | |
+| UI strings | `gamestrings.txt` 16 KB, plus `uqm.ct` and the star names | |
+
+## 3. What MELEE64 already provides
+
+These parts carry over unchanged or nearly so:
+
+- **The battle engine** (`battle64.c`, `weapons64.c`, `physics64.c`,
+  `move_c64.s`, `coll_c64.s`, `math_c64.s`, `render64.c`,
+  `render_c64.s`). It uses UQM's fixed-point physics and is bit-exact
+  with the C reference.
+- **All 25 races** as overlays loaded from disk (M§11), with sprites,
+  digitized sounds, ditties and computer players (M§11.3–11.5).
+- **The SID music player** with effects and an over-tune for ditties
+  (M§10.2), and the MOD-to-SID converter.
+- **The disk loader** with the KERNAL switched in (`disk_c64.s`), the LZ
+  packer and its in-place unpacker (`tools/pack.py`), and the overlay
+  build (`mkovl.sh`, `mksyms.py`). The in-place unpacker is what the
+  mode switch uses to start the next program (§5.3).
+- **The display seam** (`display.h`) with a fake VIC-II for the host,
+  which lets each mode be tested on the PC.
+- **The verification system** (M§6): host tests, fuzzing, sanitizers,
+  `chkasm`, `chkdata`, the VICE benchmarks and render checks.
+
+Campaign battles need more than SuperMelee battles (§7.11):
+
+- The **flagship** (`sis_ship`). Its weapons, thrust, turning, energy and
+  crew come from the modules the player installed.
+- The **Sa-Matra** final battle (`lastbat`).
+- **Picking the next ship** (`pickship.c`) instead of fleet order.
+- Fleets of **up to 14 ships per side** (`MAX_SHIPS_PER_SIDE`). The
+  player has up to 12 escorts and the flagship (`MAX_BUILT_SHIPS`), and
+  some enemy fleets are endless (`FleetIsInfinite`).
+- **Crew that carries over** from battle to battle, and crew salvage
+  after a win (`tactrans.c`).
+- Battles in a solar system show **that system's planet** (with its
+  gravity); battles in hyperspace have no planet.
+
+## 4. Target hardware and media
+
+- **Stock PAL C64**, as for MELEE64 (M§3): 64 KB RAM, 1541 drive, one or
+  two joysticks, keyboard. NTSC gets a message and halts. No REU or
+  cartridge is required.
+- **Several disk sides.** The full game does not fit on one 1541 side.
+  MELEE64 alone fills one (about 630 of 664 blocks). The estimate is
+  about 6 sides:
+
+  | Data | Estimate (blocks, packed) |
+  |---|---|
+  | Resident block and the 10 mode programs (shared code stored once per program) | ~400 |
+  | Battle ships: sprites, race code (2 slots), digis, pictures (existing) | ~540 |
+  | Star table, star names, system tables, planet colour maps, lander and lifeform graphics | ~250 |
+  | Mode music (11 tunes, 1.5–2.5 KB each) | ~90 |
+  | Dialogue text (563 KB, about 50% with per-phrase compression, §7.9) | ~1100 |
+  | Dialogue scripts (27 overlays, ~3–8 KB each) | ~360 |
+  | Portraits and animation cels (27 races) | ~430 |
+  | Conversation music (27 tunes) | ~215 |
+  | Intro, ending and credits | ~350 |
+  | **Total** | **~3750 blocks, about 6 sides** |
+
+- **Disk layout** (decided in Phase 0, checked by `chkdata`):
+  - *Side 1 "Ship"*: boot, resident block, all mode programs, star and system
+    data, mode music, the flagship and the 25 battle ships. Most of the
+    game (flight, systems, landing, starbase, battles) needs only this
+    side.
+  - *Sides 2–5 "Comm"*: the dialogue of a group of races per side
+    (script, text, portrait and music), grouped by where they live on the
+    starmap so that one trip needs one side. Each comm side also holds
+    copies of its races' **battle ship files**, so a fight after a
+    conversation needs no disk swap.
+  - *Side 6 "Story"*: intro, ending, credits, and Sa-Matra.
+  - The game asks for a side only when a file is missing. Each side
+    has an ID file, and the loader checks it before it loads anything.
+- **Two drives (device 8 and 9)** are supported. Any side may be in
+  either drive, which removes most disk swaps.
+- **Saved games** go to a save disk (or a side of the player's choice)
+  as small SEQ/PRG files (§7.14). The game never writes to its own
+  sides without asking first.
+- **Fast loader: required.** Every mode switch loads a whole program
+  (§5.1), about 12–20 KB packed, often several times per minute of play
+  (Sol → hyperspace → encounter → battle → hyperspace). MELEE64's KERNAL
+  loading runs at about 0.4 KB/s, which would make a switch take about a
+  minute.
+  - Write a small GPL drive-code loader, or use an existing one whose
+    licence is compatible with GPL. Its C64 side lives in the resident
+    block; its drive code is uploaded at boot.
+  - The target is 5–10 KB/s on a 1541: **2–5 s per mode switch**,
+    including unpacking.
+  - MELEE64's KERNAL loader stays as a fallback for drives the fast
+    loader does not support (SD2IEC, 1581, IDE64), chosen at boot. It
+    works but is slow. On such devices the D81 and EasyFlash builds
+    are the better choice.
+  - **Phase 0 built it (own code, GPL):**
+    - `game/drive1541.s` runs in the 1541 at $0500. It finds the file in
+      the directory, reads each sector with a DOS job, and sends it 2
+      bits at a time on CLK and DATA, clocked by the C64 on ATN.
+    - `game/res_c64.s` (`res_load`) is the C64 side. Each byte costs about
+      145 cycles, so one sector takes about 39 ms.
+    - The C64 acknowledges each sector at its end. The drive holds the
+      last bits until then, because a bad line may delay the C64's read.
+    - The boot uploads the drive code after it finds "1541" at $E5C4 with
+      M-R. Before each file, `res_load` checks the code is still there
+      ("FL" at $0503); if not, it falls back to the KERNAL.
+    - All loads go through it, including BATTLE's ship files. A KERNAL
+      LOAD would let the DOS put its buffers over the drive code.
+  - **Measured** (VICE, true drive emulation):
+    - Each sector takes about 93k cycles at interleave 10 (DOS job: the
+      job pickup, the header search and the GCR decode).
+    - A smaller interleave is slower: each sector misses a revolution
+      (`tools/d64il.py`; 4–7 all measured worse). Interleave 10 stays.
+    - The switch unpacks while the file still loads (§5.3).
+    - Switch times: MELEE (25 blocks) 5–7 s, BATTLE (81 blocks) 10.2 s.
+      The KERNAL fallback takes about 17 s and 55 s on a 1541.
+    - With VICE's virtual drive, where loading costs almost nothing, the
+      times are 1.75 s and 5.95 s: that is the bit-gamma unpack alone,
+      about 172 cycles per output byte.
+  - **What is left for the 2–5 s target** (open; see §12):
+    1. A byte-oriented pack format (LZ4- or LZSA-like, about 20–40
+       cycles per byte), so the unpack hides behind the drive.
+    2. Our own sector reader in the drive: read whichever sector comes
+       next on the track and decode the GCR in the drive, instead of DOS
+       jobs. That is about 3 times the sector rate.
+    3. Keep mode programs small: under 40 packed blocks loads in about
+       4 s even now.
+  - **Two drives:** the ATN-clocked transfer needs every other device on
+    the bus to ignore ATN, because a second drive pulls DATA in answer.
+    The second drive has to be silenced (its own small drive code)
+    before §4's two-drive play works. This is open.
+- **Later builds** (Phase 10, optional): one D81 image (1581, 3160
+  blocks, two images) and an EasyFlash cartridge image (1 MB). Both use
+  the same file names through the loader.
+
+## 5. Architecture
+
+### 5.1 Separate programs, shared source
+
+The game is a set of **separate mode programs**. Each is linked on its
+own, with its own memory map (`<mode>.cfg`), and has all of RAM except
+a small fixed **resident block**. Switching mode loads the next program
+over the current one, for example from Sol (SOLARSYS) to hyperspace
+(HYPER).
+
+```
+ RESIDENT BLOCK (fixed address in every program, ~3 KB)
+   game state (GLOBDATA, ~2 KB), fast loader (C64 side; the drive code
+   is uploaded at boot), KERNAL fallback loader, unpacker,
+   mode-switch routine, disk-side check
+       |
+ MODE PROGRAMS (one in RAM at a time)
+   TITLE    title, new game, load, intro, ending, credits
+   MELEE    SuperMelee menu (MELEE64's menu, then it switches to BATTLE)
+   BATTLE   MELEE64's battle + campaign additions (pick ship, flagship)
+   HYPER    hyperspace and QuasiSpace
+   STARMAP  the starmap
+   SOLARSYS solar system, orbit, scan, planet report
+   LANDER   planet surface
+   COMM     dialogue engine
+   STARBASE starbase menu, outfit, shipyard
+   MENU     devices, cargo, roster, save and load
+       |
+ SUB-OVERLAYS (loaded by a mode program, linked against its symbols)
+   BATTLE: race code (2 slots, as now); COMM: the race's script,
+   text banks, portrait cels; SOLARSYS: special system generators
+```
+
+**Code is shared at the source level, not in RAM.** One copy of each
+source file is compiled into every program that needs it:
+
+| Shared source | Used by |
+|---|---|
+| IRQ, music player, SID effects, input, keys, text printing, status panel, math (`math_c64.s` mul/div/sqrt/sine/arctan), Park-Miller RNG, clock and events | all programs |
+| Element engine: `battle64.c` element pool, `move_c64.s`, `coll_c64.s`, gravity, `physics64.c`, soft sprites and double-buffered screen (`render64.c`, `render_c64.s`) | BATTLE, HYPER, LANDER |
+| Bitmap drawing, 4x8 font, raster split | SOLARSYS, STARMAP, COMM, STARBASE, MENU, TITLE |
+| Digi player | BATTLE (others if they play samples) |
+
+A bug fix is made once, and every program that uses the file rebuilds
+with it. **UQM runs hyperspace with the battle loop** (`starcon.c` calls
+`Battle()` with `IN_HYPERSPACE`), and the lander also uses elements, so
+HYPER and LANDER reuse MELEE64's element engine through its sources.
+
+Why separate programs:
+
+- **The battle stays as MELEE64 built it.** BATTLE is today's program
+  minus the SuperMelee menu. Its checksums and render hashes keep
+  proving it bit-exact, and no other mode can take its RAM.
+- **Each mode has its own memory budget** (~40 KB of program and data).
+  A mode that grows cannot break another, and `make prg` reports each
+  program's free space on its own.
+- **Each mode is built, tested and benchmarked alone,** starting from a
+  saved game state (host build, `vice-<mode>` targets).
+
+What it costs:
+
+- **Loading time.** Every switch loads a whole program, 20–35 KB
+  unpacked, about 12–20 KB packed. The **fast loader is therefore
+  required** (§4). The KERNAL fallback works, but takes about a minute
+  per switch.
+- **Disk space.** Shared code is stored once per program, about 100–150
+  more blocks in all (counted in §4).
+- **No RAM state carries between modes.** Each program rebuilds its view
+  from the game state (§5.4), so a mode is entered the same way from a
+  switch, a load, or a test.
+
+### 5.2 Memory map (proposal; Phase 0 confirms it)
+
+Only the resident block and the zero-page and stack areas it uses are
+fixed. Everything else belongs to the mode program in RAM.
+
+| Area | Engine programs (BATTLE, HYPER, LANDER) | Bitmap programs (SOLARSYS, STARMAP, COMM, STARBASE, MENU, TITLE) |
+|---|---|---|
+| $0002–$00FF | zero page of the program; a few fixed bytes for the loader | same |
+| $0200–$07FF | LOWBSS tables, C stack | same |
+| $0801–~$B3FF | **the mode program** (code, data, BSS) | same |
+| $B300–$BFFF | **resident block** (`game/res64.h`): loader, unpacker, mode switch at $B300–$B7FF (1.25 KB; 1012 bytes used), game state at $B800–$BFFF (2 KB) | same |
+| $C000–$CFFF | screens A/B, character set (as now) | screen matrix, text character set, sprite pointers |
+| $D000–$DFFF | ship sprites (RAM under I/O) | buffers: unpacked text bank, portrait cels |
+| $E000–$FEFF | race code slots, HIBSS | **hires/multicolour bitmap** ($E000–$FF3F) |
+
+The VIC stays in bank 3 ($C000–$FFFF) in every program.
+
+**BATTLE must make room for the resident block.** The block takes about
+3 KB at the top of the program area, where MELEE64's BSS ends today
+($BE34, with 459 bytes free). The room comes from:
+
+1. Moving the SuperMelee menu and fleet screen into the MELEE program.
+   `menu64.o` is 2.1 KB of code, and part of `game64.o` (3.2 KB) is menu
+   drawing, so about 3–3.5 KB is freed.
+2. Using the 1.5 KB still free in the old packed-sprite area.
+3. If needed, moving the digi buffers (3 KB) into the race slots' tails,
+   as the Pkunk's `e16` already does (M§11.5).
+
+The campaign additions to BATTLE (pick ship, 14-ship fleets, crew
+carry-over) must fit in the same budget. The flagship and the Sa-Matra
+are race code in the slots and cost no program RAM.
+
+**Phase 0 must link BATTLE with the resident block before any other mode
+is built.**
+
+### 5.3 The mode switch
+
+1. The program sets `CurrentActivity` and the next mode in the game
+   state, as UQM does, and calls the switch routine in the resident
+   block.
+2. The routine stops the IRQ and the SID, switches all RAM in, and
+   checks the disk side (§4).
+3. It loads the next program's packed file so that it ends just below
+   the resident block, and unpacks it upward from $0801 in place
+   (`tools/pack.py` already supports in-place unpacking, M§11.1; today's
+   unpacker places the data to end at $CFFF instead).
+4. It jumps to the program's entry. The program starts its own IRQ and
+   music, then builds its view from the game state.
+
+**As built in Phase 0** (`game/res64.h`, `game/res_c64.s`, `game/boot_c64.s`,
+`game/crt0_prg.s`):
+
+- `res_switch()` (RES_BASE + 0) starts program `g_res.next`.
+  `res_load` (RES_BASE + 3) has the same interface as the KERNAL's LOAD.
+- A mode program file is written by `pack.py --stream RES_BASE`. Its
+  layout is: at the load address L, the entry; then the packed data;
+  then L again, ending exactly at RES_BASE.
+- With the fast loader, the unpacker starts after the first sector. It
+  waits for more input only when it runs out (`UNP_STREAM` in
+  `game/unpack.inc`), and each sector is acknowledged at once. So the
+  unpack runs while the drive reads the next sector.
+- In-place unpacking stays safe: the output stays below the read
+  pointer, and the read pointer stays below the load pointer.
+- With the KERNAL, the switch loads the whole file and then unpacks it,
+  finding L at RES_BASE − 2.
+- An error flashes the border until fire or SPACE, then tries again.
+- The switch's time (CIA #2 timers A+B cascaded) goes to `g_res.sw_time`.
+- `make vice-switch` and `make vice-switch-kernal` run 5 switches of
+  PRG_AUTOTEST builds and report each time.
+- Each program starts from `crt0_prg.s` (no KERNAL output). It must run
+  the constructors before `zerobss`, because BSS overlaps the ONCE
+  segment that holds them.
+
+Sub-overlays are linked against the label file of their program
+(`mksyms.py`, as race code is today against `melee64.lbl`).
+`chkdata` checks that each sub-overlay on the disk was linked against
+the program build on the same disk.
+
+### 5.4 Game state
+
+- `GLOBDATA` is ported as a packed C89 struct in the resident block:
+  - `SIS_STATE`: modules (16 module, 11 drive and 8 jet slots), crew,
+    fuel, landers, cargo elements, bio data, devices, escorts (up to 12),
+    position, names.
+  - `GAME_STATE`: the 1238 state bits (155 bytes), `CurrentActivity`,
+    the clock, the encounter queue (16), the IP group queue, and fleet
+    info per race (strength, location, destination, growth, alliance).
+  - Estimate: **about 1.5–2 KB.** It is the only data that survives a
+    mode switch.
+- The flag table (`ADD_GAME_STATE` in `globdata.h`) is generated into
+  `game/state64.h` by a tool. The C64 code then uses the same names and
+  bit positions as UQM, so the comm scripts compile almost unchanged.
+- **Per-planet persistence.** UQM's `starinfo.dat` keeps, for each
+  planet visited, masks of the minerals, energy and bio already taken
+  (`STAR_BUFSIZE`, up to 47 KB). On the C64 it becomes a sparse list,
+  one record per planet visited: star (2 bytes), planet and moon
+  (1 byte), three 32-bit masks. It is kept in the game state (≤ 1 KB,
+  oldest dropped first) and saved with the game.
+- The game state's layout is generated into one header used by every
+  program, and the resident block's address is checked by each
+  program's link (`chkasm`), so two programs can never disagree about it.
+
+### 5.5 Coding rules (inherited)
+
+- C89, no floats, `gcc -std=c89 -pedantic-errors` clean (M§5.2).
+- The **C reference** runs on the host through the display seam. 6502
+  kernels must match it (render hashes, state checksums).
+- Overlay rules (M§11.2): no two side-effecting calls in one argument
+  list, no `/` or `>>` on negative values, no `long` in overlays.
+  Exception: Park-Miller and the scan masks use the program's 32-bit
+  helpers.
+- A shared source file must not depend on which program it is in, except
+  through a build define named for the program (`-DPRG_HYPER`). Each
+  program's host build runs the same tests as its C64 build.
+- Strings are stored as screen codes in the converted data. No `printf`.
+
+## 6. User interface on 40 columns
+
+- **Controls.**
+  - Joystick 1 drives every mode: fire selects or shoots, and a long
+    fire press or SPACE opens the flight menu.
+  - The keyboard works everywhere: cursor keys, RETURN, SPACE,
+    RUN/STOP to go back, F1–F7 as menu shortcuts.
+  - Text entry (captain and ship names, starmap search) needs the
+    keyboard.
+  - In battle, joystick 2 is the second player in SuperMelee only.
+- **Screen layout.** UQM's 320x240 screen has a 242-px view on the left
+  and a status panel on the right (`sis.c`). The C64 keeps that split:
+  - a view of 32 columns, as the battle already uses;
+  - an 8-column **status panel**: crew, fuel, landers, date, location
+    and the current menu, using the same panel code in every mode.
+- **Text.**
+  - The 8x8 font (`font64.h`, 40 columns) is for menus and subtitles.
+  - A 4x8 font in bitmap modes is used where UQM shows long lists: the
+    cargo list, the planet report, the starmap search.
+
+## 7. Mode by mode
+
+Each mode lists the UQM sources, the C64 design, the data, the planned
+reductions and how it is checked.
+
+### 7.1 Title, new game, load, SuperMelee
+
+- **UQM:** `restart.c`, `gameopt.c`.
+- **Title menu:** NEW GAME, LOAD GAME, SUPER MELEE, CREDITS. SUPER MELEE
+  switches to the MELEE program (today's MELEE64 menu), which switches
+  to BATTLE for each battle and back. The battle is unchanged.
+- **New game:** name the captain and the flagship (`outfit.c`
+  `onNamingDone`), then the intro (§7.15), then the start state from
+  `InitGameStructures`: Sol, near Pluto, 17 Feb 2155.
+
+### 7.2 Flight menu and status panel
+
+- **UQM:** `menu.c`, `sis.c`.
+- **Flight menu:** Scan (in orbit), Starmap, Devices, Cargo, Roster,
+  Game (save/load/quit), Navigate. It is a column in the status panel,
+  driven by joystick up/down, and is shared source in every flight
+  program (HYPER, SOLARSYS). Choosing Devices, Cargo, Roster or Game
+  switches to the MENU program, which returns to the program it came
+  from.
+- **Status panel:** drawn by one shared source file that every program
+  compiles in,
+  with the same fields as `sis.c` (`DrawStatusMessage`, flagship
+  modules shown as a small icon row).
+
+### 7.3 Hyperspace
+
+- **UQM:** `hyper.c`, `galaxy.c`, `encount.c`, `grpinfo.c`.
+- **HYPER program, built on the element engine's sources.** The flagship is element 0 and is turned and thrust
+  with UQM's own physics (`MoveSIS`, `flagship_inertial_thrust` and the
+  velocity code are already in `physics64.c`).
+- **Stars.** The universe is 10000 x 10000 universe units. Only the stars
+  near the ship are elements (`SeedUniverse`, `AllocHyperElement`). They
+  are drawn as soft sprites in 4 sizes and the star's colour, on the
+  red hyperspace background (`hyperspace.ct`). Each star's size and
+  colour come from its type in the star table.
+- **Grid and ambient dots** (`DrawHyperGrid`, `AddAmbientElement`) are
+  drawn as cheap dots. The 97 ambient frames shrink to a few dot
+  patterns.
+- **Fuel** is used per UQM's rules. When it runs out, the ship drifts,
+  and the game can end as in UQM.
+- **Encounters** (`check_hyperspace_encounter`, `AddEncounterElement`)
+  are ported exactly: black globes for races whose sphere of influence
+  holds the ship, with the same odds and strengths. Touching one leads
+  to the encounter screen (§7.11), and from there to dialogue or battle.
+- **Entering a star** (`hyper_transition`) leads to the SOLARSYS mode.
+- **The clock** runs at `HYPERSPACE_CLOCK_RATE`, counted in PAL frames.
+- **Speed target:** 25 Hz, the battle's budget. Hyperspace has fewer
+  elements than a battle.
+- **Check:** host-versus-VICE state checksums of a scripted flight with
+  encounters, as `vice-bench` does for battles.
+
+### 7.4 QuasiSpace
+
+- **UQM:** `hyper.c` (`ARILOU_SPACE_SIDE`, `PORTAL_COUNTER`,
+  `QUASISPACE_PORTALS_HYPERSPACE_ENDPOINTS`).
+- **Design:** the same mode as hyperspace with another palette (green)
+  and another map. It has the fixed portals to hyperspace, the Arilou
+  homeworld system, and the periodic portal from the Arilou events
+  (`arilou_entrance_event`). The portal spawner (§7.12) opens a portal
+  to QuasiSpace.
+- **Cost:** a few hundred bytes in the HYPER program plus a portal table.
+
+### 7.5 Starmap
+
+- **UQM:** `planets/pstarmap.c`, `plandata.c`.
+- **Display:** hires bitmap, 256x200 view plus the status panel.
+- **Content:**
+  - all 502 stars as dots sized by class, with UQM's 4 zoom levels;
+  - the cursor shows the star's name (constellation and Greek letter);
+  - the autopilot target can be set;
+  - search by name with the keyboard;
+  - race spheres of influence as circles (the known location and
+    strength from the fleet info, `DrawSphereOfInfluence`);
+  - the fuel range circle;
+  - the QuasiSpace map when the ship is there.
+- **Data:**
+  - Star table: 502 x 8 bytes (x, y, type, colour, name index, prefix,
+    special generator), 4 KB, made by `tools/mkstars.py` from
+    `plandata.c`.
+  - Names: ~6 KB of screen-code strings.
+- **Check:** host render hash of each zoom level against a reference
+  picture made from the star table.
+
+### 7.6 Solar system (IP)
+
+- **UQM:** `solarsys.c`, `orbits.c`, `calc.c`, `planets.c`, `oval.c`,
+  `ipdisp.c`, `grpinfo.c`, `planets/generate/`.
+- **Generation:**
+  - UQM seeds its Park-Miller RNG (`libs/math/random.c`, `TFB_Random`)
+    from the star, then generates the planets, their orbits and types,
+    and the moons (`GenerateDefault`, `GenerateMoons`). 30 generators
+    override this for special systems (Sol, homeworlds, the Vault, the
+    Sa-Matra, ...).
+  - This part is **integer-only** and is ported exactly. Default
+    generation is in the SOLARSYS program. Each special generator is a
+    small sub-overlay (`gNN`) loaded when its system is entered.
+  - **Oracle:** a host tool (`tools/sysoracle`) builds UQM's own
+    `planets/generate/*.c`, `calc.c` and `orbits.c` from `./uqm` with
+    stubs for the rest. It dumps every system's planets, moons, types,
+    orbits, temperatures, mineral, energy and bio node lists. The C64
+    host build must produce the same dump, byte for byte, and VICE runs
+    a sample of systems to check the 6502 build. This is the adventure's
+    equivalent of `vice-bench`.
+- **Outer and inner system views:**
+  - hires bitmap: orbits as ellipses (`DrawOrbit`), planets as small
+    multicolour sprites, the sun scaled by `CalcSunSize`;
+  - the flagship as a hardware sprite with `flagship_inertial_thrust`;
+  - entering a planet's area zooms into the inner system
+    (`enterInnerSystem`), and touching the planet enters orbit.
+- **IP groups** (`ipdisp.c`): alien ships that fly in the system as
+  sprites, with UQM's movement. Touching one leads to an encounter.
+- **Clock:** runs at `INTERPLANETARY_CLOCK_RATE`.
+- **Music:** `space.mod`.
+
+### 7.7 Orbit and scan
+
+- **UQM:** `scan.c`, `plangen.c`, `gentopo.c`, `pl_stuff.c`, `report.c`.
+- **Surface generation** (`GeneratePlanetSurface`, `TopoScale4x`,
+  `MakeCrater`, `MakeStorms`, `MakeGasGiant`):
+  - UQM uses `double` here (`frandom`, `P3*`), so it cannot be bit-exact
+    on the C64. It is reimplemented in **integer and assembler** with the
+    same algorithms and the same seed, so it looks alike but is not
+    identical.
+  - The map shrinks from UQM's 242-wide topography to 128 x 40
+    elevation cells (one per multicolour pixel and 2 rows).
+  - The goal is under 3 s per planet, with a "SCANNING" bar while it
+    runs.
+- **Rotating planet:** a 64 x 64 multicolour sphere drawn from the
+  elevation map through a precomputed longitude table per row (one
+  lookup per pixel, assembler), with the planet type's 4-colour ramp
+  made by `tools/mkplanet.py` from the `.ct` colour map. It rotates at
+  about 10 fps. The shield (`CreateShieldMask`) becomes a colour-cycled
+  rim.
+- **Scans:**
+  - mineral, energy and bio scans plot their nodes (positions from the
+    exact generator, §7.6) on a flat map view;
+  - nodes already taken (§5.4) are left out;
+  - the planet report (`report.c`) prints UQM's text with the 4x8 font.
+- **Actions:** land (LANDER mode), drop a planet bomb when the story
+  allows it, leave orbit.
+- **Music:** `orbit.mod`.
+
+### 7.8 Lander
+
+- **UQM:** `lander.c`, `surface.c`, `lifeform.h`.
+- **LANDER program, built on the element engine's sources.**
+  - The surface is a multicolour character map of the elevation cells,
+    tiled from the planet's colour ramp. It scrolls in 8 directions with
+    hardware fine scroll and wraps horizontally.
+  - The lander is a hardware sprite with 16 facings from `lander-*.png`,
+    and its shots are soft sprites.
+- **Nodes:** minerals and energy nodes are soft sprites. Creatures use
+  UQM's 23 behaviour types plus the 3 special ones (`CREATURE_DATA`:
+  speed, danger, behaviour, value), drawn as multiplexed sprites from
+  the 55 bio animations (2–4 frames each).
+- **Rules from UQM:**
+  - the hazards: quakes, lightning and hotspots scaled by tectonics,
+    weather and temperature (`AddGroundDisaster`, `lightning_process`);
+  - crew loss (`DeltaLanderCrew`);
+  - the hold's capacity (`MAX_SCROUNGED` 50, `FillLanderHold`);
+  - stunning creatures and picking them up (`shotCreature`,
+    `pickupBioNode`);
+  - launch and return (`AnimateLaunch`).
+- **Speed target:** 25 Hz.
+- **Check:** host-versus-VICE checksums of a scripted landing on a fixed
+  seed. The surface itself is checked by render hash between host and
+  VICE (both use the C64's integer generator).
+
+### 7.9 Dialogue (comm)
+
+- **UQM:** `comm.c`, `commglue.c`, `commanim.c`, `oscill.c`, `comm/*/`
+  (27 directories, 23.4k lines).
+- **Screen:**
+  - **Top: portrait**, 256 x 112 hires (128 x 112 multicolour pixels,
+    32 x 14 cells), converted from the 243 x 107 background by
+    `tools/mkcomm.py`. The aspect ratio is corrected for 320x200, and
+    the colours are matched to the C64 palette per cell, as `mkpic.py`
+    does.
+  - A raster split to **text mode, rows 15–24**, for subtitles and the
+    response list.
+  - The status panel is not shown during a conversation; it comes back
+    after.
+- **Animation** (`.ani` ambient and talking sequences):
+  - the converter turns each cel into a rectangle of bitmap cells (with
+    its colours) and keeps the most visible ambient sequences, up to 6
+    per race, within ~3 KB;
+  - the talking sequence (mouth or lights) is drawn while text is shown;
+  - colour-map animations (`ProcessColormapAnims`) become colour RAM
+    cycling;
+  - the oscilloscope (`oscill.c`) is a small sprite line driven by the
+    music voice levels.
+- **Text:**
+  - Each race's `.txt` is compiled by `tools/mktext.py` into **banks** of
+    up to 8 KB, packed per phrase. It uses a shared dictionary of the
+    ~1000 most common words plus an order-0 Huffman code for the rest,
+    to reach ~50%.
+  - Each phrase is a bank and offset in a table. The tool groups phrases
+    into banks by which script function uses them, so most conversations
+    need one bank.
+  - A bank is unpacked into $D000–$DFFF only when a phrase in it is
+    needed. The bank currently in RAM stays there.
+  - Subtitles are word-wrapped to 38 columns and paged: fire, or a
+    timer from the text's length.
+  - Speech is dropped (no voice samples).
+  - `NPCNumber` (spoken numbers) prints the number.
+- **Scripts:**
+  - Each `comm/<race>/<race>c.c` is ported to an overlay with a thin
+    shim header (`comm64.h`). It provides `NPCPhrase`, `Response`,
+    `construct_response`, `GET/SET_GAME_STATE` (the same names, §5.4),
+    `NPCNumber`, and the ending hooks (`SET_GAME_STATE(BATTLE_SEGUE)`,
+    `AddEscortShips`, `StartSphereTracking`, ...).
+  - UQM's scripts are plain C state machines with integer logic, so most
+    of each file compiles as-is. `tools/mkovl.sh` links them like race
+    code.
+  - Budget: ≤ 8 KB per script. If one is larger (Melnorme and Starbase
+    are the biggest), it is split into two overlays at the script's
+    top-level functions (e.g. Melnorme trade versus information).
+- **Player responses:** up to 8, listed in the text area (a scrolling
+  list if they need more than 9 rows), chosen with up/down and fire. The
+  conversation summary (`DoConvSummary`) and replay (`DoLastReplay`)
+  are kept: the summary pages back through the last phrases.
+- **Music:** each race's MOD converted by `mod2sid.py` (≤ 2.5 KB),
+  loaded with the script.
+- **Checks:**
+  - `tools/commwalk`: a host harness that runs every script with fuzzed
+    game state and random responses. It checks that every phrase ID
+    resolves to text and that every response leads somewhere, reports
+    which phrases are reached, and runs under the sanitizers.
+  - `chkdata` checks every bank: each phrase unpacks to UQM's text after
+    the C64 mapping of characters.
+
+### 7.10 Starbase
+
+- **UQM:** `starbase.c`, `outfit.c`, `shipyard.c`, `comm/starbas/`,
+  `comm/comandr/` (the commander before the starbase is restored).
+- **The starbase menu** (`DoStarBase`): talk to the commander (COMM
+  mode with the Starbase script), outfit, shipyard, leave.
+- **Outfit** (`DoInstallModule`, `ChangeFuelQuantity`):
+  - a blueprint of the flagship in a bitmap with 16 module, 11 drive and
+    8 jet slots, each slot a small multicolour icon from `blueprints-*`;
+  - buy and sell modules, fuel and landers with resource units (RU), with
+    UQM's prices and availability rules.
+- **Shipyard** (`DoModifyShips`, `CrewTransaction`):
+  - buy escort ships of allied races, using the ship's loading picture
+    (M§11.6) as its portrait;
+  - move crew;
+  - 12 escort slots.
+- **Time passing at the base** (`DoTimePassage`) and **the bomb**
+  (`InstallBombAtEarth`) are ported from UQM's logic.
+- **Music:** `starbase.mod`, `outfit.mod`, `shipyard.mod`.
+
+### 7.11 Encounters and campaign battles
+
+- **UQM:** `encount.c`, `pickship.c`, `tactrans.c`, `build.c`.
+- **Encounter screen** (`InitEncounter`): the alien fleet as ship icons
+  and the race name, then "Attack / Converse". Most races open with
+  dialogue (`RaceCommunication`), and its script decides on a battle
+  (`BATTLE_SEGUE`). The encounter screen is part of the COMM program, so
+  an encounter is one load before the conversation. A battle then
+  switches to BATTLE, and BATTLE switches back to the program in
+  `CurrentActivity` (HYPER or SOLARSYS).
+- **Battle setup** (`BuildBattle`):
+  - The enemy fleet comes from the encounter (up to 14 ships, or endless
+    ones such as the Ur-Quan and Kohr-Ah).
+  - The player fields the flagship and the escorts.
+  - The planet is the IP planet, or none in hyperspace.
+- **Picking ships** (`pickship.c`): a screen of the player's ships with
+  their crew; the computer picks as UQM does. This replaces MELEE64's
+  fleet order in campaign battles. SuperMelee keeps its fleet order.
+  It is part of the BATTLE program, because it is needed between ships.
+- **The flagship** (`sis_ship.c`, new overlay `r25`):
+  - Stats come from the installed modules: thrusters and jets set speed
+    and turn rate, dynamos and furnaces set energy, crew pods set the
+    crew.
+  - Weapons by slot: ion bolt guns, fusion blasters and hellbore cannons
+    forward, sideways or rear; the tracking system; point-defense lasers
+    (the Earthling engine code, M§11).
+  - The overlay builds its stat row from `SIS_STATE` when it enters.
+- **Sa-Matra** (`lastbat.c`, overlay `r26`, on the Story side): the
+  stationary battle platform, its generators, its homing fireballs,
+  comets and shield. It is checked by checksum like the other races.
+- **The probe** (`ships/probe`) is a dummy ship for conversations; it
+  needs no overlay.
+- **After the battle** (`tactrans.c`, `UpdateShipFragCrew`):
+  - the crew of each ship goes back to the escort list, and lost ships
+    are removed;
+  - crew salvage on a win, and the victory ditty (already in MELEE64);
+  - if the flagship dies, the game is over (§7.15).
+- **Fleet size:** the fleet arrays grow from 7 to 14 per side. This
+  changes the checksums once, and the C reference changes with them.
+
+### 7.12 Devices, cargo, roster
+
+- **UQM:** `devices.c`, `cargo.c`, `roster.c`.
+- **Devices:**
+  - the device list (about 25 artifacts) with UQM's descriptions and use
+    rules: the Portal spawner, the Talking Pet (opens its conversation),
+    the Sun Device, the Utwig bomb, the Shofixti maidens, the Taalo
+    shield, ...;
+  - their effects are game-state changes (`DeviceFailed`, `UseDevice`).
+- **Cargo:** the mineral element types with amounts, bio data and RU
+  value, in the 4x8 font.
+- **Roster:** move crew between the flagship and the escorts.
+- These screens are in the MENU program.
+
+### 7.13 Clock and events
+
+- **UQM:** `clock.c`, `gameev.c`.
+- **Clock:** the calendar (leap years, `DaysInMonth`) and the event
+  list (`AddEvent`, `processClockDayEvents`) are shared source in every
+  program where time passes. The clock itself is in the game state. The rate
+  per activity is in PAL frames: UQM's ticks are scaled by 50/24 with a
+  fraction kept, so days pass in the same real time.
+- **Events:** `gameev.c` (Arilou portal, race growth, Kohr-Ah genocide,
+  Pkunk, Thraddash, Ilwrath, Utwig/Supox and Mycon missions) is ported
+  exactly. Fleet strengths and positions follow UQM day for day.
+- **Oracle:** `tools/evoracle` runs UQM's own `clock.c` and `gameev.c`
+  headless, from the start state and from a set of story states, and
+  dumps the fleet info per day until 2160. The port's host build and a
+  VICE run must match it.
+
+### 7.14 Save and load
+
+- **UQM:** `save.c`, `load.c`, `gameopt.c`.
+- **Save file:** the whole game state (§5.4), plus the planet records,
+  the queues and the summary shown in the slot list (date, location,
+  RU, ship name).
+  - Estimate: 2–4 KB, about 9–17 blocks.
+  - Written with the KERNAL `SAVE` to the save disk, with a version byte
+    and a checksum.
+- **Slots:** 6 per save disk, as `uqmsave.0`..`5` (UQM has 50).
+- **Load:** checks the version and checksum, then restores the state
+  and the mode.
+- **Autosave:** optional, on entering a starbase. Off by default
+  because of disk wear and swapping.
+- **Check:** `test_save` on the host writes, reloads and compares the
+  state of 1000 fuzzed games.
+
+### 7.15 Intro, ending, game over, credits
+
+- **UQM:** `intro.c`, `credits.c`, `fmv.c`, `content/base/cutscene/`.
+- **Slides:** each slide is a packed multicolour bitmap (≤ 9 KB, ~4–5
+  KB packed) with its text lines, timed to the tune (`introx.mod`,
+  `victory*.mod`). Only the slides that carry the story are kept: about
+  10 for the intro and about 12 for the ending.
+- **Endings:** the winning ending and the defeat endings (death of the
+  flagship, the Kohr-Ah genocide when the clock runs out) are
+  slides and text. Credits are a scrolling text.
+- **The final battle:** on the Story side, together with Sa-Matra.
+
+### 7.16 Music and sound
+
+- `mod2sid.py --all` is extended to the mode tunes and the 27
+  conversation tunes (budgets as in M§10). The player is unchanged; each
+  program brings its own tune, and music stops at a mode switch.
+- **Red alert** (`redalert.mod`) plays before battles.
+- **Mode sounds** (lander pickup, hazards, scan, menu click) are SID
+  effects in `g_sfx`. The lander's samples (`land_*.wav`) may become
+  digis through the existing player (M§11.5) if the RAM allows it.
+
+## 8. Data tools (new, in `c64/tools/`)
+
+| Tool | Input (`./uqm`) | Output (`c64/data/`) |
+|---|---|---|
+| `mkstate.py` | `globdata.h` `ADD_GAME_STATE` | `state64.h`: flag offsets and widths |
+| `mkstars.py` | `plandata.c` `star_array`, star names in `gamestrings.txt` / `starcon.txt` | star table, names |
+| `sysoracle` (C, host) | `planets/generate/*.c`, `calc.c`, `orbits.c`, `libs/math/random.c` + stubs | reference dump of all 502 systems |
+| `evoracle` (C, host) | `clock.c`, `gameev.c` + stubs | reference fleet timeline |
+| `mkplanet.py` | `planets/*.ct`, orbit pictures | 4-colour ramps per planet type, small orbit sprites |
+| `mklander.py` | `lander/` (lander, bio, hazard, energy) | sprites and frame tables |
+| `mkcomm.py` | `comm/<race>/` pictures and `.ani` | portrait bitmap, cels, animation table |
+| `mktext.py` | `comm/<race>/*.txt`, `gamestrings.txt` | packed text banks, phrase index, shared dictionary |
+| `mkcutscene.py` | `cutscene/` | slide bitmaps and text |
+| `mod2sid.py` (extended) | mode and conversation MODs | tunes |
+| `mkd64.sh` (extended) | everything | 6 disk sides, side ID files, the side and file map the loader reads |
+| `chkdata.py` (extended) | the disks | every file's size and format, every phrase, every picture, every side's needed files |
+
+Generated data is committed, as in MELEE64, so building needs no UQM tree.
+
+## 9. Verification
+
+MELEE64's rules carry over: **the C reference runs on the host, the 6502
+build must match it, and both are checked against UQM where UQM is
+deterministic.**
+
+| Check | What it proves |
+|---|---|
+| `make test` (extended) | unit tests of every mode's logic on the host |
+| `sysoracle` versus the port's dump | all 502 systems generated exactly as UQM does (planets, moons, nodes) |
+| `evoracle` versus the port's timeline | story events and fleet movement exactly as in UQM |
+| `commwalk` | every conversation reaches only valid phrases and states; coverage report |
+| `test_save` | save, then load, gives the same state |
+| `test_fuzz` (extended) | campaign battles: flagship builds, 14-ship fleets, endless fleets, crew carry-over |
+| `make vice-bench`, `vice-rchk`, `vice-race` (kept) | battles are still bit-exact, with unchanged checksums except the planned changes |
+| `vice-hyper`, `vice-lander` (new) | HYPER and LANDER match the host step for step |
+| `make prgs` (new) | builds every mode program, reports each one's free RAM, and fails if one overlaps the resident block |
+| `vice-sys` (new) | a sample of systems generated on the C64 matches the oracle |
+| `vice-play` (new) | a scripted playthrough from a save: Sol → starbase → hyperspace → a system → landing → a conversation → a battle → save. Checks the state checksum after each mode switch and the time of each switch (fast loader and KERNAL fallback) |
+| `make sanitize` (extended) | all of the above on the host with ASan/UBSan |
+| `chkasm` (extended) | constants shared by C and 6502 code in the new modes |
+
+A **debug build** (like `uqmdebug.c`) on the host and the C64 can jump
+to a star, set any flag, give RU and devices, and start any conversation.
+Scripted tests and testers use it to reach late-game states.
+
+## 10. Planned reductions from UQM
+
+| UQM | C64 | Why |
+|---|---|---|
+| Speech | subtitles only | no room on disk; the SID |
+| 320x240, 3D-lit rotating planet | 64x64 multicolour sphere with a colour ramp | CPU |
+| Surface topography with `double` | integer version, the same algorithm, looks alike | no floats; speed |
+| Hundreds of portrait cels per race | about 6 ambient sequences and the talking one | RAM per conversation |
+| Long cutscenes | 10–12 slides each | disk |
+| 50 save slots | 6 per save disk | disk |
+| Zooming battle view | fixed 256x200 arena (as MELEE64) | M§8 |
+| Ambient hyperspace pictures | dot patterns | CPU |
+| Kohr-Ah gas ring and other race effects | as reduced in MELEE64 (M§11.4) | element budget |
+| Setup menu, netplay, add-ons, 3DO voice/video | dropped | — |
+
+Everything that changes **gameplay** is ported exactly: physics, battle
+rules, system and node generation, events, prices, fuel use, encounter
+odds, conversation logic. Only presentation is reduced. A deviation in
+gameplay must be listed here.
+
+## 11. Phases
+
+Each phase ends playable, with its checks in `make test` or VICE, and
+with the battle checksums unchanged unless the phase says so.
+
+| # | Phase | Contents | Exit criteria |
+|---|---|---|---|
+| 0 | **Foundation** | Split MELEE64 into the MELEE (menu) and BATTLE programs; the resident block with the game state, the mode switch and the **fast loader** (KERNAL fallback kept); one `.cfg` per program and `make prgs`; multi-side `mkd64` with side IDs; measure the RAM and disk budgets of §4–5 | SuperMelee plays as before through MELEE → BATTLE → MELEE switches; all MELEE64 checksums and render hashes unchanged; BATTLE links below the resident block; a switch takes under 5 s on a 1541 in VICE (true drive) and works with the KERNAL fallback |
+| 1 | **Galaxy data** | `mkstate`, `mkstars`, `sysoracle`, `evoracle`; the clock and events as shared source; the STARMAP program | The starmap shows all stars, names, zoom levels and spheres; events match the oracle until 2160 |
+| 2 | **Hyperspace** | HYPER program with QuasiSpace, fuel, encounters (stub: "encounter with X"), entering a system (stub) | Fly from Sol to any star at 25 Hz; host and VICE checksums match |
+| 3 | **Solar system** | SOLARSYS: generation (default + special sub-overlays), outer and inner views, IP groups, orbit, scans, planet report | `sysoracle` matches on all 502 systems; enter and leave every special system |
+| 4 | **Campaign battles** | Encounter screen, pick ship, flagship overlay, 14-ship fleets, endless fleets, salvage, IP planets in battle, red alert | Battles from hyperspace and from systems; crew carries over; `test_fuzz` covers the flagship builds |
+| 5 | **Dialogue** | COMM program, `mktext`, `mkcomm`, `commwalk`; first the Starbase commander and Spathi (Fwiffo), then all 27 | Every script passes `commwalk`; every race talks in VICE; encounters lead to dialogue, then battle |
+| 6 | **Starbase** | Starbase menu, outfit, shipyard, time passage, the bomb | Vertical slice: new game → Sol → starbase → outfit → hyperspace → another star → back |
+| 7 | **Lander** | LANDER program, integer surface generation, creatures, hazards, cargo, RU at the starbase | Land on every planet type; collect, stun, survive hazards; host and VICE match on a scripted landing |
+| 8 | **Ship's systems** | Devices, cargo, roster, save and load, game over | `test_save` passes; every device works in its story situation |
+| 9 | **Story complete** | All event hooks, all special systems, Sa-Matra, intro, ending, credits | A full playthrough from a new game to the ending, with saves along the way (debug jumps allowed for speed) |
+| 10 | **Polish and hardware** | Disk layout tuned to swap less; real PAL C64 with 1541, 6581 and 8580; optional D81 and EasyFlash builds; MELEE64's open items (M§9) | Plays on real hardware; no swap during one trip in the common routes |
+
+**Phase 0 status (2026-12-22, branch `uqm64-phase0`):**
+
+- **Done:**
+  - MELEE and BATTLE programs from the shared source (`make prgs`), with
+    `prg.cfg` and `crt0_prg.s`. MELEE is 25 blocks packed; BATTLE is 81
+    blocks packed, with 2.3 KB free below RES_BASE.
+  - The resident block at $B300 with the state handed between programs.
+  - The boot file, the fast loader with the KERNAL fallback, unpacking
+    while loading, and the switch test (`make vice-switch`,
+    `make vice-switch-kernal`).
+  - The release disk `melee64.d64`: the packed boot file "melee64", then
+    "melee" and "battle", then the ship files. 0 blocks are free.
+- **Checks:**
+  - `make test` passes. The host bench results are unchanged:
+    `bench` 8168/47AA, `bench race1` FD85/C048, `bench race2` the same as
+    before.
+  - `vice-bench` matches (8168), and so does `vice-rchk` (render 47AA).
+  - The one-program `melee64.prg` still builds.
+  - `vice-pack` fails exactly as it did before Phase 0: BASIC's SAVE
+    cannot read the RAM from $A000 on, and everything below matches.
+- **Not met:** "under 5 s". Measured: MELEE 5–7 s, BATTLE 10.2 s (§4,
+  with what is left). The switch test's limit is 11 s until then.
+- **Deferred:**
+  - Multi-side `mkd64` with side IDs, until the first second side is
+    needed (Phase 5, dialogue): no file needs it yet.
+  - A hands-on SuperMelee playthrough of the release disk. The autotest
+    builds play MELEE → BATTLE → MELEE through the same code. The release
+    disk boots to the menu in VICE.
+
+The **first vertical slice** is phases 0–2 + 3 (Sol only) + 5 (Starbase
+only) + 6: start a game, fly in Sol, dock at the starbase, talk to the
+commander, outfit the ship, go to hyperspace. It tests the resident
+block, the fast loader and the main mode switches early.
+
+## 12. Risks and open questions
+
+1. **BATTLE below the resident block** (§5.2). With separate programs
+   this is the only program that is short of RAM. Moving the SuperMelee
+   menu out should free about 3–3.5 KB for the ~3 KB block, and the
+   campaign additions need room too. Fallbacks: the digi buffers into
+   the race slots' tails, then giving up the digis in campaign battles.
+   Phase 0 decides it before any other work.
+   *Phase 0:* decided. BATTLE links below $B300 with 2.3 KB free; the
+   campaign additions (Phase 4) must fit in that or move code into
+   sub-overlays.
+2. **Dialogue size.**
+   - 563 KB of text is the biggest content. If per-phrase compression
+     misses 50%, the text needs another disk side, or rarely heard
+     phrases may be shortened (listed in §10).
+   - If a script is over 8 KB, split it (§7.9).
+3. **Disk swapping.** Six sides is a lot for a 1541 player. Mitigations:
+   - two-drive support;
+   - battle ship files copied onto the comm sides;
+   - grouping the races on the comm sides by the starmap;
+   - the D81 and EasyFlash builds (Phase 10).
+   Which races share a side is decided with a route analysis of where
+   each race lives and how the story moves.
+4. **The fast loader is required** (§4), so its compatibility (1541
+   clones, 1571, 1581, SD2IEC, Ultimate, Pi1541) matters more than in a
+   one-program game. The KERNAL fallback must always work, though at
+   about a minute per switch. The loader is chosen at boot, and the
+   player can override it.
+   *Phase 0:* the boot chooses by "1541" at $E5C4, so 1541 clones with
+   their own ROM get the KERNAL. A key to force the KERNAL is still
+   missing. Untested so far: real 1541s, 1571, and two drives on the bus
+   (§4).
+5. **How often the mode switches.** A fight in hyperspace loads HYPER →
+   COMM → BATTLE → HYPER, about 10 s with the fast loader (the plan's
+   estimate; Phase 0 measured 10.2 s for BATTLE alone, §4). If that
+   feels slow in play, the options are: a COMM program that also
+   holds the encounter screen (one load fewer), smaller packed programs,
+   or showing the next mode's picture while it loads, as MELEE64's
+   loading screens do (M§11.6).
+6. **Planet surface generation time** on the 6502. If 3 s is not met,
+   cache the last few surfaces in a disk-free RAM area, or lower the
+   map resolution.
+7. **The 40-column conversation layout.** UQM's response lines are up
+   to ~60 characters, so some need 2 lines. The response list scrolls.
+8. **Speed of HYPER and LANDER** with many elements: the hyperspace
+   star field and lander creatures. Budget as for battles (M§7.4), and
+   use the same per-phase profiling.
+9. **Licence of each new asset** (the cutscenes, the conversation
+   MODs): confirm them per file, as MELEE64 did for Maru (M§10.3).
+10. **Open:** whether to keep speech-free conversations paced by fire
+   only or also by a timer (try both in Phase 5). Whether the intro
+   needs all of UQM's slides (choose with the disk budget in Phase 9).

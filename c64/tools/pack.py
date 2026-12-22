@@ -3,9 +3,24 @@
 self-unpacking one that loads faster (fewer disk blocks).
 
 usage: pack.py [--test] IN.prg OUT.prg
+       pack.py --stream END IN.prg OUT
 
 --test: the unpacked program is not started but saved back to the disk
 (tools/packtest.sh compares it with IN.prg).
+
+--stream END: a mode program for the resident block's switch
+(game/res_c64.s, C64FULLUQMPORT.md section 5.3) instead: a file that loads
+to L, chosen so that it ends exactly at END, holding the program's entry
+(its SYS address), the packed data and L again (words low byte first):
+
+    L:        entry
+    L + 2:    the packed data
+    END - 2:  L
+
+The switch unpacks it in place to $0801, upward, and jumps to the entry:
+with the fast loader while the file still loads (each sector as it
+comes: the reading is behind the loading), else after the KERNAL's LOAD
+(L from END - 2).
 
 Format (unpacked by tools/unpack_c64.s): a stream of items.  Bits come
 MSB first from bit bytes interleaved with the stream's whole bytes (a bit
@@ -206,6 +221,11 @@ def main():
     test = "--test" in args
     if test:
         args.remove("--test")
+    stream = None
+    if "--stream" in args:
+        i = args.index("--stream")
+        stream = int(args[i + 1].replace("$", "0x"), 0)
+        del args[i:i + 2]
     src, dst = args[0], os.path.abspath(args[1])
     prg = open(src, "rb").read()
     load = prg[0] | prg[1] << 8
@@ -220,6 +240,19 @@ def main():
     if OUT_START + len(data) > PACK_END:
         sys.exit("pack.py: program too long")
     packed = encode(data, parse(data))
+    if stream is not None:
+        in_start = stream - 2 - len(packed)
+        if decode(packed, OUT_START, in_start) != data:
+            sys.exit("pack.py: the packed data does not decode to the program")
+        la = in_start - 2
+        out = bytes([la & 255, la >> 8, entry & 255, entry >> 8]) + packed + \
+            bytes([la & 255, la >> 8])
+        open(dst, "wb").write(out)
+        print("pack.py: %s %d bytes (%d blocks) -> %s %d bytes (%d blocks), "
+              "loads at $%04X-$%04X" % (src, len(prg), -(-len(prg) // 254),
+                                       dst, len(out), -(-len(out) // 254),
+                                       la, stream - 1))
+        return
     in_start = PACK_END - len(packed)
     if decode(packed, OUT_START, in_start) != data:
         sys.exit("pack.py: the packed data does not decode to the program")
@@ -238,7 +271,8 @@ def main():
             "SEGMENTS { LOADADDR: load = LOADADDR, type = ro;\n"
             "           CODE: load = MAIN, type = rw; }\n")
         obj = os.path.join(d, "unpack.o")
-        for cmd in (["ca65", "-I", d, "-o", obj,
+        for cmd in (["ca65", "-I", d, "-I", os.path.join(here, "..", "game"),
+                     "-o", obj,
                      os.path.join(here, "unpack_c64.s")],
                     ["ld65", "-C", cfg, "-o", dst, obj]):
             r = subprocess.run(cmd, capture_output=True, text=True,
