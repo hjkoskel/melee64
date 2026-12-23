@@ -60,7 +60,7 @@ void b64_menu_random_fleet (b64_menu *m, int side)
 {
     ph_u8 tries;
     m->count[side] = 0;
-    for (tries = 0; tries < 40 && m->count[side] < B64_MAX_FLEET; ++tries)
+    for (tries = 0; tries < 40 && m->count[side] < MENU_MAX_FLEET; ++tries)
     {
         ph_u8 t = (ph_u8) (menu_rand (m) % B64_NUM_SHIPS);
         if (b64_menu_fleet_value (m, side) + b64_ship_get (t)->cost
@@ -149,7 +149,7 @@ b64_menu_screen b64_menu_event_do (b64_menu *m, b64_menu_event ev)
                 m->cursor = MENU_DONE_ROW;
                 ++m->rands;
             }
-            else if (m->count[m->side] < B64_MAX_FLEET
+            else if (m->count[m->side] < MENU_MAX_FLEET
                     && b64_menu_fleet_value (m, m->side)
                        + b64_ship_get (m->cursor)->cost <= MENU_BUDGET)
                 m->fleet[m->side][m->count[m->side]++] = m->cursor;

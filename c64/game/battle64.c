@@ -212,20 +212,35 @@ void b64_random_free_spot (b64_battle *b, ph_i16 *px, ph_i16 *py)
     *py = 200;
 }
 
+ph_u8 b64_fleet_type[2][B64_MAX_FLEET];
+#ifdef B64_CAMPAIGN
+void (*b64_pick) (ph_u8 side);
+ph_u8 b64_fleet_crew[2][B64_MAX_FLEET];
+#endif
+
 static void enter_ship (b64_battle *b, int side)
 {
     b64_ship *s = B64_SHIP (b, side);
     b64_ship_desc *d = side ? &g_battle.sd[1] : &g_battle.sd[0];
     b64_element *e;
     ph_i16 x, y;
-    ph_u8 type;
+    ph_u8 type, cur;
 
     if (s->fleet_next >= s->fleet_count)
         return;
+#ifdef B64_CAMPAIGN
+    if (b64_pick != NULL)
+        b64_pick ((ph_u8) side);
+#endif
     e = b64_alloc (b);
     if (e == NULL)
         return;
-    s->type = type = s->fleet[s->fleet_next++];
+    s->cur = cur = s->fleet_next;
+#ifdef B64_CAMPAIGN
+    if (!s->infinite)
+#endif
+        ++s->fleet_next;
+    s->type = type = (side ? b64_fleet_type[1] : b64_fleet_type[0])[cur];
     /* the ship's own copy of its table row (race code may change it) */
     memcpy (d, b64_ship_get (type), sizeof (b64_ship_desc));
     s->d = d;
@@ -234,11 +249,15 @@ static void enter_ship (b64_battle *b, int side)
     race_bind ((ph_u8) side, type);
     s->elem = (ph_u8) (e - b->el);
     s->active = 1;
-    s->crew = d->max_crew;
+#ifdef B64_CAMPAIGN
+    if ((s->crew = (side ? b64_fleet_crew[1] : b64_fleet_crew[0])[cur]) == 0)
+#endif
+        s->crew = d->max_crew;
     s->energy = d->max_energy;
     s->facing = (ph_u8) (side ? 12 : 4);
     /* status .. respawn */
-    memset (&s->status, 0, offsetof (b64_ship, fleet) - offsetof (b64_ship, status));
+    memset (&s->status, 0,
+            offsetof (b64_ship, fleet_count) - offsetof (b64_ship, status));
 
     e->type = EL_SHIP;
     e->side = (ph_u8) side;
@@ -279,6 +298,9 @@ int b64_damage_ship (b64_battle *b, int side, ph_u8 damage)
         if (g_race_ops[side] != NULL && race_dying ())
             return 0;
         s->crew = 0;
+#ifdef B64_CAMPAIGN
+        s->flee = 0;                /* (destroyed while running away) */
+#endif
         s->boom = BOOM_FRAMES;
         b->sfx |= (ph_u8) (SFX_BOOM | (SFX_DIE0 << side));
         weapons64_ship_died (b, side);
@@ -865,6 +887,14 @@ static void spawn_asteroid (b64_battle *b)
 void b64_init (b64_battle *b, ph_u16 seed,
         const ph_u8 *fleet0, ph_u8 n0, const ph_u8 *fleet1, ph_u8 n1)
 {
+    b64_setup (b, seed);
+    b64_fleet (b, 0, fleet0, n0);
+    b64_fleet (b, 1, fleet1, n1);
+    b64_begin (b);
+}
+
+void b64_setup (b64_battle *b, ph_u16 seed)
+{
     b64_element *p;
     ph_u8 i;
 
@@ -890,16 +920,71 @@ void b64_init (b64_battle *b, ph_u16 seed,
 
     for (i = 0; i < NUM_ASTEROIDS; ++i)
         spawn_asteroid (b);
+}
 
-    if (n0 > B64_MAX_FLEET) n0 = B64_MAX_FLEET;
-    if (n1 > B64_MAX_FLEET) n1 = B64_MAX_FLEET;
-    memcpy (B64_SHIP (b, 0)->fleet, fleet0, n0);
-    memcpy (B64_SHIP (b, 1)->fleet, fleet1, n1);
-    B64_SHIP (b, 0)->fleet_count = n0;
-    B64_SHIP (b, 1)->fleet_count = n1;
+void b64_fleet (b64_battle *b, ph_u8 side, const ph_u8 *fleet, ph_u8 n)
+{
+    b64_ship *s = B64_SHIP (b, side);
+
+    if (n > B64_MAX_FLEET)
+        n = B64_MAX_FLEET;
+    memcpy (b64_fleet_type[side], fleet, n);
+#ifdef B64_CAMPAIGN
+    memset (b64_fleet_crew[side], 0, B64_MAX_FLEET);
+#endif
+    s->fleet_count = n;
+}
+
+void b64_begin (b64_battle *b)
+{
     enter_ship (b, 0);
     enter_ship (b, 1);
 }
+
+#ifdef B64_CAMPAIGN
+/* (the step stops the ship as it starts: flee_tick) */
+void b64_flee (ph_u8 side)
+{
+    b64_ship *s = side ? &g_battle.ship[1] : &g_battle.ship[0];
+
+    if (s->active && !s->boom && !s->flee)
+        s->flee = FLEE_FRAMES + 1;
+}
+#endif
+
+/* the ship leaves the arena: destroyed (its explosion over) or warped
+ * out (its crew kept) */
+static void ship_gone (ph_u8 side)
+{
+    b64_ship *s = side ? &g_battle.ship[1] : &g_battle.ship[0];
+
+    B64_EL (&g_battle, s->elem)->type = EL_FREE;
+    s->active = 0;
+#ifdef B64_CAMPAIGN
+    s->flee = 0;
+    (side ? b64_fleet_crew[1] : b64_fleet_crew[0])[s->cur] = s->crew;
+#endif
+    s->respawn = RESPAWN_FRAMES;
+    if (g_race_ops[side] != NULL)
+        race_gone (side);
+}
+
+#ifdef B64_CAMPAIGN
+/* running away (UQM DoRunAway, flee_preprocess): stopped as it starts,
+ * no orders, then out */
+static void flee_tick (ph_u8 side)
+{
+    b64_ship *s = side ? &g_battle.ship[1] : &g_battle.ship[0];
+
+    if (s->flee == FLEE_FRAMES + 1)
+    {
+        ph_velocity_zero (&B64_EL (&g_battle, s->elem)->vel);
+        s->status = (ph_u8) (s->status & ~(SS_AT_MAX | SS_BEYOND_MAX));
+    }
+    if (--s->flee == 0)
+        ship_gone (side);
+}
+#endif /* B64_CAMPAIGN */
 
 /* ---------------------------------------------------------------------- */
 /*  Step                                                                    */
@@ -924,13 +1009,7 @@ static void death_tick (ph_u8 side)
     if (s->active && s->boom)
     {
         if (--s->boom == 0)
-        {
-            B64_EL (&g_battle, s->elem)->type = EL_FREE;
-            s->active = 0;
-            s->respawn = RESPAWN_FRAMES;
-            if (g_race_ops[side] != NULL)
-                race_gone (side);
-        }
+            ship_gone (side);
     }
     else if (!s->active && s->respawn)
     {
@@ -993,6 +1072,20 @@ void b64_step (b64_battle *b, const ph_u8 input[2])
     ++g_battle.frame;
     g_battle.num_lines = 0;
     g_battle.sfx = 0;
+
+#ifdef B64_CAMPAIGN
+    /* 0. running away (flee_tick) */
+    if (SH0.flee)
+    {
+        st_in0 = 0;
+        flee_tick (0);
+    }
+    if (SH1.flee)
+    {
+        st_in1 = 0;
+        flee_tick (1);
+    }
+#endif
 
     /* 1. ship preprocess (UQM ship_preprocess + race preprocess) */
     if (SH0.active && !SH0.boom)
@@ -1087,6 +1180,8 @@ void b64_step (b64_battle *b, const ph_u8 input[2])
 #undef SH0
 #undef SH1
 
+/* (C64: the benchmark builds only) */
+#if !defined(__CC65__) || defined(MELEE64_PERF)
 static ph_u16 ck_add (ph_u16 h, ph_u16 v)
 {
     h = (ph_u16) ((h << 5) | (h >> 11));
@@ -1120,3 +1215,4 @@ ph_u16 b64_checksum (const b64_battle *b)
     }
     return h;
 }
+#endif

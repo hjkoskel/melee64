@@ -132,7 +132,13 @@ typedef struct fleet64
 #define STORAGE_BAY     4
 #define FUEL_TANK       5
 #define HIGHEFF_FUELSYS 6
+#define DYNAMO_UNIT     7
+#define SHIVA_FURNACE   8
 #define GUN_WEAPON      9
+#define BLASTER_WEAPON 10
+#define CANNON_WEAPON  11
+#define TRACKING_SYSTEM 12
+#define ANTIMISSILE_DEFENSE 13
 #define EMPTY_SLOT     20           /* NUM_MODULES */
 
 /* the star the ship is at (CurStarDescPtr->Index), or none */
@@ -258,8 +264,9 @@ typedef struct uqm_game
      * programs without the star table (SOLARSYS: STARS64_CUR) */
     star64 star;
     ph_u8 star_rainbow;             /* RAINBOW_DEFINED stars before it */
-    char star_name[2][15];          /* its name (ASCII): the prefix
-                                     * ("Alpha" ..) or "", the name     */
+    char star_pre[8];               /* its name (ASCII): the prefix
+                                     * ("Alpha" .. "Omicron") or "",    */
+    char star_name[15];             /* the name (at most 14)           */
     /* the encounter queue (GLOBAL (encounter_q)), in queue order */
     ph_u8 n_enc;
     enc64 enc[MAX_ENCOUNTERS];
@@ -278,7 +285,27 @@ typedef struct uqm_game
     ph_u8 grp_list, grp_list_n;
     ph_u16 grp_used;
     ph_u8 grp_pool[GRP_POOL];
+
+    /* the escorts (GLOBAL (built_ship_q)), in queue order: ESC_* below
+     * (the race, the crew and the captain's name packed in two bytes);
+     * GLOBAL_SIS (ResUnits) */
+    ph_u8 n_escorts;
+    ph_u8 escort_race[MAX_BUILT_SHIPS];
+    ph_u8 escort_crew[MAX_BUILT_SHIPS];
+    ph_u32 res_units;
 } uqm_game;
+
+/* escort i: its race (a *_SHIP index, 0..22: 5 bits), its crew_level
+ * (at most MAX_CREW_SIZE 42: 6 bits) and its captains_name_index (less
+ * NAME_OFFSET: 4 bits, the race byte's top 3 and the crew byte's top
+ * one); esc_set writes all three */
+#define ESC_RACE(i) ((ph_u8) (g_uqm.escort_race[i] & 0x1F))
+#define ESC_CREW(i) ((ph_u8) (g_uqm.escort_crew[i] & 0x3F))
+#define ESC_NAME(i) ((ph_u8) ((g_uqm.escort_race[i] >> 5 \
+        | (g_uqm.escort_crew[i] & 0x80) >> 4) + 5))     /* + NAME_OFFSET */
+void esc_set (ph_u8 i, ph_u8 race, ph_u8 crew, ph_u8 name);
+#define esc_set_crew(i, c) (g_uqm.escort_crew[i] = (ph_u8) \
+        ((g_uqm.escort_crew[i] & 0x80) | (c)))
 
 #ifdef __CC65__
 #include "res64.h"

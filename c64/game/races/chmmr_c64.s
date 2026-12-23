@@ -19,7 +19,8 @@ E_PX     = 13
 E_PY     = 14
 EL_SHIP  = 1
 EL_WEAPON = 4
-SHIPS    = 1344                     ; b64_battle.ship[0], 30 bytes each
+SHIPS    = 1344                     ; b64_battle.ship[0]
+SHIP_SIZE = 26                      ; sizeof (b64_ship)
 S_CLOAKED = 16
 NEAR     = 64 / 4 + 1               ; DEFENSE_RANGE on the display grid
 RANGE    = 64                       ; DEFENSE_RANGE
@@ -116,7 +117,7 @@ _chmmr_defense:
         ldy #E_SIDE
         lda (ptr1),y
         beq :+
-        lda #30
+        lda #SHIP_SIZE
 :       tax
         lda _g_battle + SHIPS + S_CLOAKED,x
         beq @dist

@@ -789,8 +789,8 @@ reductions and how it is checked.
     are removed;
   - crew salvage on a win, and the victory ditty (already in MELEE64);
   - if the flagship dies, the game is over (§7.15).
-- **Fleet size:** the fleet arrays grow from 7 to 14 per side. This
-  changes the checksums once, and the C reference changes with them.
+- **Fleet size:** the fleet arrays grow from 7 to 14 per side (done in
+  Phase 4, outside `g_battle`: the checksums did not change).
 
 ### 7.12 Devices, cargo, roster
 
@@ -1332,6 +1332,91 @@ entered and left):**
     and its node list to the marks.
 - **Not done:** the encounters (a stub); a speed-up of the redraws.
 
+**Phase 4 status (2026-12-23, done, branch `uqm64-phase0`; the exit
+criteria met: battles from hyperspace and from systems, crews carried
+over, `test_fuzz` covers the flagship's builds):**
+
+- **Done:**
+  - **Two BATTLE programs** from one source: `battle` (SuperMelee's,
+    MELEE64's disk) and `battlec` (`-DUQM_CAMP`, UQM64's disk: SuperMelee's
+    battles and the campaign's). The campaign's parts of `battle64.c`
+    (running away, the crews carried in and out, endless fleets, the
+    pick) are `B64_CAMPAIGN`: in the host's builds and in `battlec` only.
+    MELEE64's disk had no room for them (0 blocks free).
+  - **The hand-over** (`res_battle`, `g_res.u.camp`, `RES_BATTLE_CAMP`):
+    the enemy's ships (race, crew, captain's name; up to 14), endless or
+    not, the program to go back to, running away allowed (UQM
+    `RunAwayAllowed`: the starbase and no bomb). Back: the end (won,
+    lost, not decided), the crews left, the ships destroyed.
+    `campcall64.c` sends it (HYPER, SOLARSYS) and takes it back
+    (`camp_back`, the Thraddash body count).
+  - **Hyperspace:** an encounter (not at Arilou space's side) clones the
+    group's ships as `RaceCommunication` does (`campadd64.c`, the
+    captains' names as `NameCaptain`), and the survivors go back to the
+    group (`hy_encounter_done`: the group reforms; not fought: once).
+  - **Systems:** meeting an IP group (`SE_MEET`) takes the group's ships
+    (`grp_get`, `GetGroupInfo`'s group branch, now resident) and the
+    flagship's place (`ss_keep`); on re-entry the survivors (or all,
+    for an endless fleet) go back into the group (`camp_to_npcs`) before
+    `reinitNpcs`. ORBIT's battles come from conversations: Phase 5.
+  - **The campaign overlay** (`game/campovl64.c`, the file "camp" in
+    race slot 0, 2,228 of 3,008 bytes): the encounter screen (the enemy's
+    ships and crews, "Attack / Converse": a stand-in for COMM's
+    `InitEncounter`), the fleets' set-up and the end (`UninitEncounter`,
+    `tactrans.c`). Resident in `battlec` (`camp64.c`): the pick screen
+    (`pickship.c`: the ships left with their crews; the computer side
+    keeps its order) and the run (`camp_run`).
+  - **The flagship** (`game/races/flagship.c`, `sis_ship.c`; ship 25,
+    overlay `r25`, sprites `s25`, picture `p25`, sound `d25`): its stats
+    from the modules (crew pods, thrusters and jets, dynamos and the
+    furnace, the guns by slot, the tracking system, point defense), crew
+    up to 42 in play and the rest in reserve (it refills the losses, as
+    UQM's `CrewEnlisted`).
+  - **Fleets:** 14 ships a side (`b64_fleet_type`, outside `g_battle`);
+    endless fleets (UQM `FleetIsInfinite`, only the planets' fleets);
+    each ship enters with its carried crew.
+  - **Running away** (RUN/STOP, if allowed): UQM's `DoRunAway` (the
+    ship stops, takes no orders, warps out after 131 frames with its
+    crew); the flagship leaving costs 5 units of fuel.
+  - **The end:** on a win every enemy ship counts as destroyed and pays
+    `RACE_SHIP_COST >> 3` each (the salvage, in RU); the escorts keep
+    their crews, the lost ones leave the list; the flagship's crew goes
+    back to `CrewEnlisted`. The flagship destroyed: for now a new game
+    (the game over comes with §7.15).
+  - The SuperMelee checksums did not change (bench `8168`, render
+    `47AA`): the new code runs only in campaign battles.
+- **Checks:**
+  - `test_fuzz`: every third battle a campaign one, the flagship with a
+    random build, random crews, endless enemies, running away (2,000
+    battles, 666 with the flagship): the invariants hold.
+  - `test_camp`: the overlay's set-up and end on the host (400 battles,
+    each twice: the same result): escorts, the flagship's crew, the
+    salvage, the destroyed count, the fuel.
+  - `make vice-camp` (`tools/vicecamp.py`): on UQM64's disk, a battle
+    from SOLARSYS's flight with no player (`RBF_AUTO`: the CPU on both
+    sides) and back: with escorts, and the flagship alone (r25 from the
+    disk). `--strong` checks the loss's route.
+- **Found by the checks:**
+  - `b64_ship` shrank (its fleet array moved out), and four 6502 routines
+    had its old size as a literal (`#30`: the second ship's offset), out
+    of `chkasm`'s sight: SuperMelee's C64 checksum differed (`vice-bench`).
+    They now name `SHIP_SIZE`, and `chkasm` also reads
+    `game/races/*.s` (247 constants).
+  - The race render-check builds (`vice-race-rchk`) had overflowed by
+    49 bytes before this phase (248 after it): the trace
+    (`g_bench_trace`) is now 104 entries (the races' battles are 1,600
+    and 1,488 steps) in HIBSS.
+  - The C64 check of the battle used one connection to VICE's monitor
+    for the whole run: a connection closed before VICE took it stays in
+    its queue, and after a few the port takes no more.
+- **Memory:** `battlec` 372 bytes free below RES_BASE, `battle` 2,100,
+  HYPER 311, SOLARSYS 19 (the trip build 306). SOLARSYS's room came from
+  its `ENTRY` code, `SSRAM` (the systems' BSS) and `LOWBSS`.
+- **Not done:** the red alert (the encounter's music and flash, with
+  COMM's encounter screen); the captains' names in battle (they are
+  carried); the IP planet in the arena (`BATTLE_PLANET`); the Sa-Matra
+  (Phase 9).
+
 The **first vertical slice** is phases 0–2 + 3 (Sol only) + 5 (Starbase
 only) + 6: start a game, fly in Sol, dock at the starbase, talk to the
 commander, outfit the ship, go to hyperspace. It tests the resident
@@ -1348,7 +1433,11 @@ block, the fast loader and the main mode switches early.
    *Phase 0:* decided. BATTLE links below $B300 with 2.3 KB free; the
    campaign additions (Phase 4) must fit in that or move code into
    sub-overlays. *Phase 3* moved the block to $B200 (the group pool):
-   BATTLE has 1,714 bytes free.
+   BATTLE has 1,714 bytes free. *Phase 4:* the campaign's set-up and end
+   went to an overlay ("camp", race slot 0, loaded before and after the
+   battle); UQM64's BATTLE (`battlec`) has 372 bytes free, SuperMelee's
+   2,100. SOLARSYS (19 bytes) and HYPER (311) are now as tight: Phase 5's
+   hooks there must come with savings.
 2. **Dialogue size.**
    - 563 KB of text is the biggest content. If per-phrase compression
      misses 50%, the text needs another disk side, or rarely heard

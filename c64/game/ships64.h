@@ -56,7 +56,10 @@ typedef struct b64_ship_desc
     unsigned char flags;          /* DF_*                            */
 } b64_ship_desc;
 
-#define B64_NUM_SHIPS 25
+#define B64_NUM_SHIPS 25        /* SuperMelee's                    */
+#define B64_FLAGSHIP  25        /* the campaign's flagship, its build
+                                 * from b64_sis (races/flagship.c)   */
+#define B64_NUM_TYPES 26        /* the table's rows                */
 
 const b64_ship_desc *b64_ship_get (int index);
 int b64_ship_count (void);

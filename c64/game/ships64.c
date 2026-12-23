@@ -10,7 +10,7 @@
 
 #include <stddef.h>
 
-static const b64_ship_desc g_ships[B64_NUM_SHIPS] =
+static const b64_ship_desc g_ships[B64_NUM_TYPES] =
 {
     /* Earthling Cruiser (human.c): nuke = MISSILE_SPEED max(24,40)=40,
      * accelerates to 80, life 60, dmg 4, track wait 3, offset 42+8.
@@ -115,17 +115,25 @@ static const b64_ship_desc g_ships[B64_NUM_SHIPS] =
     /* Zoq-Fot-Pik Stinger (zoqfot.c): spit speed 40, life 10, dmg 1,
      * offset 13.  Special: tongue, dmg 12. */
     { "ZOQFOTPIK",   6, 10, 10,  1,  4, 40, 10, 1, 0,  0,  6,  1,  7,  5,
-       40,  10,   1,   1,  13,   0,   0, 0 }
+       40,  10,   1,   1,  13,   0,   0, 0 },
+
+    /* the campaign's flagship (sis_ship.c), before its modules
+     * (races/flagship.c builds the row from b64_sis): crew and energy
+     * MAX_CREW_SIZE / MAX_ENERGY_SIZE, the blaster speed 24 UQM px,
+     * life 12, dmg 2, hits 2, offset 28+8 (the gun's; more for the
+     * blaster and the cannon) */
+    { "FLAGSHIP",   16, 42, 42,  1, 10, 10,  4,17, 6,  6,  9,  1,  0, 10,
+       96,  12,   2,   2,  36,   0,   0, 0 }
 };
 
 int b64_ship_count (void)
 {
-    return B64_NUM_SHIPS;
+    return B64_NUM_SHIPS;           /* (SuperMelee's) */
 }
 
 const b64_ship_desc *b64_ship_get (int index)
 {
-    if (index < 0 || index >= B64_NUM_SHIPS)
+    if (index < 0 || index >= B64_NUM_TYPES)
         return NULL;
     return &g_ships[index];
 }

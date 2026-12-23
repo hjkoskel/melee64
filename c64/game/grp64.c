@@ -405,8 +405,10 @@ flush_group (ph_u16 offset, ph_u8 which)
 
 /* --- GetGroupInfo, PutGroupInfo -------------------------------------- */
 
-#if defined (__CC65__) && defined (PRG_SOLARSYS)
-#pragma code-name (push, "ENTCODE")  /* run only as the program starts */
+/* (the group's ships: also from the flight, the encounter's: ss_meet;
+ * the list's: as the program starts; the trip has no battles, SS_TRIP) */
+#if defined (__CC65__) && defined (PRG_SOLARSYS) && defined (SS_TRIP)
+#pragma code-name (push, "ENTCODE")
 #endif
 /* the ships of group which of header offset to npc_built_ship_q
  * (CloneShipFragment first, as UQM: a captain named, then overwritten) */
@@ -430,16 +432,45 @@ read_ships (const ph_u8 *r)
 }
 
 ph_u8
+grp_get (ph_u16 offset, ph_u8 which_group)
+{
+    ph_u8 *r, *h = grp_header (offset);
+
+    if (!h)
+        return 0;
+    r = grp_group (h, which_group);
+    if (!r || (r[1] & GF_GONE))
+        return 0;                   /* not present */
+    /* a group's ships: the encounter's; the list saved first */
+    g_uqm.grp_last_enc = which_group;
+    if (offset != GROUPS_RANDOM)
+        PutGroupInfo (GROUPS_RANDOM, GROUP_LIST);
+    else
+        flush_list ();
+    grp_n = 0;
+    npc_reinit ();
+    /* (the pool may have moved: found again) */
+    read_ships (grp_group (grp_header (offset), which_group));
+    return g_sys.npc_n != 0;
+}
+#if defined (__CC65__) && defined (PRG_SOLARSYS) && defined (SS_TRIP)
+#pragma code-name (pop)
+#endif
+
+#if defined (__CC65__) && defined (PRG_SOLARSYS)
+#pragma code-name (push, "ENTCODE")  /* run only as the program starts */
+#endif
+ph_u8
 GetGroupInfo (ph_u16 offset, ph_u8 which_group)
 {
-    ph_u8 *h, *r;
+    ph_u8 *h;
 
-    h = grp_header (offset != GROUPS_RANDOM && which_group != GROUP_LIST
-            ? offset : GROUPS_RANDOM);
+    if (which_group != GROUP_LIST)
+        return grp_get (offset, which_group);
+    h = grp_header (GROUPS_RANDOM);
     if (!h)
         return 0;
 
-    if (which_group == GROUP_LIST)
     {
         ph_u8 ships_left, last, i;
         const ph_u8 *p;
@@ -469,21 +500,6 @@ GetGroupInfo (ph_u16 offset, ph_u8 which_group)
         }
         return grp_n != 0;
     }
-
-    r = grp_group (h, which_group);
-    if (!r || (r[1] & GF_GONE))
-        return 0;                   /* not present */
-    /* a group's ships: the encounter's; the list saved first */
-    g_uqm.grp_last_enc = which_group;
-    if (offset != GROUPS_RANDOM)
-        PutGroupInfo (GROUPS_RANDOM, GROUP_LIST);
-    else
-        flush_list ();
-    grp_n = 0;
-    npc_reinit ();
-    /* (the pool may have moved: found again) */
-    read_ships (grp_group (grp_header (offset), which_group));
-    return g_sys.npc_n != 0;
 }
 
 #if defined (__CC65__) && defined (PRG_SOLARSYS)

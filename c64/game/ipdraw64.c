@@ -118,13 +118,13 @@ ip_panel (ph_u8 planet)
             BM_HEIGHT >> 3, C_WHITE, C_DGREY);
     bm_clip (SSR_PANEL_X, 0, BM_WIDTH, BM_HEIGHT);
     /* (g_uqm.star_name: uqm_set_star's) */
-    if (g_uqm.star_name[0][0])
+    if (g_uqm.star_pre[0])
     {
-        panel_line (4, g_uqm.star_name[0], C_YELLOW);
-        panel_line (14, g_uqm.star_name[1], C_YELLOW);
+        panel_line (4, g_uqm.star_pre, C_YELLOW);
+        panel_line (14, g_uqm.star_name, C_YELLOW);
     }
     else
-        panel_line (4, g_uqm.star_name[1], C_YELLOW);
+        panel_line (4, g_uqm.star_name, C_YELLOW);
     strcpy (buf, "X ");
     put_tenths (buf + 2, s->x);
     panel_line (30, buf, C_WHITE);

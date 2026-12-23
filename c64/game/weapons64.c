@@ -26,10 +26,11 @@
 /* collision radius per ship, display px (~3/4 of the sprite's extent,
  * standing in for UQM's pixel-exact masks; tools/mkgfx.py prints the
  * sprite extents) */
-static const ph_u8 g_ship_radius[B64_NUM_SHIPS] =
+static const ph_u8 g_ship_radius[B64_NUM_TYPES] =
 {
     9, 7, 4, 6, 4, 9, 6, 9,                 /* hand-tuned */
-    4, 8, 8, 9, 9, 8, 5, 7, 6, 9, 6, 8, 5, 3, 7, 5, 5   /* data/gfx64.h */
+    4, 8, 8, 9, 9, 8, 5, 7, 6, 9, 6, 8, 5, 3, 7, 5, 5,  /* data/gfx64.h */
+    10                                      /* the flagship */
 };
 
 /* EF_ACCEL (UQM human.c nuke): +1 UQM px per frame up to 20 */
@@ -38,7 +39,7 @@ static const ph_u8 g_ship_radius[B64_NUM_SHIPS] =
 
 ph_u8 weapons64_ship_radius (ph_u8 ship_type)
 {
-    return ship_type < B64_NUM_SHIPS ? g_ship_radius[ship_type] : 6;
+    return ship_type < B64_NUM_TYPES ? g_ship_radius[ship_type] : 6;
 }
 
 /* ---------------------------------------------------------------------- */
@@ -339,7 +340,7 @@ typedef char w64_chk_sc[1 / !(offsetof (b64_ship_desc, special_cost) - 14)];
 typedef char w64_chk_wct[1 / !(offsetof (b64_ship, weapon_counter) - 11)];
 typedef char w64_chk_sct[1 / !(offsetof (b64_ship, special_counter) - 12)];
 typedef char w64_chk_pi[1 / !(offsetof (b64_ship, prev_input) - 9)];
-typedef char w64_chk_sfx[1 / !(offsetof (b64_battle, sfx) - 1435)];
+typedef char w64_chk_sfx[1 / !(offsetof (b64_battle, sfx) - 1427)];
 #else
 void weapons64_postprocess (b64_battle *b, int side)
 {

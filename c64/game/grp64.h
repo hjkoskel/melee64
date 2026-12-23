@@ -108,6 +108,9 @@ ph_u16 grp_revolutions (void);      /* % MAX_REVOLUTIONS << FACING_SHIFT */
 
 /* grpinfo.c (GROUP_INIT_IP: GetGroupInfoInit) */
 ph_u8 GetGroupInfo (ph_u16 offset, ph_u8 which_group);
+/* GetGroupInfo of a group (1..): its ships to npc_built_ship_q, the
+ * encounter's (the list saved first; resident: ss_meet) */
+ph_u8 grp_get (ph_u16 offset, ph_u8 which_group);
 ph_u16 PutGroupInfo (ph_u16 offset, ph_u8 which_group);
 /* (InitGroupInfo (TRUE): gnew64.c's uqm_new_game) */
 /* InitGroupInfo (FALSE): the random groups and the list gone */

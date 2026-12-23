@@ -44,7 +44,8 @@ unsigned char plat_flip_wait (void);
 #endif
 void game_bench_setup (b64_menu *m, unsigned char races);
 /* the checksum every 16 steps of a battle (host, melee64_rbench<n>.prg) */
-#define GAME_TRACE_N 200
+#define GAME_TRACE_N 104   /* (1,664 steps: the race benchmarks' 1,600
+                            * and 1,488; C64: in HIBSS) */
 extern unsigned short g_bench_trace[GAME_TRACE_N];
 extern unsigned short g_trace_base;
 extern unsigned char g_trace_shift;

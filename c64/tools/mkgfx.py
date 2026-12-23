@@ -60,6 +60,9 @@ SHIPS = [
     ("UTWIG",    "utwig/jugger"),
     ("VUX",      "vux/intruder"),
     ("ZOQFOTPIK", "zoqfotpik/stinger"),
+    # the campaign's flagship (UQM64, C64FULLUQMPORT.md section 7.11):
+    # ship type 25, race code r25 (no SuperMelee ship: B64_NUM_SHIPS)
+    ("FLAGSHIP", "flagship/flagship"),
 ]
 # ships with a second form: (ship index, stem); the frames go into the
 # race code (data/ships/alt<index>.h), see melee64port.md section 11

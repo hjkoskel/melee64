@@ -98,7 +98,8 @@ typedef struct b64_element
 #define B64_MAX_ELEMENTS 32
 /* asteroid rotation frames (must match data/gfx64.h, checked there) */
 #define B64_ASTEROID_FRAMES 21
-#define B64_MAX_FLEET    7
+#define B64_MAX_FLEET    14     /* MAX_SHIPS_PER_SIDE (SuperMelee's
+                                 * menu: MENU_MAX_FLEET)              */
 
 /* ship status flags (UQM cur_status_flags) */
 #define SS_LEFT        0x01
@@ -135,10 +136,29 @@ typedef struct b64_ship
     ph_u8 hyper;            /* Arilou: frames in hyperspace        */
     ph_u8 boom;             /* explosion frames left after death   */
     ph_u8 respawn;          /* frames until next ship enters        */
-    ph_u8 fleet[B64_MAX_FLEET];
-    ph_u8 fleet_count;
+    ph_u8 flee;             /* frames left running away (b64_flee)  */
+    ph_u8 fleet_count;      /* (the ships: b64_fleet_type[side])        */
     ph_u8 fleet_next;       /* index of next ship to enter         */
+    ph_u8 cur;              /* index of the ship in play           */
+    /* an endless fleet (UQM FleetIsInfinite: b64_fleet_type[side][0] again
+     * and again, crewed to the full) */
+    ph_u8 infinite;
 } b64_ship;
+
+/* the campaign's parts of the battle (b64_pick, b64_flee, the crews
+ * carried in and out, endless fleets): the host's builds and UQM64's
+ * BATTLE (UQM_CAMP), not SuperMelee's on the C64 (its disk is full) */
+#if !defined(__CC65__) || defined(UQM_CAMP)
+#define B64_CAMPAIGN
+#endif
+
+/* each side's ships (b64_ship.fleet_*), and their crews as they enter
+ * (0: the ship's max_crew) and after they left (0: destroyed; a
+ * campaign's, game64.c); apart from g_battle, which has no room */
+extern ph_u8 b64_fleet_type[2][B64_MAX_FLEET];
+#ifdef B64_CAMPAIGN
+extern ph_u8 b64_fleet_crew[2][B64_MAX_FLEET];
+#endif
 
 /* one-frame laser lines (for the renderer) */
 typedef struct b64_line
@@ -214,13 +234,30 @@ void perf_clock (void);                             /* game64.c */
 /* Set up an arena (planet + asteroids) and the two fleets. */
 void b64_init (b64_battle *b, ph_u16 seed,
         const ph_u8 *fleet0, ph_u8 n0, const ph_u8 *fleet1, ph_u8 n1);
+/* b64_init in its three parts, for a campaign's battle (game64.c): the
+ * arena; a side's fleet (then b64_fleet_crew, infinite); the first
+ * ships in */
+void b64_setup (b64_battle *b, ph_u16 seed);
+void b64_fleet (b64_battle *b, ph_u8 side, const ph_u8 *fleet, ph_u8 n);
+void b64_begin (b64_battle *b);
+/* called as a ship is to enter (side has one left): it may put the one
+ * it wants at b64_fleet_type[side][fleet_next] (UQM's pick,
+ * GetEncounterStarShip);
+ * NULL: the fleet's order */
+#ifdef B64_CAMPAIGN
+extern void (*b64_pick) (ph_u8 side);
+/* UQM DoRunAway: side's ship takes no more orders and, unless destroyed
+ * first, warps out after FLEE_FRAMES with its crew (b64_fleet_crew) */
+#define FLEE_FRAMES 131             /* flee_preprocess's colour cycle   */
+void b64_flee (ph_u8 side);
+#endif
 
 /* One simulation frame.  input[side] = B64_* flags (AI sides ignore it
  * when b64_ai_side() says so - the caller merges AI input). */
 void b64_step (b64_battle *b, const ph_u8 input[2]);
 /* 16-bit checksum of the simulation state (portable: field by field),
  * to check that the C64 build simulates exactly like the host build */
-ph_u16 b64_checksum (const b64_battle *b);
+ph_u16 b64_checksum (const b64_battle *b);  /* (C64: MELEE64_PERF) */
 
 ph_u16 b64_rand (b64_battle *b);
 

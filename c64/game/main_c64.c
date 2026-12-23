@@ -55,6 +55,10 @@ unsigned char plat_flip_wait (void)
  * resident state.  The boot program checked PAL already. */
 #include <string.h>
 #include "game/res64.h"
+#if defined(PRG_BATTLE) && defined(UQM_CAMP)
+#define B64_CAMP                    /* UQM64's BATTLE (battlec.prg) */
+#include "game/camp64.h"
+#endif
 
 /* PRG_AUTOTEST (make vice-switch): no player.  MELEE starts a CPU vs
  * CPU battle of random fleets at once, BATTLE stops it after
@@ -71,7 +75,11 @@ int main (void)
         memcpy (g_res.sw_log[g_res.switches - 1], g_res.sw_time, 4);
 #ifdef PRG_BATTLE
     disk_device = g_res.device;     /* the race files (race64.c) */
+#ifdef B64_CAMP
+    if (g_res.battle != RES_BATTLE_CAMP && !g_res.melee_ok)
+#else
     if (!g_res.melee_ok)
+#endif
     {                               /* (no set-up: to the menu) */
         g_res.next = PRG_ID_MELEE;
         res_switch ();
@@ -90,11 +98,11 @@ int main (void)
 
 #ifdef PRG_MELEE
     if (g_res.melee_ok)
-        memcpy (&menu, &g_res.melee, sizeof menu);
+        memcpy (&menu, &g_res.u.melee, sizeof menu);
     else
         b64_menu_init (&menu, (ph_u16) (disp_peek (0xD012) * 257u + 1u));
 #else
-    memcpy (&menu, &g_res.melee, sizeof menu);
+    memcpy (&menu, &g_res.u.melee, sizeof menu);
 #endif
 #ifdef PRG_MELEE
 #ifdef PRG_AUTOTEST
@@ -115,9 +123,14 @@ int main (void)
     r64_text_mode ();
     r64_print_centered (11, "LOADING", C_GREY);
     g_res.next = PRG_ID_BATTLE;
+    g_res.battle = RES_BATTLE_MELEE;
 #else
 #ifdef PRG_AUTOTEST
     g_game_step_limit = AUTOTEST_STEPS;
+#endif
+#ifdef B64_CAMP
+    if (g_res.battle == RES_BATTLE_CAMP)
+        camp_run ();                /* (never returns) */
 #endif
     game_battle (&menu, 0);
     /* keep the chosen mode/fleets, back to the mode screen */
@@ -127,7 +140,7 @@ int main (void)
     r64_print_centered (11, "LOADING", C_GREY);
     g_res.next = PRG_ID_MELEE;
 #endif
-    memcpy (&g_res.melee, &menu, sizeof menu);
+    memcpy (&g_res.u.melee, &menu, sizeof menu);
     g_res.melee_ok = 1;
 #ifdef PRG_MELEE
     g_res.prev = PRG_ID_MELEE;

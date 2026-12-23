@@ -19,6 +19,12 @@
 #include "ipgrp64.h"
 #include "data/ipicon64.h"
 
+/* SOLARSYS: the variables in SSBSS ($CB00, zeroed as it starts: no
+ * room in BSS) */
+#if defined (__CC65__) && defined (PRG_SOLARSYS)
+#pragma bss-name (push, "SSBSS")
+#endif
+
 ph_i16 ssr_spr_x, ssr_spr_y;
 ph_u8 ssr_spr_frame, ssr_spr_on;
 
@@ -318,3 +324,7 @@ ssr_frame (void)
     groups ();
     sprite ();
 }
+
+#if defined (__CC65__) && defined (PRG_SOLARSYS)
+#pragma bss-name (pop)
+#endif

@@ -1219,8 +1219,9 @@ _b64_track:
         .import _grav_px, _grav_py, _grav_list, _grav_n, _b64_grav_list
         .import el_lo, el_hi
 
-B_PLANET    = 1437                  ; b64_battle.planet
-SHIPS       = 1344                  ; b64_battle.ship[0], 30 bytes each
+B_PLANET    = 1429                  ; b64_battle.planet
+SHIPS       = 1344                  ; b64_battle.ship[0]
+SHIP_SIZE   = 26                    ; sizeof (b64_ship)
 S_STATUS    = 8
 E_SIDE      = 1
 SS_AT_MAX   = $20
@@ -1391,7 +1392,7 @@ gv_sq:  asl a
         rts
 
         .rodata
-gv_soff: .byte 0, 30
+gv_soff: .byte 0, SHIP_SIZE
 
 ; ---------------------------------------------------------------------------
 ; ph_u8 __fastcall__ b64_thrust (b64_ship *s): UQM inertial_thrust for the
@@ -1830,7 +1831,7 @@ _b64_ship_pre:
         and #$1F                    ; LEFT RIGHT THRUST WEAPON SPECIAL
         sta tmp1
         ldx _b64_sp_side
-        lda gv_soff,x               ; 0 / 30
+        lda gv_soff,x               ; 0 / SHIP_SIZE
         clc
         adc #<(_g_battle + 1344)
         sta sp_s
@@ -2514,7 +2515,7 @@ PD_WWAIT    = 11
 PD_SWAIT    = 12
 PD_WCOST    = 13
 PD_SCOST    = 14
-B_SFX       = 1435
+B_SFX       = 1427
 
         .bss
 pp_so:  .res 1

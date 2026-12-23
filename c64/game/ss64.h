@@ -112,6 +112,12 @@ void ss_end (void);
 
 /* FreeSolarSys's saveNonOrbitalLocation: before another program runs */
 void ss_save (void);
+/* the flagship's place for the reentry (ss_save's but the groups) */
+void ss_keep (void);
+/* an encounter (SE_MEET): its group's ships to npc_built_ship_q, the
+ * groups' list saved, the flagship's place kept (UninitSolarSys); 0: no
+ * group (the flight goes on: ss_encounter_end) */
+ph_u8 ss_meet (void);
 
 /* a checksum of the flight's state (the checks) */
 ph_u16 ss_checksum (void);

@@ -61,7 +61,7 @@ TR=""
 T=$(awk '$3 == "._g_bench_trace" { print $2 }' "$LBL")
 if [ -n "$DISK" ] && [ -n "$T" ]; then
     TA=$(printf '%04x' $((0x$T)))
-    TB=$(printf '%04x' $((0x$T + 399)))
+    TB=$(printf '%04x' $((0x$T + 207)))      # (GAME_TRACE_N 104)
     TR=$(printf 'm %s %s\nx\n' "$TA" "$TB" | timeout 5 nc -q 1 127.0.0.1 $PORT 2>/dev/null)
 fi
 
@@ -122,7 +122,7 @@ if "rchk" in sys.argv[2]:
     ok = ok and r
 if not ok and sys.argv[4]:
     # the first traced step (every 16th) where the two differ
-    t = dump(sys.argv[4])[:400]
+    t = dump(sys.argv[4])[:208]
     t = [t[i] | (t[i + 1] << 8) for i in range(0, len(t) - 1, 2)]
     tb, ts = (int(os.environ.get("TRACE_BASE", "0")),
               int(os.environ.get("TRACE_SHIFT", "4")))

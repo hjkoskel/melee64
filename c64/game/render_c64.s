@@ -1049,7 +1049,7 @@ ln_plot:
         .import _rk_ship_colour, _r64_spr_base
 
 SHIP0       = _g_battle + 1344      ; b64_battle.ship[0] (checked in C)
-SHIP_SIZE   = 30
+SHIP_SIZE   = 26
 S_TYPE      = 2
 S_ELEM      = 3
 S_ACTIVE    = 4
@@ -1058,7 +1058,7 @@ S_SHIELD    = 15
 S_CLOAKED   = 16
 S_HYPER     = 18
 S_BOOM      = 19
-B_FRAME     = 1438
+B_FRAME     = 1430
 SPR_BOOM_BLOCK = 96                 ; render64.c
 COL_WHITE   = 1
 COL_YELLOW  = 7
@@ -1193,8 +1193,8 @@ ds_bit: .byte 1, 2
 S_CREW      = 5
 S_ENERGY    = 6
 S_GLORY     = 17
-S_FLEETCNT  = 28
-S_FLEETNXT  = 29
+S_FLEETCNT  = 22
+S_FLEETNXT  = 23
 
         .bss
 hd_side: .res 1
@@ -1337,8 +1337,8 @@ hd_ctab:  .byte 0, 5
         .export _race_plot, _race_line_from, _race_ldx, _race_ldy
         .import incsp2
 
-B_LINE   = $057C                    ; b64_battle.line (checked in C)
-B_NLINES = $059A                    ;            .num_lines
+B_LINE   = $0574                    ; b64_battle.line (checked in C)
+B_NLINES = $0592                    ;            .num_lines
 EL_PX    = 13                       ; b64_element.px, .py
 
         .bss

@@ -12,7 +12,8 @@
         .import dig_event           ; digi_c64.s
 
 SID      = $D400
-SHIPS    = 1344                     ; b64_battle.ship[0], 30 bytes each
+SHIPS    = 1344                     ; b64_battle.ship[0]
+SHIP_SIZE = 26                      ; sizeof (b64_ship)
 S_TYPE   = 2                        ; b64_ship.type
 SFX_FIRE0 = $01
 SFX_FIRE1 = $02
@@ -64,7 +65,7 @@ ship:   jsr dig_event
         tax
         php                         ; (Z: side 0)
         beq :+
-        ldx #30
+        ldx #SHIP_SIZE
 :       lda _g_battle + SHIPS + S_TYPE,x
         asl a
         asl a

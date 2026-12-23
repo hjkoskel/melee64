@@ -11,8 +11,13 @@
  *    - each ship in play: its element is a ship of its side, d points to
  *      the battle's own copy of its row, crew and energy within that row,
  *      facing 0..15;
- *    - the fleets: next <= count <= 7, the planet stays the planet, at
+ *    - the fleets: next <= count <= 14, the planet stays the planet, at
  *      most 6 lines, frame counts up by one, a winner never changes;
+ *
+ *  Every third battle is a campaign's (game64.c): the flagship (a random
+ *  build of modules, drives, jets and crew: races/flagship.c) at the end
+ *  of one side's fleet, random crews as the ships enter, at times an
+ *  endless fleet, and the ships at times run away (b64_flee);
  *
  *  and every battle runs twice: the same checksum at every step (no
  *  hidden state outside g_battle, which the C64 comparison would miss
@@ -58,6 +63,11 @@ typedef struct
     ph_u16 seed;
     ph_u8 f[2][B64_MAX_FLEET], n[2];
     int cpu[2];                 /* -1: random input, else the rating */
+    /* a campaign's battle: the crews as the ships enter (0: full), the
+     * endless fleets, the flagship's build */
+    int camp;
+    ph_u8 crew[2][B64_MAX_FLEET], inf[2];
+    b64_sis sis;
 } setup;
 
 static int g_bad;
@@ -113,7 +123,7 @@ static void check (const b64_battle *b, ph_u8 winner_before, ph_u16 frame_before
         if (!sh->active)
             continue;
         EXPECT (sh->d == &b->sd[s], "ship desc is the battle's copy", s, 0);
-        EXPECT (sh->type < B64_NUM_SHIPS, "ship type", s, sh->type);
+        EXPECT (sh->type < B64_NUM_TYPES, "ship type", s, sh->type);
         EXPECT (sh->elem < B64_MAX_ELEMENTS, "ship element", s, sh->elem);
         if (sh->elem < B64_MAX_ELEMENTS)
         {
@@ -165,7 +175,21 @@ static unsigned battle (const setup *st, unsigned steps, ph_u16 *ck, int second)
     unsigned long r0 = g_r;
     ph_u8 hold[2] = { 0, 0 }, held[2] = { 0, 0 };
     unsigned i;
-    b64_init (b, st->seed, st->f[0], st->n[0], st->f[1], st->n[1]);
+    if (st->camp)
+    {
+        int s;
+        g_sis = st->sis;
+        b64_setup (b, st->seed);
+        for (s = 0; s < 2; ++s)
+        {
+            b64_fleet (b, (ph_u8) s, st->f[s], st->n[s]);
+            memcpy (b64_fleet_crew[s], st->crew[s], B64_MAX_FLEET);
+            b->ship[s].infinite = st->inf[s];
+        }
+        b64_begin (b);
+    }
+    else
+        b64_init (b, st->seed, st->f[0], st->n[0], st->f[1], st->n[1]);
     g_r = st->seed * 2654435761UL;      /* the same random input twice */
     for (i = 0; i < steps; ++i)
     {
@@ -188,6 +212,8 @@ static unsigned battle (const setup *st, unsigned steps, ph_u16 *ck, int second)
             }
         }
         g_step = i;
+        if (st->camp && rnd (500) == 0)
+            b64_flee ((ph_u8) rnd (2));
         if (second && i < g_snap_n
                 && memcmp (&g_snap[i], b, sizeof *b) != 0)
         {
@@ -230,7 +256,7 @@ int main (int argc, char **argv)
     unsigned steps = argc > 2 ? (unsigned) atoi (argv[2]) : 1200;
     unsigned first = argc > 3 ? (unsigned) atoi (argv[3]) : 1;
     unsigned k, total = 0, won = 0;
-    unsigned seen[B64_NUM_SHIPS];
+    unsigned seen[B64_NUM_TYPES], flagships = 0;
     ph_u16 *ck = (ph_u16 *) malloc (steps * sizeof (ph_u16));
     g_snap_n = steps < 4000 ? steps : 4000;
     g_snap = (b64_battle *) malloc (g_snap_n * sizeof (b64_battle));
@@ -258,6 +284,47 @@ int main (int argc, char **argv)
             }
             st.cpu[s] = rnd (3) == 0 ? -1 : (int) rnd (3);
         }
+        st.camp = (first + k) % 3 == 0;
+        memset (st.crew, 0, sizeof st.crew);
+        st.inf[0] = st.inf[1] = 0;
+        if (st.camp)
+        {
+            /* the modules a flagship may carry (sis.h) */
+            static const ph_u8 mods[11] = { 20, 3, 3, 4, 5, 7, 8, 9, 10,
+                                            11, 12 };
+            int fs = (int) rnd (2);
+            for (s = 0; s < 2; ++s)
+            {
+                st.n[s] = (ph_u8) (st.n[s] + rnd (B64_MAX_FLEET - 3));
+                for (i = 0; i < st.n[s]; ++i)
+                {
+                    if (i >= 3)
+                        st.f[s][i] = (ph_u8) rnd (B64_NUM_SHIPS);
+                    st.crew[s][i] = (ph_u8) (rnd (2) ? 0 : 1
+                            + rnd (b64_ship_get (st.f[s][i])->max_crew));
+                }
+            }
+            st.f[fs][st.n[fs] - 1] = B64_FLAGSHIP;
+            st.crew[fs][st.n[fs] - 1] = 0;
+            st.inf[!fs] = rnd (4) == 0;
+            for (i = 0; i < 11; ++i)
+                st.sis.drive[i] = (ph_u8) (rnd (2) ? 1 : 20);
+            for (i = 0; i < 8; ++i)
+                st.sis.jet[i] = (ph_u8) (rnd (2) ? 2 : 21);
+            for (i = 0; i < 16; ++i)
+                st.sis.module[i] = rnd (3) == 0 ? 13 : mods[rnd (11)];
+            {
+                unsigned pods = 0;
+                for (i = 0; i < 16; ++i)
+                    pods += st.sis.module[i] == 3;
+                st.sis.crew = (ph_u16) (1 + rnd (pods * 50 + 1));
+            }
+            st.sis.reserve = 0;
+            ++flagships;
+            for (s = 0; s < 2; ++s)
+                for (i = 0; i < st.n[s]; ++i)
+                    ++seen[st.f[s][i]];
+        }
         g_s = &st;
         g_run = 1;
         n1 = battle (&st, steps, ck, 0);
@@ -269,11 +336,12 @@ int main (int argc, char **argv)
         if (g_battle.winner != 0xFF)
             ++won;
     }
-    for (k = 0; k < B64_NUM_SHIPS; ++k)
+    for (k = 0; k < B64_NUM_TYPES; ++k)
         if (seen[k] == 0)
             printf ("note: %s never fought\n", b64_ship_get ((ph_u8) k)->name);
-    printf ("test_fuzz: %u battles (%u decided), %lu steps x 2: %s\n",
-            battles, won, (unsigned long) total,
+    printf ("test_fuzz: %u battles (%u decided, %u with the flagship), "
+            "%lu steps x 2: %s\n", battles, won, flagships,
+            (unsigned long) total,
             g_bad ? "FAILED" : "all invariants held");
     free (ck);
     free (g_snap);

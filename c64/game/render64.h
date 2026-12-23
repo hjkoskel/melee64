@@ -46,6 +46,11 @@ void r64_init (void);
 void r64_unpack (const ph_u8 *z, ph_u16 dst, ph_u16 n);
 /* race64.c race_loader: ship type's sprites (and code) into a slot */
 void r64_load_ship (ph_u8 slot, ph_u8 type);
+#ifdef __CC65__
+/* load a file (0: to its own address), asking for the disk until it
+ * works */
+void r64_load_file (const char *name, ph_u16 addr);
+#endif
 
 /* --- battle -------------------------------------------------------- */
 void r64_battle_begin (const b64_battle *b);

@@ -132,6 +132,20 @@ const b64_line *race_line_from (const b64_element *e, ph_u8 color);
 extern ph_i16 race_ldx, race_ldy;
 void  rk_line (const b64_line *l);      /* render64.c / render_c64.s */
 
+/* the flagship's build (races/flagship.c, UQM sis_ship.c): the
+ * campaign copies the SIS's slots (gstate64.h) and crew here; in the
+ * battle its crew beyond the ship's crew field (which shows at most
+ * MAX_CREW_SIZE, as UQM's status does) */
+typedef struct b64_sis
+{
+    ph_u8 drive[11];                /* NUM_DRIVE_SLOTS                 */
+    ph_u8 jet[8];                   /* NUM_JET_SLOTS                   */
+    ph_u8 module[16];               /* NUM_MODULE_SLOTS                */
+    ph_u16 crew;                    /* as it enters: CrewEnlisted + 1  */
+    ph_u16 reserve;                 /* in the battle                   */
+} b64_sis;
+extern b64_sis g_sis;
+
 /* --- helpers for race code (battle64.c / weapons64.c) ---------------- */
 /* a weapon element of side's ship at angle, offset UQM px from the
  * ship, speed world units / frame, with the ship's w_damage / w_hits,

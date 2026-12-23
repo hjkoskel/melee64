@@ -17,6 +17,7 @@
 #include "encount.h"
 #include "hyper.h"
 #include "sis.h"
+#include "libs/mathlib.h"
 #include "libs/log.h"
 #include "libs/threadlib.h"
 #include "libs/memlib.h"
@@ -173,7 +174,7 @@ ActivateStarShip (COUNT which_ship, SIZE state)
             break;
         }
         case FEASIBILITY_STUDY:
-            /* the escorts (built_ship_q): none in the oracles yet */
+            /* the escorts (built_ship_q): the new game's one */
             return (MAX_BUILT_SHIPS - CountLinks (&GLOBAL (built_ship_q)));
         default:
             abort ();   /* the escorts: not in the oracle */
@@ -232,6 +233,18 @@ side_new_game (void)
     GLOBAL (CrewCost) = 3;
     GLOBAL (FuelCost) = 20;
     ActivateStarShip (HUMAN_SHIP, SET_ALLIED);
+    /* CloneShipFragment (HUMAN_SHIP, &GLOBAL (built_ship_q), 0): the
+     * escort (FEASIBILITY_STUDY counts it) and its captain's name (the
+     * queue empty: NameCaptain's one PickCaptainName) */
+    InitQueue (&GLOBAL (built_ship_q), MAX_BUILT_SHIPS,
+            sizeof (SHIP_FRAGMENT));
+    {
+        HLINK h = AllocLink (&GLOBAL (built_ship_q));
+        if (!h)
+            abort ();
+        PutQueue (&GLOBAL (built_ship_q), h);
+    }
+    (void) TFB_Random ();
     CurStarDescPtr = 0;
     GLOBAL (autopilot.x) = ~0;
     GLOBAL (autopilot.y) = ~0;

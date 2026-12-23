@@ -77,6 +77,11 @@ uqm_new_game (void)
     g_uqm.log_y = UNIVERSE_TO_LOGY (1450);
     g_uqm.star_index = NO_STAR_INDEX;
     g_uqm.seed = 12345;                 /* random.c's first seed */
+    /* CloneShipFragment (HUMAN_SHIP, &GLOBAL (built_ship_q), 0): the
+     * Earthling cruiser's crew_level (data/fleet64.h fleet_crew) and its
+     * captain (NameCaptain, the queue empty: one PickCaptainName) */
+    g_uqm.n_escorts = 1;
+    esc_set (0, HUMAN_SHIP, 18, (ph_u8) ((TFB_Random () & 15) + 5));
     g_uqm.autopilot_x = g_uqm.autopilot_y = NO_AUTOPILOT;
     grp_init_info ();
 

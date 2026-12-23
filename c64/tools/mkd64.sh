@@ -17,17 +17,28 @@ c1541 -format "melee64,64" d64 $D -write $PRG melee64 >/dev/null
 for p in $MODE_PRGS; do
     c1541 $D -write "${p#*=}" "${p%%=*}" >/dev/null
 done
+# SuperMelee's ships only, 00..24 (MELEE_TYPES: the UQM64 disk's
+# tools/mkd81.sh takes the flagship, 25, too)
+TYPES=${MELEE_TYPES:-24}
+melee () {
+    n=$(basename "$1" | tr -dc 0-9)
+    [ "$n" -le "$TYPES" ]
+}
 for f in data/ships/s*.spr; do
+    melee "$f" || continue
     n=$(basename "$f" .spr)
     c1541 $D -write "$f" "$n" >/dev/null
 done
 for f in data/pics/p??; do         # loading-screen pictures (mkpic.py)
+    melee "$f" || continue
     c1541 $D -write "$f" "$(basename "$f")" >/dev/null
 done
 for f in data/digi/d?? data/digi/e??; do
+    melee "$f" || continue
     c1541 $D -write "$f" "$(basename "$f")" >/dev/null
 done
 for f in $O/R??A $O/R??B; do
+    melee "$f" || continue
     c1541 $D -write "$f" "$(basename "$f" | tr '[:upper:]' '[:lower:]')" >/dev/null
 done
 c1541 $D -list 2>/dev/null | grep "blocks free"

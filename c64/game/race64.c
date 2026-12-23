@@ -14,6 +14,7 @@
 
 const b64_race_ops *g_race_ops[2];
 ph_u8 race_loaded;
+b64_sis g_sis;
 
 /* race (ship type) whose sprites / code each slot holds, 0xFF = none */
 static ph_u8 g_slot_type[2] = { 0xFF, 0xFF };
@@ -31,15 +32,15 @@ extern const b64_race_ops race_earthling, race_spathi, race_arilou,
        race_androsynth, race_chenjesu, race_chmmr,
        race_druuge, race_kohrah, race_melnorme, race_mmrnmhrm, race_orz,
        race_pkunk, race_slylandro, race_supox, race_syreen, race_thraddash,
-       race_umgah, race_utwig, race_vux, race_zoqfotpik;
-static const b64_race_ops *const g_race_tab[B64_NUM_SHIPS] =
+       race_umgah, race_utwig, race_vux, race_zoqfotpik, race_flagship;
+static const b64_race_ops *const g_race_tab[B64_NUM_TYPES] =
 {
     &race_earthling, &race_spathi, &race_arilou, &race_yehat,
     &race_shofixti, &race_ilwrath, &race_mycon, &race_urquan,
     &race_androsynth, &race_chenjesu, &race_chmmr, &race_druuge,
     &race_kohrah, &race_melnorme, &race_mmrnmhrm, &race_orz, &race_pkunk,
     &race_slylandro, &race_supox, &race_syreen, &race_thraddash,
-    &race_umgah, &race_utwig, &race_vux, &race_zoqfotpik
+    &race_umgah, &race_utwig, &race_vux, &race_zoqfotpik, &race_flagship
 };
 #endif
 

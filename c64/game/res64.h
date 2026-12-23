@@ -56,6 +56,42 @@
 #define RES_MAGIC0 0x55             /* 'U' */
 #define RES_MAGIC1 0x51             /* 'Q' */
 
+/* a campaign battle (C64FULLUQMPORT.md §7.11), BATTLE's input and its
+ * result: the enemy's ships (npc_built_ship_q: the race, a *_SHIP
+ * index; the crew_level, 0 after: destroyed; the captain's name), the
+ * program to go back to, and what happened (UninitEncounter's) */
+#define RES_NPC_MAX 14              /* MAX_SHIPS_PER_SIDE              */
+typedef struct res_battle
+{
+    ph_u8 n;                        /* the ships                       */
+    ph_u8 infinite;                 /* FleetIsInfinite                 */
+    ph_u8 race[RES_NPC_MAX];
+    ph_u8 crew[RES_NPC_MAX];
+    ph_u8 name[RES_NPC_MAX];
+    ph_u8 back;                     /* PRG_ID_* after the battle       */
+    ph_u8 flags;                    /* RBF_*                           */
+    ph_u8 over;                     /* RB_*: the battle's end          */
+    ph_u8 killed;                   /* the enemy's ships destroyed     */
+} res_battle;
+/* res_battle.flags */
+#define RBF_RUN     1               /* running away allowed (UQM
+                                     * RunAwayAllowed)                 */
+#define RBF_AUTO    2               /* a test (tools/vicecamp.sh): no
+                                     * player, the CPU on both sides,
+                                     * RBF_AUTO_STEPS steps at most    */
+#define RBF_AUTO_STEPS 6000
+/* res_battle.over */
+#define RB_NONE     0               /* not fought yet                  */
+#define RB_WON      1               /* the enemy's fleet destroyed     */
+#define RB_LOST     2               /* the flagship destroyed          */
+#define RB_FLED     3               /* the player ran away, or it ended
+                                     * with both sides left            */
+
+/* g_res.battle: what BATTLE fights */
+#define RES_BATTLE_NONE   0
+#define RES_BATTLE_MELEE  1         /* a SuperMelee set-up (melee)     */
+#define RES_BATTLE_CAMP   2         /* a campaign battle (camp)        */
+
 /* The first bytes are read and written by res_c64.s: keep their
  * offsets (RS_* there; make chkasm checks them). */
 typedef struct res_state
@@ -80,8 +116,13 @@ typedef struct res_state
      * Offset 43. */
     ph_u8 fast;
     ph_u8 melee_ok;                 /* melee holds a SuperMelee set-up */
-    b64_menu melee;                 /* SuperMelee: mode, fleets, seed  */
+    union
+    {
+        b64_menu melee;             /* SuperMelee: mode, fleets, seed  */
+        res_battle camp;            /* a campaign battle (battle)      */
+    } u;
     ph_u8 game_ok;                  /* RES_GAME holds a UQM game       */
+    ph_u8 battle;                   /* RES_BATTLE_*                    */
 } res_state;
 
 #ifdef __CC65__

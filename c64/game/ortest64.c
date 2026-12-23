@@ -24,7 +24,7 @@ or_selftest (or_mark_fn marked, ph_u16 (*reported) (sys_desc *world))
         g_uqm.cur_star = (ph_u16) (ss_star_k[i] + 1);
         g_uqm.star = ss_star[i];
         g_uqm.star_rainbow = ss_star_rb[i];
-        g_uqm.star_name[0][0] = g_uqm.star_name[1][0] = 0;
+        g_uqm.star_pre[0] = g_uqm.star_name[0] = 0;
 
         /* the world, as SOLARSYS hands it over */
         sys_load (ss_star_k[i]);

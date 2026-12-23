@@ -23,6 +23,7 @@
 # race code overlays (`make ovl`; the benchmarks' own in ovl_<build>/,
 # tools/raceprof.sh's in ovl_rprof/); they are on the d64
 /ovl/
+/ovlc/
 /ovl_*/
 # the benchmarks' disks (vice-bench, vice-fps, vice-rchk, vice-race,
 # tools/raceprof.sh)
@@ -33,6 +34,7 @@
 /test_physics
 /test_menu
 /test_fuzz
+/test_camp
 /test_pipeline
 /game_main_host
 /vicshow
@@ -83,3 +85,6 @@
 /rawmusic/*.mp3
 /*.prg.ent
 /tools/sysoracle/expect.txt
+
+# Python byte code (tools/)
+__pycache__/

@@ -9,6 +9,11 @@
 #include "ipdraw64.h"
 #include "grp64.h"
 #include "ipgrp64.h"
+/* the battles (campcall64.h): SOLARSYS but the trip's */
+#if defined (__CC65__) && defined (PRG_SOLARSYS) && !defined (SS_TRIP)
+#define SS_CAMP
+#include "campcall64.h"
+#endif
 
 /* (the C64: in LOWBSS, after bitmap64.c's bm_prio) */
 #ifdef __CC65__
@@ -459,6 +464,9 @@ sort_planets (void)
 }
 
 /* LoadSolarSys (but the load of a game into orbit) */
+#if defined (__CC65__) && defined (PRG_SOLARSYS)
+#pragma bss-name (push, "LOWBSS")   /* (no room in BSS) */
+#endif
 static void
 load_solar_sys (void)
 {
@@ -482,6 +490,9 @@ load_solar_sys (void)
         g_ss.temp[i] = (ph_u8) index;
     }
     g_uqm.seed = seed;
+#if defined (__CC65__) && defined (PRG_SOLARSYS)
+#pragma bss-name (pop)
+#endif
 
     sort_planets ();
 
@@ -537,8 +548,21 @@ reset_solar_sys (void)
     ipg_pass ();
 }
 
-/* back in the flight after an encounter (for now: no battle, nothing
- * changed; UQM's reinitNpcs gives the queue back as it was) */
+#ifndef SS_TRIP
+ph_u8
+ss_meet (void)
+{
+    /* UninitSolarSys: GetGroupInfo (BattleGroupRef, EncounterGroup) */
+    if (!g_sys.enc_group
+            || !grp_get (g_uqm.grp_ref, g_sys.enc_group))
+        return 0;
+    ss_keep ();
+    return 1;
+}
+#endif
+
+/* back in the flight after an encounter with no ships (UQM's
+ * reinitNpcs gives the queue back as it was) */
 void
 ss_encounter_end (void)
 {
@@ -599,7 +623,12 @@ ss_enter (void)
     else if (g_uqm.grp_list == GRP_LIST_PARKED)
         grp_unpark ();
     else
+    {
+#ifdef SS_CAMP
+        camp_to_npcs ();            /* after a battle: the ships left */
+#endif
         grp_reinit_npcs ();
+    }
     reset_solar_sys ();
 }
 #if defined (__CC65__) && defined (PRG_SOLARSYS)
@@ -637,6 +666,12 @@ void
 ss_save (void)
 {
     grp_park ();
+    ss_keep ();
+}
+
+void
+ss_keep (void)
+{
     g_uqm.ship_facing = (ph_u8) (g_ss.facing + 1);
     g_uqm.in_orbit = 0;
     if (!g_ss.inner)

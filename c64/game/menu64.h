@@ -5,7 +5,7 @@
  *    MODE   HUMAN vs HUMAN / HUMAN vs CPU / CPU vs CPU (demo);
  *           left / right: battle music on / off
  *    FLEET  per human side: add ships (Super Melee cost) up to a fixed
- *           point pool and B64_MAX_FLEET ships, or RAND: a random fleet;
+ *           point pool and MENU_MAX_FLEET ships, or RAND: a random fleet;
  *           CPU sides get a random fleet within the same pool
  *    START  press fire to launch the battle; up / down: CPU level
  *           (ai64.h ratings STANDARD / GOOD / AWESOME) when a side is CPU
@@ -21,6 +21,8 @@
 #include "battle64.h"
 
 #define MENU_BUDGET 100     /* points per side */
+#define MENU_MAX_FLEET 7    /* ships per side (the battle takes 14:
+                             * B64_MAX_FLEET, a campaign's)          */
 
 typedef enum
 {
@@ -51,7 +53,7 @@ typedef struct b64_menu
     b64_menu_mode   mode;
     ph_u8 side;                       /* fleet being edited          */
     ph_u8 cursor;
-    ph_u8 fleet[2][B64_MAX_FLEET];
+    ph_u8 fleet[2][MENU_MAX_FLEET];
     ph_u8 count[2];
     ph_u16 seed;
     ph_u8 music;                      /* battle music on (1) / off   */

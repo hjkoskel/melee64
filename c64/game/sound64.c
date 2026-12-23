@@ -67,7 +67,7 @@ void snd_music (void)
 #define SAW(d)   (0x20 | (d))
 #define PUL(d)   (0x40 | (d))
 #define NOI(d)   (0x80 | (d))
-const unsigned char g_sfx[B64_NUM_SHIPS][4] =
+const unsigned char g_sfx[B64_NUM_TYPES][4] =
 {
     { 0x10, SAW (8), 0x50, PUL (4) },   /* Earthling: nuke / point defense */
     { 0x30, PUL (5), 0x14, SAW (7) },   /* Spathi: blaster / B.U.T.T.     */
@@ -93,7 +93,8 @@ const unsigned char g_sfx[B64_NUM_SHIPS][4] =
     { 0x18, NOI (5), 0x0C, SAW (7) },   /* Umgah: cone / retro jump       */
     { 0x38, PUL (5), 0x0C, TRI (9) },   /* Utwig: lances / shield         */
     { 0x40, SAW (4), 0x10, TRI (6) },   /* VUX: laser / limpets           */
-    { 0x30, NOI (4), 0x0A, SAW (6) }    /* Zoq-Fot-Pik: spray / tongue    */
+    { 0x30, NOI (4), 0x0A, SAW (6) },   /* Zoq-Fot-Pik: spray / tongue    */
+    { 0x28, PUL (5), 0x50, PUL (4) }    /* the flagship: guns / defense   */
 };
 /* frames a decay lasts (the voice is the effect's that long) */
 const unsigned char g_decay[16] =

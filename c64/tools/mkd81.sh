@@ -11,4 +11,20 @@ c1541 -format "uqm64,u6" d81 "$D" -write "$B" uqm64 >/dev/null
 for p in "$@"; do
     c1541 "$D" -write "${p#*=}" "${p%%=*}" >/dev/null
 done
+# BATTLE_OVL=dir: the BATTLE program's files (as tools/mkd64.sh writes
+# them, all the ships: the flagship's too), its race code overlays and
+# the campaign overlay from dir
+if [ -n "$BATTLE_OVL" ]; then
+    for f in data/ships/s*.spr; do
+        c1541 "$D" -write "$f" "$(basename "$f" .spr)" >/dev/null
+    done
+    for f in data/pics/p?? data/digi/d?? data/digi/e??; do
+        c1541 "$D" -write "$f" "$(basename "$f")" >/dev/null
+    done
+    for f in "$BATTLE_OVL"/R??A "$BATTLE_OVL"/R??B; do
+        c1541 "$D" -write "$f" \
+            "$(basename "$f" | tr '[:upper:]' '[:lower:]')" >/dev/null
+    done
+    c1541 "$D" -write "$BATTLE_OVL/CAMP" camp >/dev/null
+fi
 c1541 "$D" -list 2>/dev/null | tail -1

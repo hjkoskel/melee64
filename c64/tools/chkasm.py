@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """chkasm.py - check the assembler's copies of C constants (make chkasm).
 
-The 6502 files (game/*.s) name struct offsets, sizes, enum values and
+The 6502 files (game/*.s, game/races/*.s) name struct offsets, sizes, enum values and
 flags as constants ("E_X = 19").  Each must equal the C (cc65's layout
 on the C64, not the host's):
 
@@ -113,6 +113,11 @@ TABLE = {
     "CH_BAR0": "CH_BAR0",
     # #defines inside render64.c
     "SPR_BOOM_BLOCK": "=render64.c:SPR_BOOM_BLOCK",
+    # the race files (game/races/*_c64.s)
+    "androsynth_c64.s:E_TRACK": E % "track_wait",
+    "androsynth_c64.s:TRACK_WAIT": "=races/androsynth.c:TRACK_WAIT",
+    "chmmr_c64.s:E_HP": E % "hit_points",
+    "chmmr_c64.s:RANGE": "=races/chmmr.c:DEFENSE_RANGE",
     "AST_BLOCK": "=render64.c:SPR_AST_BLOCK",
     "PIC_TOP": "=render64.c:PIC_TOP",
     "PIC_DESC": "=render64.c:PIC_DESC",
@@ -232,7 +237,7 @@ def cdefine(path, name):
 
 def main():
     checks, bad = [], 0
-    for path in sorted(glob.glob("game/*.s")):
+    for path in sorted(glob.glob("game/*.s") + glob.glob("game/races/*.s")):
         f = os.path.basename(path)
         for n, line in enumerate(open(path), 1):
             m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([^;]*)", line)

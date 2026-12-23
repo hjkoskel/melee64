@@ -3,19 +3,19 @@
 #ifndef GFX64_H
 #define GFX64_H
 
-#define GFX_NUM_SHIPS 25
+#define GFX_NUM_SHIPS 26
 #define GFX_SHIP_FACINGS 16
 
 /* sprite colour per ship (ships64.c order) */
 
-static const unsigned char gfx_ship_colour[25] = {
+static const unsigned char gfx_ship_colour[26] = {
     0x0f, 0x02, 0x03, 0x0f, 0x0f, 0x04, 0x0f, 0x0d, 0x03, 0x0f, 0x0f, 0x0f, 0x0c, 0x0f, 0x0f, 0x0f,
-    0x0e, 0x0f, 0x0f, 0x02, 0x0c, 0x05, 0x0f, 0x03, 0x0f,
+    0x0e, 0x0f, 0x0f, 0x02, 0x0c, 0x05, 0x0f, 0x03, 0x0f, 0x0f,
 };
 
 /* collision radius per ship, display pixels (copied into
  * weapons64.c g_ship_radius):
- * 9, 7, 4, 6, 4, 9, 6, 9, 4, 8, 8, 9, 9, 8, 5, 7, 6, 9, 6, 8, 5, 3, 7, 5, 5 */
+ * 9, 7, 4, 6, 4, 9, 6, 9, 4, 8, 8, 9, 9, 8, 5, 7, 6, 9, 6, 8, 5, 3, 7, 5, 5, 10 */
 
 /* explosion frames (9 x 64), zero-RLE packed (0x00,n = n zero
  * bytes): unpacked once into VIC bank 3 (render64.h) */

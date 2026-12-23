@@ -37,11 +37,11 @@ uqm_set_star (ph_u16 cur)
 
     g_uqm.star = *s;
     g_uqm.star_rainbow = star_rainbow_before ((ph_u16) (cur - 1));
-    g_uqm.star_name[0][0] = g_uqm.star_name[1][0] = 0;
+    g_uqm.star_pre[0] = g_uqm.star_name[0] = 0;
 #ifndef STARS64_NO_NAMES
     if (s->prefix)
-        strcpy (g_uqm.star_name[0], star_names + star_name_off[
+        strcpy (g_uqm.star_pre, star_names + star_name_off[
                 STAR_NAME_PREFIX + s->prefix - 1]);
-    strcpy (g_uqm.star_name[1], star_names + star_name_off[s->postfix]);
+    strcpy (g_uqm.star_name, star_names + star_name_off[s->postfix]);
 #endif
 }

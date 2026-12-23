@@ -48,6 +48,7 @@ static const char nm_hi[] = "hyhi";
 #define FLEET64_NAMES
 #undef FLEET64_DATA_H
 #include "data/fleet64.h"
+#include "game/campcall64.h"
 #endif
 
 extern volatile unsigned char frame_count;  /* irq_c64.s */
@@ -354,6 +355,18 @@ main (void)
         g_res.prev = PRG_ID_HYPER;
         res_switch ();
     }
+    if (camp_back ())
+    {
+        /* comm.c: the encounter after the battle (or none), its ships
+         * left; the flagship appears */
+        static ph_u8 i, n;
+        for (i = n = 0; i < g_res.u.camp.n; ++i)
+            if (g_res.u.camp.crew[i])
+                g_uqm.enc[0].crew[n++] = g_res.u.camp.crew[i];
+        hy_encounter_done (n, (ph_u8) (g_res.u.camp.over != RB_NONE));
+        g_uqm.activity &= (ph_u16) ~START_ENCOUNTER;
+        g_uqm.hyper_entry = HYPER_APPEAR;
+    }
     hy_enter ();
     hr_init ();
     hr_frame (0);
@@ -426,6 +439,20 @@ main (void)
         }
         if (ev & HE_LEFT)
         {
+            if (g_hy.left_to == HT_ENCOUNTER && g_uqm.n_enc
+                    && GET_GAME_STATE (ARILOU_SPACE_SIDE) <= 1)
+            {
+                /* comm.c RaceCommunication: the encounter's ships, then
+                 * the battle (to come, Phase 5: the conversation
+                 * first) */
+                static ph_u8 i;
+                g_res.u.camp.n = 0;
+                g_res.u.camp.infinite = 0;
+                for (i = 0; i < (ph_u8) (g_uqm.enc[0].index & 0x0F); ++i)
+                    camp_add (g_uqm.enc[0].type, g_uqm.enc[0].crew[i]);
+                hr_off ();
+                camp_call (PRG_ID_HYPER);
+            }
             if (g_hy.left_to == HT_ARILOU)
             {
                 /* through a portal: at once, as UQM's battle loop */

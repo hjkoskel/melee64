@@ -86,6 +86,14 @@ setGameState32 (ph_u16 startBit, ph_u32 val)
         setGameState (startBit, startBit + 7, (ph_u8) val);
 }
 
+void
+esc_set (ph_u8 i, ph_u8 race, ph_u8 crew, ph_u8 name)
+{
+    name = (ph_u8) (name - 5);          /* NAME_OFFSET */
+    g_uqm.escort_race[i] = (ph_u8) (race | name << 5);
+    g_uqm.escort_crew[i] = (ph_u8) (crew | (name & 8) << 4);
+}
+
 ph_i16
 ActivateStarShip (ph_u8 which_ship, ph_i16 state)
 {
@@ -115,7 +123,7 @@ ActivateStarShip (ph_u8 which_ship, ph_i16 state)
         case CHECK_ALLIANCE:
             return f->allied_state;
         case FEASIBILITY_STUDY:
-            return MAX_BUILT_SHIPS;     /* no escorts yet (the starbase) */
+            return (ph_i16) (MAX_BUILT_SHIPS - g_uqm.n_escorts);
         case SET_ALLIED:
         case SET_NOT_ALLIED:
             if (f->allied_state != DEAD_GUY)

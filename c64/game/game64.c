@@ -26,6 +26,11 @@
 #include "sound64.h"
 #include "input64.h"
 #include "race64.h"
+/* the campaign's BATTLE (battlec.prg, UQM64), not SuperMelee's */
+#if defined(PRG_BATTLE) && defined(UQM_CAMP)
+#define B64_CAMP
+#include "camp64.h"
+#endif
 
 
 unsigned short g_game_step_limit = 0;
@@ -36,7 +41,7 @@ void game_bench_setup (b64_menu *m, unsigned char races)
 {
     /* the other 17 races: two fleet sets (races 1, 2) between them
      * meet every one */
-    static const ph_u8 r[4][B64_MAX_FLEET] =
+    static const ph_u8 r[4][MENU_MAX_FLEET] =
     {
         {  8, 10, 12, 14, 16, 18, 20 }, {  9, 11, 13, 15, 17, 19, 21 },
         { 22, 24,  9, 13, 17, 21, 11 }, { 23,  8, 12, 16, 20, 10, 14 }
@@ -45,29 +50,29 @@ void game_bench_setup (b64_menu *m, unsigned char races)
      * defense), ship indices as in ships64.c */
 #ifdef MELEE64_BENCH_LIGHT
     /* lighter: no fighters, no point defense */
-    static const ph_u8 f0[B64_MAX_FLEET] = { 1, 3, 4, 5, 2, 6, 1 };
-    static const ph_u8 f1[B64_MAX_FLEET] = { 3, 1, 5, 4, 6, 2, 3 };
+    static const ph_u8 f0[MENU_MAX_FLEET] = { 1, 3, 4, 5, 2, 6, 1 };
+    static const ph_u8 f1[MENU_MAX_FLEET] = { 3, 1, 5, 4, 6, 2, 3 };
 #else
-    static const ph_u8 f0[B64_MAX_FLEET] = { 7, 0, 6, 3, 5, 1, 2 };
-    static const ph_u8 f1[B64_MAX_FLEET] = { 0, 7, 1, 2, 6, 5, 3 };
+    static const ph_u8 f0[MENU_MAX_FLEET] = { 7, 0, 6, 3, 5, 1, 2 };
+    static const ph_u8 f1[MENU_MAX_FLEET] = { 0, 7, 1, 2, 6, 5, 3 };
 #endif
     ph_u8 i;
     m->mode = MODE_CVC;
-    for (i = 0; i < B64_MAX_FLEET; ++i)
+    for (i = 0; i < MENU_MAX_FLEET; ++i)
     {
         m->fleet[0][i] = races ? r[races * 2 - 2][i] : f0[i];
         m->fleet[1][i] = races ? r[races * 2 - 1][i] : f1[i];
     }
 #ifdef GAME_BENCH_TYPE
     /* profiling one race (tools/raceprof.sh): mirror fleets of it */
-    for (i = 0; i < B64_MAX_FLEET; ++i)
+    for (i = 0; i < MENU_MAX_FLEET; ++i)
         m->fleet[0][i] = m->fleet[1][i] = GAME_BENCH_TYPE;
 #ifdef GAME_BENCH_TYPE2                 /* ... or against another race */
-    for (i = 0; i < B64_MAX_FLEET; ++i)
+    for (i = 0; i < MENU_MAX_FLEET; ++i)
         m->fleet[1][i] = GAME_BENCH_TYPE2;
 #endif
 #endif
-    m->count[0] = m->count[1] = B64_MAX_FLEET;
+    m->count[0] = m->count[1] = MENU_MAX_FLEET;
     m->seed = 1234;
     /* AI_AWESOME: the checksums assume it (-DGAME_BENCH_LEVEL=0/1 to
      * check the other ratings' 6502 code against the host) */
@@ -178,7 +183,13 @@ unsigned short g_bench_out[15];
 #if defined(MELEE64_RBENCH) || !defined(__CC65__)
 /* the race benchmark: the state checksum every 16 steps, to find the
  * first step where the C64 and the host differ (tools/vicebench.sh) */
+#ifdef __CC65__
+#pragma bss-name (push, "HIBSS")    /* (the program area is full) */
+#endif
 unsigned short g_bench_trace[GAME_TRACE_N];
+#ifdef __CC65__
+#pragma bss-name (pop)
+#endif
 /* traced: step base + (i << shift), i < GAME_TRACE_N (C64: -D, host:
  * game_main_host bench race<n> trace [base shift]) */
 #ifndef GAME_TRACE_BASE
@@ -414,7 +425,7 @@ static void draw_menu (const b64_menu *m)
 
         /* the fleet so far: 3 names per row (empty places blanked) */
         r64_print (2, 20, "FLEET:", C_GREY);
-        for (i = 0; i < B64_MAX_FLEET; ++i)
+        for (i = 0; i < MENU_MAX_FLEET; ++i)
             r64_print ((ph_u8) (9 + (i % 3) * 10), (ph_u8) (20 + i / 3),
                     i < m->count[side]
                     ? r64_short_name (m->fleet[side][i]) : (const char *) "        ",
@@ -580,6 +591,11 @@ int game_battle (b64_menu *m, int demo)
     int result;
     ph_u8 stop;
 
+#ifdef B64_CAMP
+    if (g_camp)                         /* a campaign battle (camp64.c) */
+        camp_setup (b, m->seed);
+    else
+#endif
     b64_init (b, (ph_u16) (m->seed ^ 0x5A5A), m->fleet[0], m->count[0],
             m->fleet[1], m->count[1]);
     m->seed = (ph_u16) (m->seed * 75u + 74u);
@@ -645,8 +661,19 @@ int game_battle (b64_menu *m, int demo)
         if (stop || in_stop ())
 #endif
         {
-            result = 3;
-            break;
+#ifdef B64_CAMP
+            stop = 0;
+            if (g_camp)
+            {                           /* the campaign: run away */
+                if (g_camp_run)
+                    b64_flee (0);
+            }
+            else
+#endif
+            {
+                result = 3;
+                break;
+            }
         }
 
         B64_PERF (8);                   /* input + AI */
@@ -692,7 +719,11 @@ int game_battle (b64_menu *m, int demo)
     plat_flip_wait ();
     snd_off ();
     r64_battle_end ();
+#ifdef B64_CAMP
+    if (result < 3 && !g_camp)
+#else
     if (result < 3)
+#endif
     {
         r64_print_centered (11, result == 2 ? "BOTH FLEETS DESTROYED"
                 : result == 0 ? "PLAYER 1 WINS" : "PLAYER 2 WINS",

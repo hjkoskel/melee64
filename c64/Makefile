@@ -54,12 +54,13 @@ all: test prg prgs
 
 # --- host ---------------------------------------------------------------
 
-test: viciitest test_physics test_menu test_fuzz game_main_host c64check chkasm \
-      uqm-test
+test: viciitest test_physics test_menu test_fuzz test_camp game_main_host \
+      c64check chkasm uqm-test
 	./viciitest
 	./test_physics
 	./test_menu
 	./test_fuzz 2000 3000
+	./test_camp 400 3000
 	./game_main_host 300
 
 # random battles, every step checked (test_fuzz.c); FUZZ="battles steps
@@ -117,6 +118,11 @@ test_physics: test_physics.c $(SIM_SRC) $(GAME_HDR)
 test_fuzz: test_fuzz.c $(SIM_SRC) $(GAME_HDR)
 	$(CC) $(C89FLAGS) -o $@ test_fuzz.c $(SIM_SRC)
 
+# campaign battles (game/camp64.h): the end's bookkeeping
+CAMP_SRC  = game/camp64.c game/campovl64.c game/gstate64.c
+test_camp: test_camp.c $(SIM_SRC) $(CAMP_SRC) $(GAME_HDR)
+	$(CC) $(C89FLAGS) -o $@ test_camp.c $(SIM_SRC) $(CAMP_SRC)
+
 test_menu: test_menu.c game/menu64.c game/ships64.c game/menu64.h game/ships64.h
 	$(CC) $(C89FLAGS) -o $@ test_menu.c game/menu64.c game/ships64.c
 
@@ -156,9 +162,13 @@ melee64_perf.prg: $(C64_SRC) $(PERF_SRC) $(GAME_HDR) melee64.cfg
 	@rm -f game/*.o *.o
 
 # the race code overlays (race64.h), linked against the BATTLE program
-OVL_DEP   = $(RACE_SRC) $(wildcard game/races/*_c64.s) ovl.cfg tools/mkovl.sh
+OVL_DEP   = $(RACE_SRC) $(wildcard game/races/*_c64.s) ovl.cfg tools/mkovl.sh \
+            game/campovl64.c
 ovl: battle.prg $(OVL_DEP)
 	sh tools/mkovl.sh battle.lbl ovl
+# the campaign's BATTLE's (UQM64): with the campaign overlay "camp"
+ovlc: battlec.prg $(OVL_DEP)
+	sh tools/mkovl.sh battlec.lbl ovlc
 
 # the game, then per ship its sprites (S<nn>) and race code (R<nn>A/B)
 # the release program packed (tools/pack.py: 151 -> 89 blocks, so it
@@ -279,8 +289,11 @@ PRG_ASM     = game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
 MELEE_SRC   = game/menu64.c game/ships64.c game/text64.c game/game64.c \
               game/input_c64.c display_c64.c game/main_c64.c $(PRG_ASM)
 BATTLE_SRC  = game/crt0_prg.s $(filter-out game/menu64.c,$(C64_SRC))
+# UQM64's BATTLE (battlec): SuperMelee's and the campaign's battles
+# (UQM_CAMP: game/camp64.c, the overlay "camp" from game/campovl64.c)
+BATTLEC_SRC = $(BATTLE_SRC) game/camp64.c
 
-prgs: boot.prg melee.pk battle.pk
+prgs: boot.prg melee.pk battle.pk battlec.pk
 
 res.bin: game/res_c64.s game/unpack.inc res.cfg tools/aslink.sh
 	$(ASLINK) res.cfg $@ game/res_c64.s -D RES_PRGS=2
@@ -311,6 +324,12 @@ battle.prg: $(BATTLE_SRC) $(GAME_HDR) prg.cfg
 	    -o $@ $(BATTLE_SRC)
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ battle.map $(RES_BASE)
+battlec.prg: $(BATTLEC_SRC) $(GAME_HDR) prg.cfg
+	$(CL65) $(PRG_FLAGS) -DPRG_BATTLE -DUQM_CAMP --asm-define RESIDENT \
+	    -m battlec.map -Ln battlec.lbl \
+	    -o $@ $(BATTLEC_SRC)
+	@rm -f game/*.o *.o
+	@$(PYTHON) tools/prginfo.py $@ battlec.map $(RES_BASE)
 
 # the switch test: PRG_AUTOTEST builds of both programs (no player: CPU
 # battles of 100 steps), their overlays and a disk of their own; VICE
@@ -402,7 +421,10 @@ starmap_p.prg: $(STARMAP_SRC) game/smtest64.c $(GAME_HDR) $(UQM_DATA) prg.cfg
 # which the new system's view draws over
 SS_SRC      = game/ss64.c game/ipgrp64.c game/ssr64.c game/ipdraw64.c game/ip64.c \
               game/grpinit64.c $(SYS_SRC)
+# (the battles: not in the trip, SS_TRIP, it has no room)
+SS_CAMP     = game/campcall64.c game/campsys64.c
 SOLARSYS_SRC = game/main_solarsys.c $(SS_SRC) game/physics64.c \
+              $(SS_CAMP) \
               game/bitmap64.c game/input_c64.c \
               $(filter-out game/gnew64.c,$(GSTATE_SRC)) \
               game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
@@ -491,7 +513,10 @@ orovl_t/ssgen1: orbit_t.prg $(SS_OVL_DEP)
 # block's loader (disk_c64.s); DISK_SAVE: the loader's save area is the
 # blank screen ($C400 holds sprites)
 HYPER_HI    = game/gameev64.c game/gstate64.c game/gnew64.c
+# (the campaign's battles: not in the checks, HY_RCHK)
+HY_CAMP     = game/campcall64.c game/campadd64.c
 HYPER_SRC   = game/main_hyper.c game/hyper64.c game/hyrender64.c \
+              $(HY_CAMP) \
               game/stars64.c game/physics64.c game/input_c64.c \
               $(filter-out $(HYPER_HI),$(GSTATE_SRC)) \
               game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
@@ -512,7 +537,8 @@ define hyper_link
 	        --rodata-name HIRODATA -c -o hyhi_$$(basename $$f .c).o $$f \
 	        || exit 1; done
 	$(CL65) $(HYPER_FLAGS) $(2) -m $(1).map -Ln $(1).lbl -o $(1).prg \
-	    $(HYPER_SRC) $(3) hyhi_*.o
+	    $(if $(findstring HY_RCHK,$(2)),$(filter-out $(HY_CAMP),$(HYPER_SRC)),$(HYPER_SRC)) \
+	    $(3) hyhi_*.o
 	@rm -f game/*.o *.o
 	mv hyspr.bin $(1)_spr.prg
 	mv hyhi.bin $(1)_hi.prg
@@ -559,9 +585,13 @@ OR_OVLS  = $(foreach g,1 2 3 4 5 6,ssgen$(g)=orovl/ssgen$(g))
 UQM_PRGS = hyper=hyper.pk hyspr=hyper_spr.prg hyhi=hyper_hi.prg \
            starmap=starmap.pk solarsys=solarsys.pk orbit=orbit.pk \
            $(SS_OVLS) $(OR_OVLS)
+# (and BATTLE: battlec, the campaign's battles, with all 26 ships' files
+# and the campaign overlay, ovlc/: tools/mkd81.sh BATTLE_OVL)
 uqm64.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg starmap.pk \
-           solarsys.pk ssovl/ssfl1 orbit.pk orovl/ssgen1 tools/mkd81.sh
-	sh tools/mkd81.sh $@ uqmbootp.prg $(UQM_PRGS)
+           solarsys.pk ssovl/ssfl1 orbit.pk orovl/ssgen1 battlec.pk ovlc \
+           tools/mkd81.sh
+	BATTLE_OVL=ovlc sh tools/mkd81.sh $@ uqmbootp.prg $(UQM_PRGS) \
+	    battle=battlec.pk
 uqm64: uqm64.d81
 uqm64_t.d81: uqmbsmp.prg starmap_t.pk tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmbsmp.prg starmap=starmap_t.pk
@@ -577,8 +607,8 @@ uqm64_h.d81: uqmbootp.prg hyper_t.pk hyper_t_spr.prg hyper_t_hi.prg \
 solarsys_trip.prg: $(SOLARSYS_SRC) game/sstrip64.c $(GAME_HDR) $(SS_DATA) \
                    prg.cfg
 	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN -DSS_TRIP $(SS_ASFLAGS) $(SS_IOFLAGS) \
-	    -m solarsys_trip.map -Ln solarsys_trip.lbl -o $@ $(SOLARSYS_SRC) \
-	    game/sstrip64.c
+	    -m solarsys_trip.map -Ln solarsys_trip.lbl -o $@ \
+	    $(filter-out $(SS_CAMP),$(SOLARSYS_SRC)) game/sstrip64.c
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ solarsys_trip.map $(RES_BASE)
 ssovl_trip/ssfl1: solarsys_trip.prg $(SS_OVL_DEP)
@@ -599,6 +629,13 @@ uqm64_trip.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg \
 	    $(subst orovl/,orovl_trip/,$(OR_OVLS))
 vice-trip: uqm64_trip.d81
 	sh tools/vicetrip.sh uqm64_trip.d81
+
+# a campaign battle (vice-camp): the game's disk; SOLARSYS stopped in its
+# flight, an encounter set up over the monitor (RBF_AUTO: no player),
+# BATTLE, back (tools/vicecamp.py)
+vice-camp: uqm64.d81
+	$(PYTHON) tools/vicecamp.py uqm64.d81 solarsys.lbl
+	$(PYTHON) tools/vicecamp.py --solo uqm64.d81 solarsys.lbl
 
 # the flight's and the orbit's checks (vice-solarsys, vice-orbit)
 uqm64_s.d81: uqmbssp.prg solarsys_t.pk solarsys_t.ent.prg ssovl_t/ssfl1 \
@@ -633,7 +670,8 @@ evuqm: $(EV_DIR)/evhost.c $(EV_DIR)/evrun.c $(EV_DIR)/evuqm.c \
 	    -I. -I$(EV_DIR) -o $@ $(EV_DIR)/evhost.c $(EV_DIR)/evrun.c \
 	    $(EV_DIR)/evuqm.c $(EV_DIR)/evfleet.c $(UQM_DIR)/src/uqm/clock.c \
 	    $(UQM_DIR)/src/uqm/gameev.c $(UQM_DIR)/src/uqm/displist.c \
-	    $(UQM_DIR)/src/libs/math/sqrt.c
+	    $(UQM_DIR)/src/libs/math/sqrt.c \
+	    $(UQM_DIR)/src/libs/math/random.c
 
 # the solar system oracle (tools/sysoracle/sysside.h)
 SYS_DIR      = tools/sysoracle
@@ -830,8 +868,8 @@ font:
 clean:
 	rm -f *.prg.hi *.prg.ent
 	rm -rf $(SAN_DIR)
-	rm -f res.bin resuqm.bin res.o drive.bin drive81.bin boot.prg bootp.prg melee.prg battle.prg melee.pk battle.pk \
-	      melee.map melee.lbl battle.map battle.lbl melee_t.* battle_t.* \
+	rm -f res.bin resuqm.bin res.o drive.bin drive81.bin boot.prg bootp.prg melee.prg battle.prg melee.pk battle.pk battlec.prg battlec.pk \
+	      melee.map melee.lbl battle.map battle.lbl battlec.map battlec.lbl melee_t.* battle_t.* \
 	      melee64_switch.d64 vice_switch.png
 	rm -f starmap.prg starmap_t.prg starmap.pk starmap_t.pk starmap.map \
 	      starmap.lbl starmap_t.map starmap_t.lbl uqmboot.prg uqmbootp.prg \
@@ -842,7 +880,7 @@ clean:
 	      ev_*.uqm ev_*.port ev_now.txt evscen.h evtest.prg evtest.map \
 	      evtest.lbl
 	rm -rf ovl_switch
-	rm -f viciitest test_physics test_menu test_fuzz game_main_host test_pipeline \
+	rm -f viciitest test_physics test_menu test_fuzz test_camp game_main_host test_pipeline \
 	      vicshow vicdump melee64.prg melee64p.prg melee64_*p.prg melee64_perf.prg melee64.map melee64.lbl \
 	      melee64_perf.map melee64_perf.lbl \
 	      melee64_fps.prg melee64_fps.map melee64_fps.lbl \
@@ -852,7 +890,7 @@ clean:
 	      melee64_rbench1.* melee64_rbench2.* melee64_perf.d64 \
 	      melee64_rchk_race1.* melee64_rchk_race2.* \
 	      melee64_fps.d64 melee64_rchk.d64 \
-	      ovl/* ovl_rbench1/* ovl_rbench2/* ovl_melee64_*/*
+	      ovl/* ovlc/* ovl_rbench1/* ovl_rbench2/* ovl_melee64_*/*
 
 .PHONY: all test prg prgs ovl d64 vice-switch vice-switch-kernal run vice-test vice-bench vice-fps vice-rchk vice-race vice-race-rchk gfx font music digi pics clean c64check \
         fuzz chkasm chkdata sanitize vice-pack uqm64 run-uqm64 evcheck evexpect \

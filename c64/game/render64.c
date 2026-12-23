@@ -193,8 +193,8 @@ static const ph_u8 hires_col[16] = {
     C_YELLOW, C_RED, C_RED, C_WHITE, C_WHITE, C_GREEN, C_CYAN, C_WHITE
 };
 
-/* load a file, asking for the disk until it works */
-static void load_file (const char *name, ph_u16 addr)
+/* load a file, asking for the disk until it works (render64.h) */
+void r64_load_file (const char *name, ph_u16 addr)
 {
     while (disk_load (name, addr) != 0)
     {
@@ -244,25 +244,25 @@ void r64_load_ship (ph_u8 slot, ph_u8 type)
                                     /* (no room in the render check and
                                      * tools/raceprof.sh) */
     name[0] = 'p';
-    load_file (name, base);
+    r64_load_file (name, base);
     show_picture ((const ph_u8 *) base);
     name[0] = 's';
 #endif
-    load_file (name, base);
+    r64_load_file (name, base);
     r64_unpack ((const ph_u8 *) base, (ph_u16) (0xD000 + slot * 0x400), 1024);
     {
         ph_u8 *dg = slot ? g_digi + DIGI_BUF : g_digi;
         name[0] = 'r';
         name[3] = (char) (slot ? 'b' : 'a');
         name[4] = 0;
-        load_file (name, 0);
+        r64_load_file (name, 0);
         name[0] = 'd';              /* its sounds (digi_c64.s) */
         name[3] = 0;
-        load_file (name, (ph_u16) dg);
+        r64_load_file (name, (ph_u16) dg);
         if (*dg & 0x80)
         {                           /* and more, after its code */
             name[0] = 'e';
-            load_file (name, base + RACE_TAIL_OFFSET);
+            r64_load_file (name, base + RACE_TAIL_OFFSET);
         }
     }
     mus_pause (0);
@@ -626,8 +626,8 @@ void hud_status (ph_u8 side)            /* g_hud[..][side][3] is set */
 typedef char r64_chk_ship_crew[1 / !(offsetof (b64_ship, crew) - 5)];
 typedef char r64_chk_ship_glory[1 / !(offsetof (b64_ship, glory) - 17)];
 typedef char r64_chk_ship_cloak[1 / !(offsetof (b64_ship, cloaked) - 16)];
-typedef char r64_chk_ship_fc[1 / !(offsetof (b64_ship, fleet_count) - 28)];
-typedef char r64_chk_ship_fn[1 / !(offsetof (b64_ship, fleet_next) - 29)];
+typedef char r64_chk_ship_fc[1 / !(offsetof (b64_ship, fleet_count) - 22)];
+typedef char r64_chk_ship_fn[1 / !(offsetof (b64_ship, fleet_next) - 23)];
 #else
 void rk_hud (ph_u8 side)
 {
@@ -796,12 +796,12 @@ static void battle_screen (const b64_battle *b)
 #ifdef __CC65__
 const ph_u8 *const rk_ship_colour = gfx_ship_colour;
 typedef char r64_chk_ship0[1 / !(offsetof (b64_battle, ship) - 1344)];
-typedef char r64_chk_ship_sz[1 / !(sizeof (b64_ship) - 30)];
+typedef char r64_chk_ship_sz[1 / !(sizeof (b64_ship) - 26)];
 typedef char r64_chk_ship_boom[1 / !(offsetof (b64_ship, boom) - 19)];
 typedef char r64_chk_ship_shield[1 / !(offsetof (b64_ship, shield) - 15)];
 typedef char r64_chk_ship_hyper[1 / !(offsetof (b64_ship, hyper) - 18)];
 typedef char r64_chk_ship_facing[1 / !(offsetof (b64_ship, facing) - 7)];
-typedef char r64_chk_frame[1 / !(offsetof (b64_battle, frame) - 1438)];
+typedef char r64_chk_frame[1 / !(offsetof (b64_battle, frame) - 1430)];
 #else
 void rk_draw_ships (void)
 {
@@ -846,8 +846,8 @@ void rk_draw_ships (void)
 #endif
 
 #ifdef __CC65__                         /* render_c64.s */
-typedef char r64_chk_line[1 / !(offsetof (b64_battle, line) - 0x57C)];
-typedef char r64_chk_nline[1 / !(offsetof (b64_battle, num_lines) - 0x59A)];
+typedef char r64_chk_line[1 / !(offsetof (b64_battle, line) - 0x574)];
+typedef char r64_chk_nline[1 / !(offsetof (b64_battle, num_lines) - 0x592)];
 typedef char r64_chk_px[1 / !(offsetof (b64_element, px) - 13)];
 typedef char r64_chk_lsz[1 / !(sizeof (b64_line) - 5)];
 #else

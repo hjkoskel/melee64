@@ -10,7 +10,7 @@ LBL=${1:-melee64.lbl}
 O=${2:-ovl}
 RACES="earthling spathi arilou yehat shofixti ilwrath mycon urquan
        androsynth chenjesu chmmr druuge kohrah melnorme mmrnmhrm orz pkunk
-       slylandro supox syreen thraddash umgah utwig vux zoqfotpik"
+       slylandro supox syreen thraddash umgah utwig vux zoqfotpik flagship"
 mkdir -p $O
 # ld65, failing on a warning: '"jmp (abs)" across page border' is a
 # crash (the 6502's JMP ($xxFF) bug), and each slot links differently
@@ -26,11 +26,14 @@ ${PYTHON:-python3} tools/mksyms.py $LBL $O/syms.s
 ca65 -t c64 -o $O/syms.o $O/syms.s
 ca65 -t c64 -o $O/hdr.o game/ovlhdr_c64.s
 ca65 -t c64 -g -o $O/laser.o game/races/laser_c64.s
+# UQM64's BATTLE (battlec, UQM_CAMP: battle64.h's B64_CAMPAIGN parts):
+# its labels have the campaign's pick
+CAMP=; grep -q '_camp_pick$' $LBL && CAMP=-DUQM_CAMP
 n=0
 for r in $RACES; do
     nn=$(printf %02d $n)
     CL=-Cl; [ $r = mmrnmhrm ] && CL=; [ -n "$NOCL" ] && CL=
-    cc65 -t c64 -Ors $CL -g -I. --code-name RCODE --rodata-name RRODATA \
+    cc65 -t c64 -Ors $CL -g -I. $CAMP --code-name RCODE --rodata-name RRODATA \
         --data-name RDATA --bss-name RBSS -o $O/$r.s game/races/$r.c
     ca65 -t c64 -g -o $O/$r.o $O/$r.s
     # the straight laser (races/laser_c64.s) for the races that fire it
@@ -55,3 +58,16 @@ for r in $RACES; do
         $(($(wc -c < $O/R${nn}A) - 2)) $((0xBC0))
     n=$((n + 1))
 done
+# the campaign battle's set-up and end (game/campovl64.c, camp64.h):
+# slot 0, the file "camp" (UQM64's disk; only a program with camp64.c,
+# its labels, links it)
+if [ -n "$CAMP" ]; then
+    cc65 -t c64 -Ors -Cl -g -I. -DPRG_BATTLE $CAMP --code-name RCODE \
+        --rodata-name RRODATA --data-name RDATA --bss-name RBSS \
+        -o $O/campovl64.s game/campovl64.c
+    ca65 -t c64 -g -o $O/campovl64.o $O/campovl64.s
+    link -C ovl.cfg -D __SLOT__=0xE000 -m $O/camp.map -o $O/CAMP \
+        $O/hdr.o $O/campovl64.o $O/syms.o c64.lib
+    printf '%-11s CAMP   %5d of %d bytes\n' campaign \
+        $(($(wc -c < $O/CAMP) - 2)) $((0xBC0))
+fi

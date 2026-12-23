@@ -24,6 +24,7 @@
 #include "game/res64.h"
 #include "game/gstate64.h"
 #include "game/ss64.h"
+#include "game/campcall64.h"
 #include "game/ssr64.h"
 #include "game/bitmap64.h"
 #include "game/input64.h"
@@ -253,13 +254,17 @@ main (void)
         ev = ss_step (inp);
         if (ev & SE_MEET)
         {
-            /* an encounter: for now the border flashes a second, then
-             * the flight goes on (the group reforms) */
-            VIC_BORDER = 2;
-            last = (unsigned char) (frame_count + 50);
-            while (last != frame_count)
-                ;
-            VIC_BORDER = 0;
+            /* an encounter: its ships to the battle (to come, Phase 5:
+             * the conversation first), then this system again (the
+             * trip: none, the flight goes on) */
+#ifndef SS_TRIP
+            if (ss_meet ())
+            {
+                camp_from_npcs ();
+                bm_off ();
+                camp_call (PRG_ID_SOLARSYS);
+            }
+#endif
             ss_encounter_end ();
         }
         if (ev & SE_ORBIT)

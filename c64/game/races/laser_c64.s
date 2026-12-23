@@ -18,7 +18,8 @@
 E_RADIUS = 6                        ; b64_element (battle64.h)
 E_X      = 19
 E_Y      = 21
-SHIPS    = 1344                     ; b64_battle.ship[0], 30 bytes each
+SHIPS    = 1344                     ; b64_battle.ship[0]
+SHIP_SIZE = 26                      ; sizeof (b64_ship)
 S_ELEM   = 3                        ; b64_ship.elem
 
         .segment "RBSS"
@@ -140,7 +141,7 @@ _b64_laser:
         pha                         ; me = the side's ship element
         tax
         beq :+
-        lda #30
+        lda #SHIP_SIZE
 :       tax
         ldy _g_battle + SHIPS + S_ELEM,x
         lda el_lo,y

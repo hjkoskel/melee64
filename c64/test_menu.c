@@ -81,7 +81,7 @@ int main (void)
     b64_menu_event_do (&m, MENU_UP);                    /* RAND */
     b64_menu_event_do (&m, MENU_FIRE);
     CHECK (m.screen == MENU_FLEET && m.side == 1, "RAND stays on the screen");
-    CHECK (m.count[1] >= 1 && m.count[1] <= B64_MAX_FLEET
+    CHECK (m.count[1] >= 1 && m.count[1] <= MENU_MAX_FLEET
             && b64_menu_fleet_value (&m, 1) <= MENU_BUDGET, "RAND fleet");
     CHECK (m.cursor == MENU_DONE_ROW, "RAND: cursor on DONE");
     CHECK (m.rands == 1, "RAND counted (the screen redraws the fleet)");
@@ -92,7 +92,7 @@ int main (void)
         CHECK (m.count[1] >= 1 && b64_menu_fleet_value (&m, 1) <= MENU_BUDGET,
                 "RAND again");
     }
-    for (i = 0; i < B64_MAX_FLEET; ++i)
+    for (i = 0; i < MENU_MAX_FLEET; ++i)
         b64_menu_event_do (&m, MENU_LEFT);              /* remove them all */
     CHECK (m.count[1] == 0 && m.screen == MENU_FLEET, "RAND ships removable");
     b64_menu_event_do (&m, MENU_LEFT);                  /* empty: back */
