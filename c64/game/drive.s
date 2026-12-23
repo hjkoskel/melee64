@@ -1,10 +1,13 @@
 ;
-;  drive1541.s - the fast loader's drive side (1541), run in the drive at
-;  $0500 (its buffers 2 and 3; buffer 4 at $0700 holds the BAM and is
-;  left alone).  Linked with drive.cfg into drive.bin, which the boot
-;  program (game/boot_c64.s) uploads once with M-W; the resident block
-;  (game/res_c64.s) starts it per file: M-W of the file name to
-;  FL_NAME, then M-E of $0500.  C64FULLUQMPORT.md section 4.
+;  drive.s - the fast loader's drive side, for a 1541 (DRIVE=1541:
+;  drive.bin) or a 1581 (DRIVE=1581: drive81.bin).  It runs in the drive
+;  at $0500, in buffers 2 and 3 of both (the DOS keeps the BAM higher
+;  up: buffer 4 at $0700 of a 1541, $0A00-$0BFF of a 1581, where the
+;  channels' buffers are $0700-$09FF and the track cache $0C00-$1FFF).
+;  The boot program (game/boot_c64.s) tells the drives apart and uploads
+;  the right one once with M-W; the resident block (game/res_c64.s)
+;  starts it per file: M-W of the file name to FL_NAME, then M-E of
+;  $0500.  C64FULLUQMPORT.md section 4.
 ;
 ;  It finds the file in the directory and sends it, sector by sector, as
 ;  a count byte (1..254) and that many bytes (the first two of the file
@@ -13,7 +16,8 @@
 ;  the DOS (RTS), which ends the M-E command.
 ;
 ;  Sectors are read with the DOS job queue (job 0, buffer $0300), with
-;  the drive's interrupts on (the jobs run in its IRQ).  While a job runs
+;  the drive's interrupts on (the jobs run in its IRQ; a 1581's run at
+;  once, from a BRK: its ROM's $FF54).  While a job runs
 ;  the drive holds CLK low (busy); it lets CLK go when the next byte is
 ;  ready.  Bytes go 2 bits at a time on CLK and DATA, clocked by the C64
 ;  on ATN: each change of ATN makes the drive put the next 2 bits out,
@@ -22,30 +26,58 @@
 ;  changed ATN (res_c64.s rbyte: 18 cycles, the drive needs at most 13).
 ;  The drive's interrupts are off while it sends, and the ATN interrupt
 ;  is off throughout (the DOS would take ATN for a bus command); the
-;  ATN acknowledge bit (ATNA) follows ATN, or the drive's hardware would
-;  pull DATA.
+;  ATN acknowledge bit (ATNA) is kept as the DOS keeps it while it
+;  serves ATN, or the drive's hardware would pull DATA: a 1541's
+;  follows ATN (set while ATN is low), a 1581's is the other way round
+;  (its ROM clears it on ATN and sets it after).  A 1581's IRQ only
+;  notes an ATN (bit 0 of $76) for its main loop: that note is cleared
+;  at the end, unless ATN is low then (the C64's next command).
 ;
-;  2 bits p = b1 b0 go out as b1 on DATA ($1800 bit 1) and b0 on CLK
-;  (bit 3), a 1 pulling the line low; the C64 reads them inverted in
-;  bits 7 and 6 of $DD00.  A byte goes out as bits 1-0 (ATN low), 3-2
-;  (ATN high), 5-4 (low), 7-6 (high).
+;  2 bits p = b1 b0 go out as b1 on DATA (bit 1 of the serial port,
+;  a 1541's $1800 or a 1581's $4001: the same bits) and b0 on CLK (bit
+;  3), a 1 pulling the line low; the C64 reads them inverted in bits 7
+;  and 6 of $DD00.  A byte goes out as bits 1-0 (ATN low), 3-2 (ATN
+;  high), 5-4 (low), 7-6 (high).
 ;
-VIA1_PB  = $1800                    ; serial bus
+.ifndef DRIVE
+DRIVE = 1541
+.endif
+BUF0     = $0300                    ; buffer 0 (job 0's)
+JOB_READ = $80
+BUSY     = $08                      ; CLK low, DATA free
+RETRIES  = 5
+.if DRIVE = 1581
+PORT     = $4001                    ; serial bus (CIA port B)
+CIA_ICR  = $400D                    ; (reading it clears the flags)
+ICR_FLAG = $10                      ; the FLAG input: ATN
+ATN_NOTE = $76                      ; bit 0: ATN seen (the IRQ's note)
+JOB0_T   = $0B                      ; job 0's track and sector
+JOB0_S   = $0C
+STROBE   = $FF54                    ; job A on buffer X: its result in A
+OK_BELOW = 2                        ; results 0 and 1: done
+DIR_T    = 40                       ; the directory's first sector
+DIR_S    = 3
+ALO      = 0                        ; ATNA while ATN is low, and high
+AHI      = $10
+.elseif DRIVE = 1541
+PORT     = $1800                    ; serial bus (VIA 1 port B)
 VIA1_PA  = $1801                    ; (reading it clears the ATN flag)
 VIA1_IER = $180E
 JOB0     = $00                      ; job of buffer 0, and its track and
 JOB0_T   = $06                      ; sector
 JOB0_S   = $07
-BUF0     = $0300
 HDR_ID   = $16                      ; the ID of the last header read
 DISK_ID  = $12                      ; the ID the jobs expect
-JOB_READ = $80
 JOB_SEEK = $B0
 OK       = 1
 ID_MISMATCH = $0B                   ; (error 29)
-BUSY     = $08                      ; CLK low, DATA free
-ATNA     = $10                      ; ATN acknowledge (while ATN is low)
-RETRIES  = 5
+DIR_T    = 18
+DIR_S    = 1
+ALO      = $10
+AHI      = 0
+.else
+.error "DRIVE: 1541 or 1581"
+.endif
 
         .code
         jmp start                   ; M-E $0500
@@ -57,12 +89,18 @@ endy:   .byte 0
 eoff:   .byte 0
 tries:  .byte 0
 
-start:  lda #$02                    ; the ATN interrupt off
+start:
+.if DRIVE = 1581
+        lda #ICR_FLAG               ; the ATN interrupt off
+        sta CIA_ICR
+.else
+        lda #$02
         sta VIA1_IER
-        lda #BUSY
-        sta VIA1_PB
-        lda #18                     ; the directory
-        ldx #1
+.endif
+        lda #BUSY | AHI
+        sta PORT
+        lda #DIR_T                  ; the directory
+        ldx #DIR_S
 dir:    jsr readsec
         bcs fail
         ldx #0                      ; 8 entries of 32 bytes
@@ -123,13 +161,13 @@ file:   jsr readsec
         and #$0F
         tax
         lda tlo,x
-:       bit VIA1_PB                 ; ATN low (bit 7 set)
+:       bit PORT                    ; ATN low (bit 7 set)
         bpl :-
-        sta VIA1_PB                 ; bits 1-0
+        sta PORT                    ; bits 1-0
         lda thi,x
-:       bit VIA1_PB                 ; ATN high
+:       bit PORT                    ; ATN high
         bmi :-
-        sta VIA1_PB                 ; bits 3-2
+        sta PORT                    ; bits 3-2
         lda BUF0,y
         lsr
         lsr
@@ -137,13 +175,13 @@ file:   jsr readsec
         lsr
         tax
         lda tlo,x
-:       bit VIA1_PB
+:       bit PORT
         bpl :-
-        sta VIA1_PB                 ; bits 5-4
+        sta PORT                    ; bits 5-4
         lda thi,x
-:       bit VIA1_PB
+:       bit PORT
         bmi :-
-        sta VIA1_PB                 ; bits 7-6
+        sta PORT                    ; bits 7-6
         iny
         cpy endy
         bne @byte
@@ -154,11 +192,26 @@ file:   jsr readsec
         jmp file
 done:   lda #0                      ; the end: count 0
         jsr send1
-exit:   lda #0                      ; all lines free, ATN interrupt back
-        sta VIA1_PB
+exit:   lda #AHI                    ; all lines free, ATN interrupt back
+        sta PORT
+.if DRIVE = 1581
+        bit CIA_ICR                 ; (the ATN changes: not commands)
+        lda ATN_NOTE
+        and #$FE
+        sta ATN_NOTE
+        lda #$80 | ICR_FLAG
+        sta CIA_ICR
+        lda PORT                    ; but ATN low now: the C64's next
+        bpl :+                      ; command, for the main loop
+        lda ATN_NOTE
+        ora #$01
+        sta ATN_NOTE
+:
+.else
         lda VIA1_PA
         lda #$82
         sta VIA1_IER
+.endif
         cli
         rts
 
@@ -167,30 +220,30 @@ exit:   lda #0                      ; all lines free, ATN interrupt back
 ; (within 13 cycles) on.  Until then the last bits stay out: the C64 may
 ; read them late (a bad line).
 busy:
-:       bit VIA1_PB                 ; ATN low
+:       bit PORT                    ; ATN low
         bpl :-
-        lda #BUSY | ATNA
-        sta VIA1_PB
-:       bit VIA1_PB                 ; ATN high
+        lda #BUSY | ALO
+        sta PORT
+:       bit PORT                    ; ATN high
         bmi :-
-        lda #BUSY
-        sta VIA1_PB
+        lda #BUSY | AHI
+        sta PORT
         rts
 
 ; ready (CLK free), then send byte A: the first after a job
 send1:  sta tmpb
         and #$0F
         tax
-        lda #0
-        sta VIA1_PB
+        lda #AHI
+        sta PORT
         lda tlo,x
-:       bit VIA1_PB
+:       bit PORT
         bpl :-
-        sta VIA1_PB
+        sta PORT
         lda thi,x
-:       bit VIA1_PB
+:       bit PORT
         bmi :-
-        sta VIA1_PB
+        sta PORT
         lda tmpb
         lsr
         lsr
@@ -198,24 +251,33 @@ send1:  sta tmpb
         lsr
         tax
         lda tlo,x
-:       bit VIA1_PB
+:       bit PORT
         bpl :-
-        sta VIA1_PB
+        sta PORT
         lda thi,x
-:       bit VIA1_PB
+:       bit PORT
         bmi :-
-        sta VIA1_PB
+        sta PORT
         rts
 
 ; read track A, sector X into BUF0 (busy meanwhile); C set on an error.
-; A disk with another ID (swapped): a seek takes its ID, then again.
+; A 1541 disk with another ID (swapped): a seek takes its ID, then
+; again.  (A 1581's sectors have no ID.)
 readsec:
         sta JOB0_T
         stx JOB0_S
         lda #RETRIES
         sta tries
-@again: lda #BUSY
-        sta VIA1_PB
+@again: lda #BUSY | AHI
+        sta PORT
+.if DRIVE = 1581
+        lda #JOB_READ
+        ldx #0
+        jsr STROBE                  ; (it leaves the I flag as it found
+        sei                         ; it: clear, from the DOS)
+        cmp #OK_BELOW
+        bcc @ok
+.else
         lda #JOB_READ
         jsr job
         cmp #OK
@@ -228,6 +290,7 @@ readsec:
         sta DISK_ID
         lda HDR_ID + 1
         sta DISK_ID + 1
+.endif
 @retry: dec tries
         bne @again
         sec
@@ -235,6 +298,7 @@ readsec:
 @ok:    clc
         rts
 
+.if DRIVE = 1541
 ; run job A on buffer 0 (interrupts on while it runs): its result in A
 job:    sta JOB0
         cli
@@ -243,13 +307,15 @@ job:    sta JOB0
         sei
         rts
 
-; the $1800 values of 2 bits p (b1 -> DATA, bit 1; b0 -> CLK, bit 3):
-; tlo[n] of n's bits 1-0 with ATNA (sent while ATN is low), thi[n] of
-; its bits 3-2 without.  (Written out: ca65's .define with .repeat
-; computed them wrong.)
-tlo:    .byte $10, $18, $12, $1A, $10, $18, $12, $1A
-        .byte $10, $18, $12, $1A, $10, $18, $12, $1A
-thi:    .byte $00, $00, $00, $00, $08, $08, $08, $08
-        .byte $02, $02, $02, $02, $0A, $0A, $0A, $0A
+.endif
+
+; the port's values of 2 bits p (b1 -> DATA, bit 1; b0 -> CLK, bit 3):
+; tlo[n] of n's bits 1-0 (sent while ATN is low: ATNA as ALO), thi[n] of
+; its bits 3-2 (while ATN is high: AHI).  (Written out: ca65's .define
+; with .repeat computed them wrong.)
+tlo:    .byte ALO|$00, ALO|$08, ALO|$02, ALO|$0A, ALO|$00, ALO|$08, ALO|$02, ALO|$0A
+        .byte ALO|$00, ALO|$08, ALO|$02, ALO|$0A, ALO|$00, ALO|$08, ALO|$02, ALO|$0A
+thi:    .byte AHI|$00, AHI|$00, AHI|$00, AHI|$00, AHI|$08, AHI|$08, AHI|$08, AHI|$08
+        .byte AHI|$02, AHI|$02, AHI|$02, AHI|$02, AHI|$0A, AHI|$0A, AHI|$0A, AHI|$0A
 
         .assert * <= $0700, error, "the drive code is over $0700 (the BAM)"

@@ -2,7 +2,7 @@
 """d64il.py - lay a D64's files out again with another sector interleave.
 
 c1541 writes files as the 1541's DOS does: each next sector 10 further
-on the track (interleave 10).  The fast loader (game/drive1541.s) needs
+on the track (interleave 10).  The fast loader (game/drive.s) needs
 about 4 sector times (zone 1: 9.5 ms each) to send a sector, so with 10
 it waits for most of them; a smaller interleave reads a file faster
 (C64FULLUQMPORT.md section 4).  The files keep their names, order and

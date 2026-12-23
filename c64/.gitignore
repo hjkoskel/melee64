@@ -10,8 +10,11 @@
 # objects
 /*.prg
 /*.pk
+/*.prg.hi
 /res.bin
+/resuqm.bin
 /drive.bin
+/drive81.bin
 /*.map
 /*.lbl
 /*.dbg
@@ -43,6 +46,25 @@
 /ev_*.uqm
 /ev_*.port
 /ev_now.txt
+# the solar system oracle (make syscheck, vice-sys, vice-rand)
+/sysport
+/sysuqm
+/sys_*.uqm
+/sys_*.port
+/sys_creature.c
+/sys_now.txt
+/sys_pool.txt
+/randtest
+# the solar system and orbit tests and their overlays
+/test_solarsys
+/test_orbit
+/test_ssscale
+/ssovl/
+/ssovl_t/
+/ssovl_trip/
+/orovl/
+/orovl_t/
+/orovl_trip/
 /evscen.h
 # UQM64's disks (make uqm64)
 /*.d81
@@ -55,6 +77,9 @@
 /*.pbm
 /*.ppm
 /*.png
+/shots_*/
 
 # MP3 previews of the SID music (large; listening reference only)
 /rawmusic/*.mp3
+/*.prg.ent
+/tools/sysoracle/expect.txt

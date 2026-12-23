@@ -25,6 +25,7 @@
 #include "physics64.h"
 #include "data/state64.h"
 #include "data/fleet64.h"
+#include "data/stars64.h"
 
 /* --- the clock (clock.h) ------------------------------------------- */
 
@@ -102,6 +103,8 @@ typedef struct fleet64
 #define CHECK_ALLIANCE     -2
 #define SPHERE_KNOWN       -5
 #define SPHERE_TRACKING    -6
+#define FEASIBILITY_STUDY  -8
+#define MAX_BUILT_SHIPS    12       /* the escorts (sis.h)             */
 
 /* LOBYTE (CurrentActivity) (globdata.h) */
 #define SUPER_MELEE       0
@@ -186,6 +189,10 @@ typedef struct enc64
 #define HYPER_RESUME 1              /* as it was: back from the menu (UQM
                                      * stays in its battle loop there)    */
 
+/* the battle groups' pool (game/grp64.h): what the shared state has
+ * room for (gstate64.c checks it on the C64) */
+#define GRP_POOL 896
+
 /* --- the shared state ---------------------------------------------- */
 
 typedef struct uqm_game
@@ -240,14 +247,48 @@ typedef struct uqm_game
     ph_u8 hy_facing, hy_status, hy_turn_wait, hy_thrust_wait;
     ph_u8 hy_special, hy_flags;
     ph_s8 hy_rx, hy_ry;
+    /* the flagship in a solar system (game/ss64.c): GLOBAL (ip_location),
+     * GLOBAL (ip_planet) (0: the outer system, else the planet + 1),
+     * GLOBAL (in_orbit) (0, else 1: the planet, 2..: a moon + 2),
+     * GLOBAL (ShipStamp.origin) (display) */
+    ph_i16 ip_x, ip_y;
+    ph_u8 ip_planet, in_orbit;
+    ph_i16 ship_x, ship_y;
+    /* the star g_uqm.cur_star (stars64.c uqm_set_star), for the
+     * programs without the star table (SOLARSYS: STARS64_CUR) */
+    star64 star;
+    ph_u8 star_rainbow;             /* RAINBOW_DEFINED stars before it */
+    char star_name[2][15];          /* its name (ASCII): the prefix
+                                     * ("Alpha" ..) or "", the name     */
     /* the encounter queue (GLOBAL (encounter_q)), in queue order */
     ph_u8 n_enc;
     enc64 enc[MAX_ENCOUNTERS];
+
+    /* the battle groups (game/grp64.h): GLOBAL (BattleGroupRef), the
+     * defined groups' file's length (the next header's offset), the
+     * random groups' star (0xFFFF none) and the date they expire,
+     * LastEncGroup, the group list (GRP_LIST_*: none, the random file's,
+     * ip_group_q parked) and its entries, the pool's bytes used */
+    ph_u16 grp_ref;
+    ph_u16 grp_def_len;
+    ph_u16 grp_star;
+    ph_u8 grp_day, grp_month;
+    ph_u16 grp_year;
+    ph_u8 grp_last_enc;
+    ph_u8 grp_list, grp_list_n;
+    ph_u16 grp_used;
+    ph_u8 grp_pool[GRP_POOL];
 } uqm_game;
 
 #ifdef __CC65__
 #include "res64.h"
+/* (UQM_GAME_AT: a test program with no resident block,
+ * tools/sysoracle/systest64.c) */
+#ifdef UQM_GAME_AT
+#define g_uqm (*(uqm_game *) UQM_GAME_AT)
+#else
 #define g_uqm (*(uqm_game *) RES_GAME)
+#endif
 #else
 extern uqm_game g_uqm;
 #endif
@@ -285,6 +326,8 @@ ph_u8 gs_check (ph_u16 startBit, ph_u16 endBit, ph_u8 bytes);
  * (InitGameStructures), the clock at Feb 17, START_YEAR
  * (InitGameClock) and the first events (AddInitialGameEvents) */
 void uqm_new_game (void);
+/* InitGroupInfo (TRUE): the IP groups' store empty (gnew64.c) */
+void grp_init_info (void);
 
 /* build.c, the fleet part: SPHERE_TRACKING, SPHERE_KNOWN,
  * CHECK_ALLIANCE, SET_ALLIED and SET_NOT_ALLIED */

@@ -45,7 +45,8 @@ const ph_i16 ph_sinetab[FULL_CIRCLE] =
 
 /* UQM ARCTAN lookup (trans.c): 33 entries, index 0..32. */
 
-#if !defined(__CC65__) || defined(PH_C)  /* C64: math_c64.s */
+#if !defined(__CC65__) || (defined(PH_C) && !defined(PH_SINE_ASM))
+/* (C64: math_c64.s; PH_SINE_ASM: sine_c64.s) */
 ph_i16 ph_sine (ph_u8 angle, ph_i16 magnitude)
 {
     return (ph_i16) (MUL16 (ph_sinetab[NORMALIZE_ANGLE (angle)], magnitude)
@@ -120,7 +121,7 @@ ph_u16 ph_square_root (ph_u32 value)
 #if !defined(__CC65__) || defined(PH_C)  /* C64: math_c64.s */
 ph_u32 ph_velocity_squared (ph_i16 dx, ph_i16 dy)
 {
-    return (ph_u32) (MUL16 (dx, dx) + MUL16 (dy, dy));
+    return (ph_u32) MUL16 (dx, dx) + (ph_u32) MUL16 (dy, dy);
 }
 #endif
 

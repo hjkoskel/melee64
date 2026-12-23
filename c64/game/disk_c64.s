@@ -6,7 +6,8 @@
 ;  melee64.cfg), and runs its raster IRQ with the ROMs out.  For the load
 ;  it stops that IRQ, saves zero page and $0200-$03FF to the hidden
 ;  screen ($C400-$C6FF; the caller shows screen A and redraws all after),
-;  banks the KERNAL in, restores its vectors (RESTOR) and loads with
+;  banks the KERNAL in, restores its vectors (from its ROM table: not
+;  RESTOR, which also writes them to the RAM under it) and loads with
 ;  messages off.  Then everything goes back.  Plain KERNAL LOAD: works
 ;  with any drive, and cartridge / JiffyDOS / SD2IEC fast loaders speed it
 ;  up on their own.  In a mode program (BATTLE: RESIDENT) it is the
@@ -22,14 +23,14 @@ SAVE    = DISK_SAVE                 ; (HYPER: $C000, its screen, blank
 SAVE    = $C400                     ; hidden screen B (render64.h)
 .endif
 
-RESTOR  = $FD15
 SETMSG  = $FF90
 SETLFS  = $FFBA
 SETNAM  = $FFBD
 .ifdef RESIDENT
-LOAD    = $B303                     ; RES_JMP_LOAD (res64.h): the KERNAL's
-.else                               ; LOAD, or the fast loader's (a mode
-LOAD    = $FFD5                     ; program, C64FULLUQMPORT.md section 5)
+RES_JMP_LOAD = $B203                ; res64.h (make chkasm checks it): the
+LOAD    = RES_JMP_LOAD              ; KERNAL's LOAD, or the fast loader's
+.else                               ; (a mode program, C64FULLUQMPORT.md
+LOAD    = $FFD5                     ; section 5)
 .endif
 
         .importzp ptr1
@@ -105,7 +106,11 @@ _disk_load:
 
         lda #$36                    ; KERNAL + I/O in, BASIC out
         sta $01
-        jsr RESTOR                  ; KERNAL vectors $0314-$0333
+        ldy #$1F                    ; KERNAL vectors $0314-$0333, from
+:       lda $FD30,y                 ; its ROM table: not RESTOR, whose
+        sta $0314,y                 ; VECTOR stores each byte back to the
+        dey                         ; table, into the RAM under the ROM
+        bpl :-                      ; ($FD30-$FD4F: SOLARSYS's ENTRY)
         lda #0
         sta $90                     ; status
         sta $98                     ; no open files

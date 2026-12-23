@@ -38,6 +38,10 @@ static void mark (const char *name)
 {
     mark_fn (mark_n++, name);
 }
+#ifdef __CC65__
+/* (the names are the host's: the C64 records the sums alone) */
+#define mark(name) mark ((const char *) 0)
+#endif
 
 /* frames with the same input until the flagship has gone (or max) */
 static ph_u8 run (ph_u16 max, ph_u8 input)

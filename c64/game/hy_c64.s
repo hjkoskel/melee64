@@ -662,7 +662,7 @@ cyt:    .res 1
 ; with v's sign shifted in (v + 7 may pass 32767)
         .export _hr_scrx, _hr_scry, _hy_dlx, _hy_dly
 
-RES_GAME = $BA00                    ; res64.h
+RES_GAME = $B6E0                    ; res64.h
 UG_LOG_X = 794                      ; offsetof (uqm_game, log_x)
 UG_LOG_Y = 798                      ; log_y: (the next)
 LOG     = RES_GAME + UG_LOG_X

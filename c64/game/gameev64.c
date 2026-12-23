@@ -19,6 +19,7 @@
 
 #define F(i) (&g_uqm.fleet[i])
 
+#ifndef SS_NO_EVENTS
 static void arilou_entrance_event (void);
 static void arilou_exit_event (void);
 static void check_race_growth (void);
@@ -36,7 +37,9 @@ at_star (ph_u8 index)
     return (ph_u8) g_uqm.activity == IN_INTERPLANETARY
             && g_uqm.star_index == index;
 }
+#endif
 
+#if !defined (PRG_SOLARSYS) || defined (SS_RCHK)  /* (SOLARSYS: a new game's) */
 void
 AddInitialGameEvents (void)
 {
@@ -46,6 +49,18 @@ AddInitialGameEvents (void)
             KOHR_AH_VICTORIOUS_EVENT);
     AddEvent (RELATIVE_EVENT, 0, 0, 0, SLYLANDRO_RAMP_UP);
 }
+#endif
+
+#ifdef SS_NO_EVENTS
+/* the flight's check (solarsys_t, test_solarsys): the events come and
+ * do nothing (vice-ev checks them on the C64; the check's program has
+ * no room for them) */
+void
+EventHandler (ph_u8 selector)
+{
+    (void) selector;
+}
+#else
 
 void
 EventHandler (ph_u8 selector)
@@ -595,3 +610,4 @@ mycon_mission (void)
         f->growth_err_term = 255 >> 1;
     }
 }
+#endif

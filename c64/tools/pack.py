@@ -3,7 +3,7 @@
 self-unpacking one that loads faster (fewer disk blocks).
 
 usage: pack.py [--test] IN.prg OUT.prg
-       pack.py --stream END IN.prg OUT
+       pack.py --stream END [--hi] [--ent] IN.prg OUT
 
 --test: the unpacked program is not started but saved back to the disk
 (tools/packtest.sh compares it with IN.prg).
@@ -16,6 +16,18 @@ to L, chosen so that it ends exactly at END, holding the program's entry
     L:        entry
     L + 2:    the packed data
     END - 2:  L
+
+--hi: and IN.prg.hi, if it is not empty, as a second segment for $C000
+(the linker's IOSTAGE, prg.cfg: the program's start-up moves it under
+the I/O, game/crt0_prg.s IO_STAGE); only UQM64's resident block unpacks
+it (game/unpack.inc UNP_SEGS).
+
+--ent: and IN.prg.ent, if it is not empty, as a segment for $E300 (the
+linker's ENTRY, prg.cfg: the code a program runs only as it starts, in
+the RAM its bitmap takes after; stream only, as --hi).  With segments
+the stream starts with the mark of the first, and the program comes
+last, from $0800 (a 0 before it): its in-place unpacking reads the
+packed data's end, the other segments' are above it.
 
 The switch unpacks it in place to $0801, upward, and jumps to the entry:
 with the fast loader while the file still loads (each sector as it
@@ -32,6 +44,10 @@ leading 1 down.
     1, gamma(H + 1), byte lo, gamma(N - 1)    copy N >= 2 bytes from
                                               H * 256 + lo + 1 bytes back
     1, gamma(256)                             the end
+    1, gamma(257), byte page                  (--hi) the end of this
+                                              segment: the next one goes
+                                              to page * 256, a new bit
+                                              stream with its own history
 
 The parse is optimal for this format (dynamic programming over every
 position, the nearest MAX_CAND earlier matches of each).  The result is
@@ -48,6 +64,10 @@ import tempfile
 
 PACK_END = 0xD000           # the packed data ends below it ($C000-$CFFF: RAM)
 OUT_START = 0x0801
+HI_PAGE = 0xC0              # --hi: the second segment's page
+ENT_PAGE = 0xE3             # --ent: its segment's page (after the loader's
+                            # save, $E000-$E2FF: game/disk_c64.s DISK_SAVE)
+ENT_SIZE = 0xFF40 - 0xE300  # (to the bitmap's end)
 MAX_LIT = 256               # longest literal run tried by the parse
 MAX_CAND = 48               # earlier matches tried per position
 MAX_LEN = 4096
@@ -142,7 +162,8 @@ def parse(data):
     return step
 
 
-def encode(data, step):
+def encode(data, step, more=None):
+    """more: the next segment's page (gamma(257) and it at the end)"""
     w = Writer()
     i = 0
     while i < len(data):
@@ -161,15 +182,22 @@ def encode(data, step):
             w.gamma(length - 1)
             i += length
     w.bit(1)
-    w.gamma(256)
+    if more is None:
+        w.gamma(256)
+    else:
+        w.gamma(257)
+        w.byte(more)
     return bytes(w.out)
 
 
-def decode(packed, out_start, in_start):
-    """the unpacker in Python, checking in-place safety: returns the data"""
-    out = bytearray()
+def decode(packed, in_start):
+    """the unpacker in Python, checking in-place safety: returns the
+    segments, (address, data) in the stream's order (the first one at
+    OUT_START unless a segment's mark comes first)"""
+    segs = [[OUT_START, bytearray()]]
     pos = [0]
     bitbuf = [0x80]
+    end = in_start + len(packed)
 
     def getbyte():
         b = packed[pos[0]]
@@ -196,9 +224,11 @@ def decode(packed, out_start, in_start):
         return v
 
     def put(b):
-        # the byte goes to out_start + len(out); the next unread packed
-        # byte is at in_start + pos: writing must stay below it
-        if out_start + len(out) >= in_start + pos[0]:
+        # the byte goes to its segment's address + its length; below the
+        # packed data's end it must stay below the next unread packed
+        # byte (in_start + pos), the in-place unpacking
+        a, out = segs[-1]
+        if a + len(out) < end and a + len(out) >= in_start + pos[0]:
             raise ValueError("in-place unpacking overtakes the packed data")
         out.append(b)
 
@@ -209,7 +239,12 @@ def decode(packed, out_start, in_start):
         else:
             h = gamma()
             if h == 256:
-                return bytes(out)
+                return [(a, bytes(o)) for a, o in segs if o]
+            if h == 257:
+                segs.append([getbyte() * 256, bytearray()])
+                bitbuf[0] = 0x80
+                continue
+            out = segs[-1][1]
             off = (h - 1) * 256 + getbyte() + 1
             n = gamma() + 1
             for _ in range(n):
@@ -221,6 +256,12 @@ def main():
     test = "--test" in args
     if test:
         args.remove("--test")
+    exts = []
+    for opt, ext, page, size in (("--hi", ".hi", HI_PAGE, 0x1000),
+                                 ("--ent", ".ent", ENT_PAGE, ENT_SIZE)):
+        if opt in args:
+            args.remove(opt)
+            exts.append((ext, page, size))
     stream = None
     if "--stream" in args:
         i = args.index("--stream")
@@ -239,22 +280,44 @@ def main():
     entry = int(m.group(1))
     if OUT_START + len(data) > PACK_END:
         sys.exit("pack.py: program too long")
-    packed = encode(data, parse(data))
+    more = []                       # the other segments: (address, data)
+    for ext, page, size in exts:
+        if os.path.exists(src + ext):
+            d = open(src + ext, "rb").read()
+            if not d:
+                continue
+            if stream is None or len(d) > size:
+                sys.exit("pack.py: %s%s: a stream's, at most %d bytes"
+                         % (src, ext, size))
+            more.append((page * 256, d))
+    if more:
+        # the other segments first (above the packed data, they may come
+        # at any time), the program last, from $0800 (a page; its byte 0
+        # as BASIC has it): its in-place unpacking reads the data's end
+        segs = more + [(OUT_START - 1, b"\0" + data)]
+        packed = encode(b"", [], segs[0][0] >> 8)
+        for (a, d), (na, _) in zip(segs, segs[1:] + [(None, None)]):
+            packed += encode(d, parse(d), None if na is None else na >> 8)
+    else:
+        segs = [(OUT_START, data)]
+        packed = encode(data, parse(data))
     if stream is not None:
         in_start = stream - 2 - len(packed)
-        if decode(packed, OUT_START, in_start) != data:
+        if decode(packed, in_start) != segs:
             sys.exit("pack.py: the packed data does not decode to the program")
         la = in_start - 2
         out = bytes([la & 255, la >> 8, entry & 255, entry >> 8]) + packed + \
             bytes([la & 255, la >> 8])
         open(dst, "wb").write(out)
-        print("pack.py: %s %d bytes (%d blocks) -> %s %d bytes (%d blocks), "
+        print("pack.py: %s %d bytes (%d blocks)%s -> %s %d bytes (%d blocks), "
               "loads at $%04X-$%04X" % (src, len(prg), -(-len(prg) // 254),
+                                       "".join(" + %d for $%04X" % (len(d), a)
+                                               for a, d in more),
                                        dst, len(out), -(-len(out) // 254),
                                        la, stream - 1))
         return
     in_start = PACK_END - len(packed)
-    if decode(packed, OUT_START, in_start) != data:
+    if decode(packed, in_start) != [(OUT_START, data)]:
         sys.exit("pack.py: the packed data does not decode to the program")
     here = os.path.dirname(os.path.abspath(__file__))
     with tempfile.TemporaryDirectory() as d:

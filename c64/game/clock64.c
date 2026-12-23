@@ -68,6 +68,7 @@ processClockDayEvents (void)
     }
 }
 
+#if !defined (PRG_SOLARSYS) || defined (SS_RCHK)  /* (SOLARSYS: a new game's) */
 void
 InitGameClock (void)
 {
@@ -79,6 +80,7 @@ InitGameClock (void)
     g_uqm.tick_count = 0;
     g_uqm.day_in_ticks = 0;
 }
+#endif
 
 void
 SetGameClockRate (ph_u16 seconds_per_day)
@@ -191,6 +193,7 @@ GameClockTick (void)
     }
 }
 
+#if !defined (PRG_SOLARSYS) || defined (SS_RCHK)  /* (SOLARSYS: a new game's) */
 void
 MoveGameClockDays (ph_u16 days)
 {
@@ -201,3 +204,4 @@ MoveGameClockDays (ph_u16 days)
     }
     g_uqm.tick_count = g_uqm.day_in_ticks;
 }
+#endif

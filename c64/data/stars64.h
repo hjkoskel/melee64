@@ -81,6 +81,12 @@ typedef struct star64
     ph_u8 postfix;                  /* the name */
 } star64;
 
+/* game/stars64.c: the RAINBOW_DEFINED stars before star_table[k];
+ * g_uqm's star record and name from star_table[cur - 1] (the
+ * system g_uqm.cur_star, for SOLARSYS) */
+ph_u8 star_rainbow_before (ph_u16 k);
+void uqm_set_star (ph_u16 cur);
+
 #ifdef STARS64_DATA
 const star64 star_table[502] = {
     { 5007,   35,  39,  0,  6,  74 },

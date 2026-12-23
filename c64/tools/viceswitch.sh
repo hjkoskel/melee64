@@ -14,7 +14,7 @@
 DISK=${1:-melee64_switch.d64}
 shift
 PORT=6512
-STATE=b800                          # RES_STATE (game/res64.h)
+STATE=b680                          # RES_STATE (game/res64.h)
 LIMIT_S=${SW_LIMIT_S:-5}
 
 x64sc -pal -default -warp +sound -remotemonitor \
@@ -28,11 +28,11 @@ OUT=""
 while [ $i -lt ${VS_TRIES:-300} ]; do
     sleep 2
     i=$((i + 1))
-    R=$(printf 'bank ram\nm %s b82a\nx\n' "$STATE" | timeout 5 nc -q 1 127.0.0.1 $PORT 2>/dev/null)
+    R=$(printf 'bank ram\nm %s b6aa\nx\n' "$STATE" | timeout 5 nc -q 1 127.0.0.1 $PORT 2>/dev/null)
     # test_done (offset 10) = RES_TEST_DONE ($AA): the third byte of the
     # third group of the first line (VICE prints groups of 4 bytes)
     case "$R" in
-        *">C:b800  "??" "??" "??" "??"  "??" "??" "??" "??"  "??" "??" aa"*) OUT="$R"; break ;;
+        *">C:b680  "??" "??" "??" "??"  "??" "??" "??" "??"  "??" "??" aa"*) OUT="$R"; break ;;
     esac
 done
 [ -n "$OUT" ] || { echo "viceswitch: the switch test did not finish"; exit 1; }

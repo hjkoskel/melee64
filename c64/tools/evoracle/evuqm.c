@@ -172,6 +172,9 @@ ActivateStarShip (COUNT which_ship, SIZE state)
             UnlockFleetInfo (&GLOBAL (avail_race_q), hFleet);
             break;
         }
+        case FEASIBILITY_STUDY:
+            /* the escorts (built_ship_q): none in the oracles yet */
+            return (MAX_BUILT_SHIPS - CountLinks (&GLOBAL (built_ship_q)));
         default:
             abort ();   /* the escorts: not in the oracle */
     }

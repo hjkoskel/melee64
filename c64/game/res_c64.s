@@ -23,7 +23,7 @@
 ;  res_load (RES_BASE + 3): the KERNAL's LOAD (same arguments: SETNAM,
 ;  SETLFS before, A = 0, X/Y the address for secondary address 0; same
 ;  results), through the fast loader when the boot program found a 1541
-;  (res_state.fast, game/drive1541.s), else the KERNAL's own.  The
+;  or a 1581 (res_state.fast, game/drive.s), else the KERNAL's own.  The
 ;  KERNAL must be banked in (disk_c64.s does it for the battle's ship
 ;  files).
 ;
@@ -33,15 +33,18 @@
 ;
         .export res_switch, res_load
 
-RES_BASE  = $B300                   ; res64.h
-RES_STATE = $B800
+RES_BASE  = $B200                   ; res64.h
+RES_STATE = $B680
 RS_DEVICE = 2                       ; offsetof (res_state, device)
 RS_NEXT   = 3                       ; offsetof (res_state, next)
 RS_PREV   = 4                       ; offsetof (res_state, prev)
 RS_SWITCHES = 5                     ; offsetof (res_state, switches)
 RS_SW_TIME = 6                      ; offsetof (res_state, sw_time)
 RS_FAST   = 43                      ; offsetof (res_state, fast)
-PRG_ID_COUNT = 4                    ; res64.h
+PRG_ID_COUNT = 6                    ; res64.h
+.ifndef RES_PRGS                    ; the programs named here: MELEE64's
+RES_PRGS = PRG_ID_COUNT             ; res.bin has its 2 (melee, battle),
+.endif                              ; UQM64's resuqm.bin all
 
 src     = $FB                       ; packed data to read
 dst     = $FD                       ; program to write
@@ -77,7 +80,7 @@ K_SA    = $B9                       ; address and device, SETNAM's name
 K_DEV   = $BA
 K_NAME  = $BB
 K_ADDR  = $C3                       ; LOAD's X/Y
-FL_ENTRY = $0500                    ; game/drive1541.s
+FL_ENTRY = $0500                    ; game/drive.s
 FL_SIG   = $0503
 FL_NAME  = $0505
 
@@ -98,6 +101,8 @@ res_switch:
         lda #0
         sta $D01A                   ; raster IRQ off
         sta $D015                   ; sprites off
+        lda #$0B                    ; the screen blank: no bad lines while
+        sta $D011                   ; loading (each program turns it on)
         lda #$FF
         sta $D019
         sta $DD04                   ; CIA #2 timers A + B (B counting the
@@ -135,7 +140,7 @@ load:   ldx #$FF                    ; (again after an error)
         sta feof
         jsr SETMSG                  ; no "SEARCHING / LOADING"
         ldx RES_STATE + RS_NEXT
-        cpx #PRG_ID_COUNT
+        cpx #RES_PRGS
         bcc :+
         ldx #0                      ; (no such program: the first one)
         stx RES_STATE + RS_NEXT
@@ -195,6 +200,9 @@ load:   ldx #$FF                    ; (again after an error)
         jmp unpack
 
 UNP_STREAM = 1
+.if RES_PRGS = PRG_ID_COUNT         ; (UQM64: a program's part for $C000,
+UNP_SEGS = 1                        ; crt0_prg.s IO_STAGE; MELEE64's block
+.endif                              ; stays as small as its disk needs)
         .include "unpack.inc"
         ; (unp_done) the program is in place: the rest of the file (its
         ; last bytes, the end), then go
@@ -514,12 +522,24 @@ mr_cmd: .byte "m-r", <FL_SIG, >FL_SIG, 2
 ; the programs' file names, by PRG_ID_* (res64.h)
 name_0: .byte "melee"
 name_1: .byte "battle"
+.if RES_PRGS > 2
 name_2: .byte "starmap"
 name_3: .byte "hyper"
+name_4: .byte "solarsys"
+name_5: .byte "orbit"
+.endif
 name_end:
-name_lo:  .byte <name_0, <name_1, <name_2, <name_3
-name_hi:  .byte >name_0, >name_1, >name_2, >name_3
+.if RES_PRGS = 2
+name_lo:  .byte <name_0, <name_1
+name_hi:  .byte >name_0, >name_1
+name_len: .byte name_1 - name_0, name_end - name_1
+.elseif RES_PRGS = PRG_ID_COUNT
+name_lo:  .byte <name_0, <name_1, <name_2, <name_3, <name_4, <name_5
+name_hi:  .byte >name_0, >name_1, >name_2, >name_3, >name_4, >name_5
 name_len: .byte name_1 - name_0, name_2 - name_1, name_3 - name_2
-          .byte name_end - name_3
+          .byte name_4 - name_3, name_5 - name_4, name_end - name_5
+.else
+.error "RES_PRGS: 2 or PRG_ID_COUNT"
+.endif
 
         .assert * <= RES_STATE, error, "the resident code is over RES_STATE"

@@ -144,7 +144,13 @@ int main (void)
           "    ph_u8 index;                    /* *_DEFINED or 0 */",
           "    ph_u8 prefix;                   /* 0, or 1.. Alpha.. */",
           "    ph_u8 postfix;                  /* the name */",
-          "} star64;", "", "#ifdef STARS64_DATA"]
+          "} star64;", "",
+          "/* game/stars64.c: the RAINBOW_DEFINED stars before star_table[k];",
+          " * g_uqm's star record and name from star_table[cur - 1] (the",
+          " * system g_uqm.cur_star, for SOLARSYS) */",
+          "ph_u8 star_rainbow_before (ph_u16 k);",
+          "void uqm_set_star (ph_u16 cur);", "",
+          "#ifdef STARS64_DATA"]
 
     def tab(name, rows):
         L.append("const star64 %s[%d] = {" % (name, len(rows)))

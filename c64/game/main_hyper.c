@@ -343,12 +343,16 @@ main (void)
 
     if (!g_res.game_ok)
     {
-        /* a new game, out of Sol (its system is to come) */
+        /* a new game: in Sol's system (IN_INTERPLANETARY), as UQM's */
         uqm_new_game ();
         SET_GAME_STATE (STARBASE_AVAILABLE, 1);
         g_uqm.cur_star = hy_find_star (SOL_X, SOL_Y, 1, 1);
         g_uqm.hyper_entry = HYPER_APPEAR;
         g_res.game_ok = 1;
+        uqm_set_star (g_uqm.cur_star);
+        g_res.next = PRG_ID_SOLARSYS;
+        g_res.prev = PRG_ID_HYPER;
+        res_switch ();
     }
     hy_enter ();
     hr_init ();
@@ -406,6 +410,20 @@ main (void)
             res_switch ();
         }
         hr_frame (ev);
+        if ((ev & HE_LEFT) && g_hy.left_to == HT_INTERPLANETARY)
+        {
+            /* into the system: SOLARSYS (it has no star table: the
+             * star's record goes with the game state) */
+            if (g_uqm.cur_star == CUR_NONE)
+                g_uqm.cur_star = hy_find_star (
+                        (ph_i16) LOGX_TO_UNIVERSE (g_uqm.log_x),
+                        (ph_i16) LOGY_TO_UNIVERSE (g_uqm.log_y), 1, 1);
+            uqm_set_star (g_uqm.cur_star);
+            hr_off ();
+            g_res.next = PRG_ID_SOLARSYS;
+            g_res.prev = PRG_ID_HYPER;
+            res_switch ();
+        }
         if (ev & HE_LEFT)
         {
             if (g_hy.left_to == HT_ARILOU)

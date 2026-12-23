@@ -15,6 +15,28 @@
 #undef FLEET64_DATA_H
 #include "data/fleet64.h"
 
+/* (SOLARSYS's check build: run once as it starts, prg.cfg ENTRY) */
+#if defined (__CC65__) && defined (PRG_SOLARSYS)
+#pragma code-name ("ENTCODE")
+#pragma rodata-name ("ENTDATA")
+#endif
+
+/* InitGroupInfo (TRUE): the group pool's random header, empty (its 4
+ * bytes 0, game/grp64.h), no star; the defined file's byte 0 (offset
+ * 0 is the random file's) */
+void
+grp_init_info (void)
+{
+    g_uqm.grp_used = 4;
+    memset (g_uqm.grp_pool, 0, 4);
+    g_uqm.grp_list = g_uqm.grp_list_n = g_uqm.grp_last_enc = 0;
+    g_uqm.grp_star = 0xFFFF;
+    g_uqm.grp_day = g_uqm.grp_month = 0;
+    g_uqm.grp_year = 0;
+    g_uqm.grp_def_len = 1;
+    g_uqm.grp_ref = 0;
+}
+
 void
 uqm_new_game (void)
 {
@@ -56,6 +78,7 @@ uqm_new_game (void)
     g_uqm.star_index = NO_STAR_INDEX;
     g_uqm.seed = 12345;                 /* random.c's first seed */
     g_uqm.autopilot_x = g_uqm.autopilot_y = NO_AUTOPILOT;
+    grp_init_info ();
 
     InitGameClock ();
     AddInitialGameEvents ();

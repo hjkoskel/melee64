@@ -13,6 +13,11 @@
 ;  unp_needn (lenhi * 256 + lenlo bytes), which return once they are
 ;  there (X, Y kept).
 ;
+;  With UNP_SEGS defined the stream may have more segments (tools/pack.py
+;  --hi): the marker gamma(257) in place of the end's gamma(256), then a
+;  whole byte, the page the next segment goes to, unpacked from there with
+;  no bits left over and its own history.
+;
 .macro GETBIT                       ; the next bit to C
         asl bitbuf
         bne :+
@@ -108,7 +113,24 @@ next:   ldy #0
 
 match:  jsr gamma                   ; offset high byte + 1 (256: the end)
         lda lenhi
+.ifdef UNP_SEGS
+        beq @off
+        lda lenlo                   ; 256: the end; 257: the next segment
+        beq unp_done
+.ifdef UNP_STREAM
+        jsr unp_need1
+.endif
+        lda (src),y                 ; its page (Y = 0)
+        sta dst+1
+        sty dst
+        inc src
+        bne :+
+        inc src+1
+:       jmp unpack
+@off:
+.else
         bne unp_done
+.endif
         ldx lenlo
         dex
         stx cp+1                    ; (the high byte, for now)
@@ -130,7 +152,16 @@ match:  jsr gamma                   ; offset high byte + 1 (256: the end)
         inc lenlo
         bne :+
         inc lenhi
-:       jsr copy
+:
+.ifdef UNP_SEGS
+        lda #$35                    ; a match reads what it wrote, which
+        sta $01                     ; above $E000 (--ent) is the RAM under
+        jsr copy                    ; the KERNAL (IRQs are off; the
+        lda #$36                    ; loader's $01 back after)
+        sta $01
+.else
+        jsr copy
+.endif
         lda dst+1                   ; (never 0)
         bne next
-unp_done:                           ; the end: the includer's code goes on
+unp_done:                          ; the end: the includer's code goes on

@@ -114,6 +114,8 @@ ActivateStarShip (ph_u8 which_ship, ph_i16 state)
             return which_ship;
         case CHECK_ALLIANCE:
             return f->allied_state;
+        case FEASIBILITY_STUDY:
+            return MAX_BUILT_SHIPS;     /* no escorts yet (the starbase) */
         case SET_ALLIED:
         case SET_NOT_ALLIED:
             if (f->allied_state != DEAD_GUY)
@@ -123,7 +125,8 @@ ActivateStarShip (ph_u8 which_ship, ph_i16 state)
     return 0;
 }
 
-/* UQM's square_root (libs/math/sqrt.c) */
+/* UQM's square_root (libs/math/sqrt.c; the C64's: sqrt_c64.s) */
+#ifndef __CC65__
 ph_u16
 square_root (ph_u32 value)
 {
@@ -184,6 +187,7 @@ square_root (ph_u32 value)
     }
     return 0;
 }
+#endif
 
 /* --- units.h: logical and universe coordinates ---------------------- */
 
@@ -263,6 +267,7 @@ LOGY_TO_UNIVERSE (ph_i32 ly)
             + (LOG_UNITS_Y >> 1)) / LOG_UNITS_Y);
 }
 
+#if !defined (PRG_SOLARSYS) || defined (SS_RCHK)  /* (SOLARSYS: its check) */
 ph_i32
 UNIVERSE_TO_LOGX (ph_i16 ux)
 {
@@ -274,7 +279,9 @@ UNIVERSE_TO_LOGX (ph_i16 ux)
     return ((ph_i32) ux * LOG_UNITS_X + (UNIVERSE_UNITS_X >> 1))
             / UNIVERSE_UNITS_X;
 }
+#endif
 
+#if !defined (PRG_SOLARSYS) || defined (SS_RCHK)  /* (SOLARSYS: its check) */
 ph_i32
 UNIVERSE_TO_LOGY (ph_i16 uy)
 {
@@ -289,6 +296,7 @@ UNIVERSE_TO_LOGY (ph_i16 uy)
     return ((ph_i32) (MAX_Y_UNIVERSE - uy) * LOG_UNITS_Y
             + (UNIVERSE_UNITS_Y >> 1)) / UNIVERSE_UNITS_Y;
 }
+#endif
 
 /* --- libs/math/random.c --------------------------------------------- */
 
@@ -297,22 +305,29 @@ UNIVERSE_TO_LOGY (ph_i16 uy)
 #define RAND_Q 127773uL
 #define RAND_R 2836u
 
+#ifdef __CC65__
+/* rand_c64.s: the step below, in assembler */
+ph_u32 __fastcall__ tfb_step (ph_u32 s);
+#endif
+
 ph_u32
 TFB_Random (void)
 {
     ph_u32 s = g_uqm.seed;
 
+#ifdef __CC65__
+    s = tfb_step (s);               /* (all of it) */
+#else
     s = RAND_A * (s % RAND_Q) - RAND_R * (s / RAND_Q);
-#ifndef __CC65__
     /* UQM's DWORD wraps at 32 bits (the C64's long does): the host's
      * unsigned long may be wider (LP64), the "negative" case then is
      * not UQM's */
     s &= 0xFFFFFFFFuL;
-#endif
     if (s > RAND_M)
         s -= RAND_M;
     else if (!s)
         s = 1;
+#endif
     g_uqm.seed = s;
 #ifdef RNG_LOG
     {

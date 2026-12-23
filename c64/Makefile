@@ -270,7 +270,7 @@ vice-test: melee64.prg
 #
 #   make prgs       the resident block, the boot file and the programs,
 #                   with each program's free RAM
-RES_BASE    = 0xB300
+RES_BASE    = 0xB200
 PRG_FLAGS   = -t c64 -C prg.cfg -Ors -I.
 # assembled and linked with ld65 alone (no C library), failing on a warning
 ASLINK      = sh tools/aslink.sh
@@ -283,13 +283,17 @@ BATTLE_SRC  = game/crt0_prg.s $(filter-out game/menu64.c,$(C64_SRC))
 prgs: boot.prg melee.pk battle.pk
 
 res.bin: game/res_c64.s game/unpack.inc res.cfg tools/aslink.sh
+	$(ASLINK) res.cfg $@ game/res_c64.s -D RES_PRGS=2
+resuqm.bin: game/res_c64.s game/unpack.inc res.cfg tools/aslink.sh
 	$(ASLINK) res.cfg $@ game/res_c64.s
 
-drive.bin: game/drive1541.s drive.cfg tools/aslink.sh
-	$(ASLINK) drive.cfg $@ game/drive1541.s
+drive.bin: game/drive.s drive.cfg tools/aslink.sh
+	$(ASLINK) drive.cfg $@ game/drive.s -D DRIVE=1541
+drive81.bin: game/drive.s drive.cfg tools/aslink.sh
+	$(ASLINK) drive.cfg $@ game/drive.s -D DRIVE=1581
 
 boot.prg: game/boot_c64.s res.bin drive.bin boot.cfg tools/aslink.sh
-	$(ASLINK) boot.cfg $@ game/boot_c64.s -D FIRST_PRG=0
+	$(ASLINK) boot.cfg $@ game/boot_c64.s -D FIRST_PRG=0 -D DRIVE=1541
 
 # the boot file as it goes on the disk: packed (a self-unpacking program)
 bootp.prg: boot.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
@@ -337,7 +341,7 @@ vice-switch-kernal: melee64_switch.d64
 	SW_LIMIT_S=11 sh tools/viceswitch.sh melee64_switch.d64 +drive8truedrive -trapdevice8
 
 %.pk: %.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
-	$(PYTHON) tools/pack.py --stream $(RES_BASE) $< $@
+	$(PYTHON) tools/pack.py --stream $(RES_BASE) --hi --ent $< $@
 
 # --- UQM64 (C64FULLUQMPORT.md): the full game ----------------------------
 #
@@ -352,13 +356,17 @@ vice-switch-kernal: melee64_switch.d64
 #   make vice-ev        C64: the port's events against the host's
 #   make vice-starmap   C64: the starmap's renders against the host's
 #                       (-prof: and the cycles of sm_draw's parts)
-#   make uqm-data       data/state64.h, stars64.h, fleet64.h, tiny64.h
-#                       anew from ../uqm
+#   make uqm-data       data/state64.h, stars64.h, plan64.h, fleet64.h,
+#                       tiny64.h anew from ../uqm
 UQM_DIR     = ../uqm
 UQM_ASM     = game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
-              game/music_c64.s game/keys_c64.s game/kbd_c64.s game/bm_c64.s
+              game/music_c64.s game/keys_c64.s game/kbd_c64.s game/bm_c64.s \
+              game/rand_c64.s game/sqrt_c64.s
 GSTATE_SRC  = game/gstate64.c game/gnew64.c game/clock64.c game/gameev64.c
-UQM_DATA    = data/state64.h data/stars64.h data/fleet64.h data/tiny64.h
+# the solar systems' generators (tools/sysoracle checks them)
+SYS_SRC     = game/sysgen64.c game/sysspec64.c game/plan64.c game/grp64.c
+UQM_DATA    = data/state64.h data/stars64.h data/fleet64.h data/tiny64.h \
+              data/plan64.h
 STARMAP_SRC = game/main_starmap.c game/starmap64.c game/stars64.c \
               game/bitmap64.c game/input_c64.c $(GSTATE_SRC) $(UQM_ASM)
 
@@ -382,6 +390,97 @@ starmap_p.prg: $(STARMAP_SRC) game/smtest64.c $(GAME_HDR) $(UQM_DATA) prg.cfg
 	    $(STARMAP_SRC) game/smtest64.c
 	@rm -f game/*.o *.o
 
+# SOLARSYS (C64FULLUQMPORT.md §7.6): a solar system's flight.  The
+# physics in C (PH_C), as HYPER's.  No star table (STARS64_CUR): the
+# system's star comes in the game state (HYPER's uqm_set_star).  The
+# orbit is ORBIT's (SS_FLIGHT: the generators' flight parts alone).
+# The special systems' generators are overlays (SS_OVL_MAIN;
+# ssovl/ssfl1..6, tools/mkssovl.sh), loaded into $C800-$CAFF when a
+# system needs one ($C400: the flagship's sprites, the check's record
+# instead; $CB00-$CFFF: the IP groups' arrays, prg.cfg SSRAM); the loader
+# (RESIDENT) saves its 768 bytes at the bitmap's start (DISK_SAVE),
+# which the new system's view draws over
+SS_SRC      = game/ss64.c game/ipgrp64.c game/ssr64.c game/ipdraw64.c game/ip64.c \
+              game/grpinit64.c $(SYS_SRC)
+SOLARSYS_SRC = game/main_solarsys.c $(SS_SRC) game/physics64.c \
+              game/bitmap64.c game/input_c64.c \
+              $(filter-out game/gnew64.c,$(GSTATE_SRC)) \
+              game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
+              game/keys_c64.s game/bm_c64.s game/rand_c64.s \
+              game/phys_c64.s game/disk_c64.s game/io_c64.s game/sqrt_c64.s \
+              game/sine_c64.s
+SS_DATA     = $(UQM_DATA) data/ip64.h data/ipicon64.h data/ssstar64.h
+# (IP64_MASK_IO, PLAN64_IO, IO_STAGE: the masks and the planet data in
+# the RAM under the I/O, prg.cfg IODATA; the file's part for it:
+# solarsys*.prg.hi.  The entry code: ENTRY, solarsys*.prg.ent)
+SS_FLAGS    = -DPRG_SOLARSYS -DPH_C -DPH_SINE_ASM -DSTARS64_CUR -DSS_FLIGHT \
+              -DIP64_MASK_IO -DPLAN64_IO
+SS_ASFLAGS  = --asm-define BM_XOR --asm-define NO_BATTLE --asm-define NO_MUSIC --asm-define NO_STARMAP \
+              --asm-define RESIDENT --asm-define DISK_SAVE=0xE000
+SS_IOFLAGS  = --asm-define IO_STAGE
+SS_OVL_DEP  = game/sysspec64.c game/sysgen64.h game/ssovl_c64.s ssovl.cfg \
+              tools/mkssovl.sh tools/mksyms.py
+
+solarsys.prg: $(SOLARSYS_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg
+	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN $(SS_ASFLAGS) $(SS_IOFLAGS) \
+	    -m solarsys.map -Ln solarsys.lbl -o $@ $(SOLARSYS_SRC)
+	@rm -f game/*.o *.o
+	@$(PYTHON) tools/prginfo.py $@ solarsys.map $(RES_BASE)
+# its overlays, linked against its labels
+ssovl/ssfl1: solarsys.prg $(SS_OVL_DEP)
+	sh tools/mkssovl.sh solarsys.lbl ssovl ssfl 0xC800 0x300 $(SS_FLAGS)
+
+# the flight check (SS_RCHK: game/sstest64.c instead of the player;
+# SS_NO_EVENTS: the game's events do nothing, as test_solarsys's: they
+# are vice-ev's, and the program has no room for them)
+solarsys_t.prg: $(SOLARSYS_SRC) game/sstest64.c $(GAME_HDR) $(SS_DATA) \
+                prg.cfg
+	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN -DSS_RCHK -DSS_NO_EVENTS $(SS_XFLAGS) \
+	    $(SS_ASFLAGS) $(SS_IOFLAGS) -m solarsys_t.map -Ln solarsys_t.lbl -o $@ $(SOLARSYS_SRC) \
+	    game/sstest64.c game/gnew64.c
+	@rm -f game/*.o *.o
+	@$(PYTHON) tools/prginfo.py $@ solarsys_t.map $(RES_BASE)
+# its entry code again for each system it visits (game/sstest64.c: the
+# flight's drawing takes its RAM): a PRG for disk_load
+solarsys_t.ent.prg: solarsys_t.prg
+	$(PYTHON) -c "import sys; d = open('solarsys_t.prg.ent', 'rb').read(); \
+	    open('$@', 'wb').write(bytes([0, 0xE3]) + d)"
+ssovl_t/ssfl1: solarsys_t.prg $(SS_OVL_DEP)
+	sh tools/mkssovl.sh solarsys_t.lbl ssovl_t ssfl 0xC800 0x300 $(SS_FLAGS)
+
+# ORBIT (C64FULLUQMPORT.md §7.6): the orbit of the world SOLARSYS left,
+# its conversations, the planet report (later the scans, the lander).
+# The whole generators: overlays orovl/ssgen1..6 in $C400-$CFFF
+OR_SRC      = game/orbit64.c game/orbr64.c game/side64.c game/ipdraw64.c game/ip64.c \
+              $(SYS_SRC)
+ORBIT_SRC   = game/main_orbit.c $(OR_SRC) game/physics64.c game/bitmap64.c \
+              game/input_c64.c \
+              $(filter-out game/gnew64.c,$(GSTATE_SRC)) \
+              game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
+              game/keys_c64.s game/kbd_c64.s game/bm_c64.s game/rand_c64.s \
+              game/phys_c64.s game/disk_c64.s game/io_c64.s game/sqrt_c64.s
+# (as SOLARSYS's: the masks and the planet data under the I/O, the
+# file's part orbit*.prg.hi)
+OR_FLAGS    = -DPRG_ORBIT -DPH_C -DSTARS64_CUR -DIP64_MASK_IO -DPLAN64_IO
+
+orbit.prg: $(ORBIT_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg
+	$(CL65) $(PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN $(SS_ASFLAGS) $(SS_IOFLAGS) \
+	    -m orbit.map -Ln orbit.lbl -o $@ $(ORBIT_SRC)
+	@rm -f game/*.o *.o
+	@$(PYTHON) tools/prginfo.py $@ orbit.map $(RES_BASE)
+orovl/ssgen1: orbit.prg $(SS_OVL_DEP)
+	sh tools/mkssovl.sh orbit.lbl orovl ssgen 0xC400 0xC00 $(OR_FLAGS)
+
+# the orbit check (OR_RCHK: game/ortest64.c instead of the player)
+orbit_t.prg: $(ORBIT_SRC) game/ortest64.c $(GAME_HDR) $(SS_DATA) prg.cfg
+	$(CL65) $(PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN -DOR_RCHK $(SS_ASFLAGS) $(SS_IOFLAGS) \
+	    -m orbit_t.map -Ln orbit_t.lbl -o $@ $(ORBIT_SRC) \
+	    game/ortest64.c game/gnew64.c
+	@rm -f game/*.o *.o
+	@$(PYTHON) tools/prginfo.py $@ orbit_t.map $(RES_BASE)
+orovl_t/ssgen1: orbit_t.prg $(SS_OVL_DEP)
+	sh tools/mkssovl.sh orbit_t.lbl orovl_t ssgen 0xC400 0xC00 $(OR_FLAGS)
+
 # HYPER (C64FULLUQMPORT.md §7.3, §7.4): hyperspace and QuasiSpace.  The
 # physics in C (PH_C): math_c64.s would bring MELEE's battle with it
 #
@@ -398,11 +497,11 @@ HYPER_SRC   = game/main_hyper.c game/hyper64.c game/hyrender64.c \
               game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
               game/keys_c64.s game/kbd_c64.s \
               game/disk_c64.s game/hyaddr_c64.s game/hyr_c64.s \
-              game/hy_c64.s game/sqrt_c64.s game/phys_c64.s
+              game/hy_c64.s game/sqrt_c64.s game/phys_c64.s game/rand_c64.s
 HYPER_DATA  = $(UQM_DATA) data/hyper64.h
 HYPER_FLAGS = -t c64 -C hyper.cfg -Ors -I. -DPRG_HYPER -DPH_C \
               --asm-define NO_BATTLE --asm-define NO_MUSIC \
-              --asm-define RESIDENT \
+              --asm-define RESIDENT --asm-define RAND_HI \
               --asm-define DISK_SAVE=0xC000
 
 # $(1): the program, $(2): extra C flags, $(3): extra sources
@@ -433,20 +532,35 @@ hyper_t.prg: $(HYPER_SRC) $(HYPER_HI) game/hytest64.c $(GAME_HDR) \
 hyper_t_spr.prg hyper_t_hi.prg: hyper_t.prg
 
 # the boot that starts HYPER (PRG_ID_HYPER), packed; and one that starts
-# STARMAP (PRG_ID_STARMAP) for the starmap's checks
-uqmboot.prg: game/boot_c64.s res.bin drive.bin boot.cfg tools/aslink.sh
-	$(ASLINK) boot.cfg $@ game/boot_c64.s -D FIRST_PRG=3
+# STARMAP (PRG_ID_STARMAP) for the starmap's checks.  UQM64's disks are
+# D81s: their boots have the 1581's fast loader (MELEE64's D64, the
+# 1541's).
+uqmboot.prg: game/boot_c64.s resuqm.bin drive81.bin boot.cfg tools/aslink.sh
+	$(ASLINK) boot.cfg $@ game/boot_c64.s -D FIRST_PRG=3 -D DRIVE=1581 -D UQM=1
 uqmbootp.prg: uqmboot.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
 	$(PYTHON) tools/pack.py uqmboot.prg $@
-uqmbsm.prg: game/boot_c64.s res.bin drive.bin boot.cfg tools/aslink.sh
-	$(ASLINK) boot.cfg $@ game/boot_c64.s -D FIRST_PRG=2
+uqmbsm.prg: game/boot_c64.s resuqm.bin drive81.bin boot.cfg tools/aslink.sh
+	$(ASLINK) boot.cfg $@ game/boot_c64.s -D FIRST_PRG=2 -D DRIVE=1581 -D UQM=1
 uqmbsmp.prg: uqmbsm.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
 	$(PYTHON) tools/pack.py uqmbsm.prg $@
+# ... SOLARSYS's and ORBIT's for their checks
+uqmbss.prg: game/boot_c64.s resuqm.bin drive81.bin boot.cfg tools/aslink.sh
+	$(ASLINK) boot.cfg $@ game/boot_c64.s -D FIRST_PRG=4 -D DRIVE=1581 -D UQM=1
+uqmbor.prg: game/boot_c64.s resuqm.bin drive81.bin boot.cfg tools/aslink.sh
+	$(ASLINK) boot.cfg $@ game/boot_c64.s -D FIRST_PRG=5 -D DRIVE=1581 -D UQM=1
+uqmbssp.prg: uqmbss.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
+	$(PYTHON) tools/pack.py uqmbss.prg $@
+uqmborp.prg: uqmbor.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
+	$(PYTHON) tools/pack.py uqmbor.prg $@
 
+# the special-generator overlays: SOLARSYS's flight parts, ORBIT's whole
+SS_OVLS  = $(foreach g,1 2 3 4 5 6,ssfl$(g)=ssovl/ssfl$(g))
+OR_OVLS  = $(foreach g,1 2 3 4 5 6,ssgen$(g)=orovl/ssgen$(g))
 UQM_PRGS = hyper=hyper.pk hyspr=hyper_spr.prg hyhi=hyper_hi.prg \
-           starmap=starmap.pk
+           starmap=starmap.pk solarsys=solarsys.pk orbit=orbit.pk \
+           $(SS_OVLS) $(OR_OVLS)
 uqm64.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg starmap.pk \
-           tools/mkd81.sh
+           solarsys.pk ssovl/ssfl1 orbit.pk orovl/ssgen1 tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmbootp.prg $(UQM_PRGS)
 uqm64: uqm64.d81
 uqm64_t.d81: uqmbsmp.prg starmap_t.pk tools/mkd81.sh
@@ -457,6 +571,44 @@ uqm64_h.d81: uqmbootp.prg hyper_t.pk hyper_t_spr.prg hyper_t_hi.prg \
              tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmbootp.prg hyper=hyper_t.pk \
 	    hyspr=hyper_t_spr.prg hyhi=hyper_t_hi.prg
+
+# the trip (vice-trip): a new game from the boot, SOLARSYS (SS_TRIP)
+# flying to the Moon by itself, ORBIT (OR_TRIP) not waiting, out of Sol
+solarsys_trip.prg: $(SOLARSYS_SRC) game/sstrip64.c $(GAME_HDR) $(SS_DATA) \
+                   prg.cfg
+	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN -DSS_TRIP $(SS_ASFLAGS) $(SS_IOFLAGS) \
+	    -m solarsys_trip.map -Ln solarsys_trip.lbl -o $@ $(SOLARSYS_SRC) \
+	    game/sstrip64.c
+	@rm -f game/*.o *.o
+	@$(PYTHON) tools/prginfo.py $@ solarsys_trip.map $(RES_BASE)
+ssovl_trip/ssfl1: solarsys_trip.prg $(SS_OVL_DEP)
+	sh tools/mkssovl.sh solarsys_trip.lbl ssovl_trip ssfl 0xC800 0x300 $(SS_FLAGS)
+orbit_trip.prg: $(ORBIT_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg
+	$(CL65) $(PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN -DOR_TRIP $(SS_ASFLAGS) $(SS_IOFLAGS) \
+	    -m orbit_trip.map -Ln orbit_trip.lbl -o $@ $(ORBIT_SRC)
+	@rm -f game/*.o *.o
+	@$(PYTHON) tools/prginfo.py $@ orbit_trip.map $(RES_BASE)
+orovl_trip/ssgen1: orbit_trip.prg $(SS_OVL_DEP)
+	sh tools/mkssovl.sh orbit_trip.lbl orovl_trip ssgen 0xC400 0xC00 $(OR_FLAGS)
+uqm64_trip.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg \
+                solarsys_trip.pk ssovl_trip/ssfl1 orbit_trip.pk \
+                orovl_trip/ssgen1 tools/mkd81.sh
+	sh tools/mkd81.sh $@ uqmbootp.prg hyper=hyper.pk hyspr=hyper_spr.prg \
+	    hyhi=hyper_hi.prg solarsys=solarsys_trip.pk orbit=orbit_trip.pk \
+	    $(subst ssovl/,ssovl_trip/,$(SS_OVLS)) \
+	    $(subst orovl/,orovl_trip/,$(OR_OVLS))
+vice-trip: uqm64_trip.d81
+	sh tools/vicetrip.sh uqm64_trip.d81
+
+# the flight's and the orbit's checks (vice-solarsys, vice-orbit)
+uqm64_s.d81: uqmbssp.prg solarsys_t.pk solarsys_t.ent.prg ssovl_t/ssfl1 \
+             tools/mkd81.sh
+	sh tools/mkd81.sh $@ uqmbssp.prg solarsys=solarsys_t.pk \
+	    ssent=solarsys_t.ent.prg \
+	    $(subst ssovl/,ssovl_t/,$(SS_OVLS))
+uqm64_o.d81: uqmborp.prg orbit_t.pk orovl_t/ssgen1 tools/mkd81.sh
+	sh tools/mkd81.sh $@ uqmborp.prg orbit=orbit_t.pk \
+	    $(subst orovl/,orovl_t/,$(OR_OVLS))
 
 run-uqm64: uqm64.d81
 	x64sc -pal -drive8type 1581 -autostart uqm64.d81
@@ -483,6 +635,91 @@ evuqm: $(EV_DIR)/evhost.c $(EV_DIR)/evrun.c $(EV_DIR)/evuqm.c \
 	    $(UQM_DIR)/src/uqm/gameev.c $(UQM_DIR)/src/uqm/displist.c \
 	    $(UQM_DIR)/src/libs/math/sqrt.c
 
+# the solar system oracle (tools/sysoracle/sysside.h)
+SYS_DIR      = tools/sysoracle
+SYS_PORT_SRC = $(SYS_DIR)/sysrun.c $(SYS_DIR)/sysport.c $(EV_DIR)/evrun.c \
+               $(EV_DIR)/evport.c $(GSTATE_SRC) $(SYS_SRC) \
+               game/physics64.c game/stars64.c \
+               game/ss64.c game/ipgrp64.c game/grpinit64.c game/ip64.c game/ipdraw64.c \
+               game/bitmap64.c game/side64.c
+SYS_DEP      = $(SYS_DIR)/sysside.h game/sysgen64.h game/side64.h $(EV_DEP)
+UQM_GEN      = $(UQM_DIR)/src/uqm/planets/generate
+
+sysport: $(SYS_PORT_SRC) $(SYS_DEP)
+	$(CC) $(C89FLAGS) -I$(EV_DIR) -I$(SYS_DIR) -o $@ $(SYS_PORT_SRC)
+# lander.c's CreatureData alone (lander.c needs the graphics)
+sys_creature.c: $(UQM_DIR)/src/uqm/planets/lander.c
+	{ echo '#include "planets/lifeform.h"'; \
+	  sed -n '/^const LIFEFORM_DESC CreatureData\[\] =/,/^};/p' $<; } > $@
+sysuqm: $(SYS_DIR)/sysrun.c $(SYS_DIR)/sysuqm.c $(EV_DIR)/evrun.c \
+        $(EV_DIR)/evuqm.c $(EV_DIR)/evfleet.c $(SYS_DIR)/syscrew.c $(SYS_DEP) \
+        sys_creature.c
+	$(CC) -w -O1 -I$(EV_DIR)/stub -I$(UQM_DIR)/src -I$(UQM_DIR)/src/uqm \
+	    -I. -I$(EV_DIR) -I$(SYS_DIR) \
+	    -DUQM_CONTENT=\"$(UQM_DIR)/content\" -o $@ \
+	    $(SYS_DIR)/sysrun.c $(SYS_DIR)/sysuqm.c $(EV_DIR)/evrun.c \
+	    $(EV_DIR)/evuqm.c $(EV_DIR)/evfleet.c $(UQM_DIR)/src/uqm/clock.c \
+	    $(UQM_DIR)/src/uqm/gameev.c $(UQM_DIR)/src/uqm/displist.c \
+	    $(UQM_DIR)/src/libs/math/sqrt.c $(UQM_DIR)/src/libs/math/random.c \
+	    $(UQM_DIR)/src/uqm/plandata.c $(UQM_DIR)/src/uqm/trans.c \
+	    $(UQM_DIR)/src/uqm/gendef.c $(UQM_DIR)/src/uqm/planets/orbits.c \
+	    $(UQM_DIR)/src/uqm/planets/calc.c \
+	    $(UQM_DIR)/src/uqm/planets/surface.c $(UQM_GEN)/*.c \
+	    $(UQM_DIR)/src/uqm/grpinfo.c $(UQM_DIR)/src/uqm/state.c \
+	    $(UQM_DIR)/src/uqm/ipdisp.c $(UQM_DIR)/src/uqm/velocity.c \
+	    $(SYS_DIR)/syscrew.c sys_creature.c
+
+# every star's system the same on both sides, in a new game, at the end
+# of each event scenario and in random states (rN: the new game's with
+# the game state, the fleets and the nodes taken from seed N), the
+# conversations' ships destroyed (k) or not (s); the diff shows the
+# first difference, the CRCs go to $(SYS_DIR)/expect.txt
+SYS_FUZZ = 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16
+SYS_RUNS = new $(EV_SCEN) $(SYS_FUZZ:%=r%)
+syscheck: sysuqm sysport $(EV_BINS)
+	@rm -f sys_pool.txt
+	@for m in k s; do for s in $(SYS_RUNS); do \
+	    a=; [ $$m = s ] && a=-s; \
+	    case $$s in new) b= ;; r*) b="-r $${s#r}" ;; *) b=ev_$$s.bin ;; esac; \
+	    ./sysuqm -p -g $$a $$b > sys_$$s$$m.uqm 2>/dev/null; \
+	    ./sysport -p -g $$a $$b > sys_$$s$$m.port 2>>sys_pool.txt; \
+	    diff sys_$$s$$m.uqm sys_$$s$$m.port | head -20; \
+	    cmp -s sys_$$s$$m.uqm sys_$$s$$m.port || exit 1; \
+	    echo "$$s $$m $$(tail -1 sys_$$s$$m.port)"; \
+	 done; done > sys_now.txt
+	@mv sys_now.txt $(SYS_DIR)/expect.txt
+	@cat $(SYS_DIR)/expect.txt
+	@sort -n -k 6 sys_pool.txt | tail -1
+	@echo "syscheck: the port's solar systems and IP groups are UQM's ($(words $(SYS_RUNS)) states x 2)"
+
+# the generator on the C64 (tools/vicesys.sh): a new game's 502 systems,
+# every world, both modes, as the host's; and the cycles they take.  The
+# game state at $C000 (no resident block here), the program below it with
+# a 1.5 KB C stack; no IP groups (game/grp64.c: they change no world, as
+# the host's sysport built with -DSYS_NO_GROUPS shows; the C64's groups
+# are checked by vice-solarsys)
+SYSTEST_SRC = $(SYS_DIR)/systest64.c $(SYS_DIR)/sysport.c $(EV_DIR)/evrun.c \
+              $(EV_DIR)/evport.c $(GSTATE_SRC) \
+              $(filter-out game/grp64.c,$(SYS_SRC)) game/physics64.c \
+              game/stars64.c game/phys_c64.s game/rand_c64.s game/sqrt_c64.s
+systest.prg: $(SYSTEST_SRC) $(SYS_DEP)
+	$(CL65) -t c64 -Ors -I. -I$(EV_DIR) -I$(SYS_DIR) -DSTARS64_NO_NAMES \
+	    -DPH_C -DSYS_NO_GROUPS -DSYS_NO_SIDE -DUQM_GAME_AT=0xC000 \
+	    -Wl -D,__HIMEM__=0xC000 -Wl -D,__STACKSIZE__=0x600 \
+	    -m systest.map -Ln systest.lbl -o $@ $(SYSTEST_SRC)
+	@rm -f game/*.o $(SYS_DIR)/*.o $(EV_DIR)/*.o
+vice-sys: systest.prg sysport
+	sh tools/vicesys.sh systest.prg ./sysport
+
+# game/rand_c64.s against TFB_Random's C, edge seeds and 40000 others
+randtest: $(SYS_DIR)/randtest64.c
+	$(CC) $(C89FLAGS) -o $@ $<
+randtest.prg: $(SYS_DIR)/randtest64.c game/rand_c64.s
+	$(CL65) -t c64 -Ors -o $@ $^
+	@rm -f game/*.o $(SYS_DIR)/*.o
+vice-rand: randtest.prg randtest
+	sh tools/vicerand.sh randtest.prg ./randtest
+
 # every day of every scenario the same on both sides (the diff shows the
 # first difference); the hashes go to $(EV_DIR)/expect.txt
 evcheck: evuqm evport $(EV_BINS)
@@ -506,12 +743,13 @@ evexpect: evport $(EV_BINS)
 evscen.h: $(EV_SCEN:%=$(EV_DIR)/scen/%.txt) $(EV_DIR)/evscen.py
 	$(PYTHON) $(EV_DIR)/evscen.py --header $@ \
 	    $(EV_SCEN:%=$(EV_DIR)/scen/%.txt)
-evtest.prg: $(EV_DIR)/evc64.c $(EV_DIR)/fletch_c64.s $(EV_PORT_SRC) evscen.h \
+evtest.prg: $(EV_DIR)/evc64.c $(EV_DIR)/fletch_c64.s game/rand_c64.s \
+            $(EV_PORT_SRC) evscen.h \
             $(EV_DEP)
 	$(CL65) -t c64 -Ors -I. -I$(EV_DIR) -DEV_TIMING \
-	    -Wl -D,__HIMEM__=0xBA00 -m evtest.map -Ln evtest.lbl -o $@ \
+	    -Wl -D,__HIMEM__=0xB6E0 -m evtest.map -Ln evtest.lbl -o $@ \
 	    $(EV_DIR)/evc64.c $(EV_DIR)/evrun.c $(EV_DIR)/evport.c \
-	    $(EV_DIR)/fletch_c64.s $(GSTATE_SRC)
+	    $(EV_DIR)/fletch_c64.s game/rand_c64.s game/sqrt_c64.s $(GSTATE_SRC)
 	@rm -f game/*.o *.o $(EV_DIR)/*.o
 vice-ev: evtest.prg evport $(EV_BINS)
 	sh $(EV_DIR)/vice-ev.sh evtest.prg evtest.lbl ./evport $(EV_BINS)
@@ -547,13 +785,36 @@ HY_SEG ?= 1
 vice-hyper-prof:
 	sh tools/hyprof.sh $(HY_SEG)
 
-uqm-test: evexpect test_starmap test_hyper
+SSTEST_C    = game/ip64.c game/ipdraw64.c game/bitmap64.c game/stars64.c \
+              game/physics64.c $(SYS_SRC) $(GSTATE_SRC)
+SSTEST_SRC  = test_solarsys.c game/sstest64.c game/ss64.c game/ipgrp64.c game/ssr64.c \
+              game/grpinit64.c $(SSTEST_C)
+ORTEST_SRC  = test_orbit.c game/ortest64.c game/orbit64.c game/orbr64.c game/side64.c \
+              $(SSTEST_C)
+test_solarsys: $(SSTEST_SRC) $(GAME_HDR) $(SS_DATA)
+	$(CC) $(C89FLAGS) -DSS_NO_EVENTS -o $@ $(SSTEST_SRC)
+test_orbit: $(ORTEST_SRC) $(GAME_HDR) $(SS_DATA)
+	$(CC) $(C89FLAGS) -o $@ $(ORTEST_SRC)
+SCTEST_SRC  = test_ssscale.c game/ss64.c game/ipgrp64.c game/grpinit64.c $(SSTEST_C)
+test_ssscale: $(SCTEST_SRC) $(GAME_HDR) $(SS_DATA)
+	$(CC) $(C89FLAGS) -o $@ $(SCTEST_SRC)
+vice-solarsys: uqm64_s.d81 test_solarsys
+	SS_ADDR=c400 sh tools/vicess.sh ss uqm64_s.d81 solarsys_t.lbl ./test_solarsys
+vice-orbit: uqm64_o.d81 test_orbit
+	sh tools/vicess.sh or uqm64_o.d81 orbit_t.lbl ./test_orbit
+
+uqm-test: evexpect test_starmap test_hyper test_solarsys test_orbit \
+          test_ssscale
+	./test_ssscale
 	./test_starmap
 	./test_hyper
+	./test_solarsys | tail -1
+	./test_orbit | tail -1
 
 uqm-data:
 	$(PYTHON) tools/mkstate.py $(UQM_DIR) data/state64.h --check
 	$(PYTHON) tools/mkstars.py $(UQM_DIR) data/stars64.h
+	$(PYTHON) tools/mkplan.py $(UQM_DIR) data/plan64.h
 	$(PYTHON) tools/mkfleet.py $(UQM_DIR) data/fleet64.h
 	$(PYTHON) tools/mktiny.py $(UQM_DIR)/content/base data/tiny64.h
 	/usr/bin/python3 tools/mkhyper.py $(UQM_DIR)/content/base data/hyper64.h
@@ -567,8 +828,9 @@ font:
 	$(PYTHON) tools/mkfont64.py data/font64.h
 
 clean:
+	rm -f *.prg.hi *.prg.ent
 	rm -rf $(SAN_DIR)
-	rm -f res.bin res.o drive.bin boot.prg bootp.prg melee.prg battle.prg melee.pk battle.pk \
+	rm -f res.bin resuqm.bin res.o drive.bin drive81.bin boot.prg bootp.prg melee.prg battle.prg melee.pk battle.pk \
 	      melee.map melee.lbl battle.map battle.lbl melee_t.* battle_t.* \
 	      melee64_switch.d64 vice_switch.png
 	rm -f starmap.prg starmap_t.prg starmap.pk starmap_t.pk starmap.map \

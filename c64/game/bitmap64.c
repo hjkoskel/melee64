@@ -22,7 +22,14 @@ ph_u8 bm_bitmap_mem[8000];
 ph_u8 bm_screen_mem[1000];
 #endif
 
+/* (the C64: in $0200-$06FF, LOWBSS, free in the bitmap programs) */
+#ifdef __CC65__
+#pragma bss-name (push, "LOWBSS")
+#endif
 ph_u8 bm_prio[BM_COLS * BM_ROWS];
+#ifdef __CC65__
+#pragma bss-name (pop)
+#endif
 ph_i16 bm_x0, bm_x1 = BM_WIDTH, bm_y0, bm_y1 = BM_HEIGHT;
 
 /* each cell row's first byte in the bitmap and in the screen matrix */
@@ -114,6 +121,68 @@ bm_plot (ph_i16 x, ph_i16 y)
             + ((ph_u8) y & 7)] |= bit[(ph_u8) x & 7];
 }
 
+#if !defined (__CC65__) || defined (PRG_SOLARSYS)  /* (the IP groups') */
+#ifdef __CC65__
+#pragma static-locals (push, on)
+#endif
+void
+bm_xor_row (ph_i16 x, ph_i16 y, ph_u16 bits)
+{
+    ph_i16 d;
+
+    if (y < bm_y0 || y >= bm_y1)
+        return;
+    if (x >= bm_x0 && x <= (ph_i16) (bm_x1 - 16) && x < 256)
+        goto in;                    /* (all 16 in the clip) */
+    d = (ph_i16) (bm_x0 - x);       /* the pixels left of the clip */
+    if (d > 0)
+    {
+        if (d >= 16)
+            return;
+        bits &= (ph_u16) (0xFFFFu >> d);
+    }
+    d = (ph_i16) (bm_x1 - x);       /* right of it */
+    if (d < 16)
+    {
+        if (d <= 0)
+            return;
+        bits &= (ph_u16) ~(0xFFFFu >> d);
+    }
+    if (x < 0)
+    {   /* (those pixels are gone) */
+        bits = (ph_u16) (bits << -x);
+        x = 0;
+    }
+    if (!bits || x > 255)
+        return;
+in:
+    bm_dx = (ph_u8) x;
+    bm_dy = (ph_u8) y;
+    bm_l0 = (ph_u8) (bits >> 8);
+    bm_l1 = (ph_u8) bits;
+    bm_xor_core ();
+}
+#ifdef __CC65__
+#pragma static-locals (pop)
+#endif
+#endif
+
+#ifndef __CC65__                    /* C64: bm_c64.s */
+void
+bm_xor_core (void)
+{
+    ph_u8 *p, sh = bm_dx & 7, hi = bm_l0, lo = bm_l1;
+
+    p = BM_BITMAP + row_bitmap[bm_dy >> 3] + (bm_dx & 0xF8) + (bm_dy & 7);
+    p[0] ^= (ph_u8) (hi >> sh);
+    /* (bytes right of the row are 0: the clip is in it) */
+    if ((hi = (ph_u8) ((ph_u8) (hi << (8 - sh)) | (lo >> sh))) != 0)
+        p[8] ^= hi;
+    if ((lo = (ph_u8) (lo << (8 - sh))) != 0)
+        p[16] ^= lo;
+}
+#endif
+
 ph_u8
 bm_cell (ph_i16 x, ph_i16 y, ph_u8 fg, ph_u8 prio)
 {
@@ -129,6 +198,7 @@ bm_cell (ph_i16 x, ph_i16 y, ph_u8 fg, ph_u8 prio)
     return 1;
 }
 
+#if !defined (PRG_SOLARSYS)  /* (SOLARSYS: unused) */
 void
 bm_cell_bg (ph_u8 cx, ph_u8 cy, ph_u8 bg)
 {
@@ -136,7 +206,9 @@ bm_cell_bg (ph_u8 cx, ph_u8 cy, ph_u8 bg)
 
     BM_SCREEN[c] = (ph_u8) ((BM_SCREEN[c] & 0xF0) | bg);
 }
+#endif
 
+#if !defined (PRG_SOLARSYS)  /* (SOLARSYS: unused) */
 ph_u8
 bm_cell_prio (ph_i16 x, ph_i16 y)
 {
@@ -144,6 +216,7 @@ bm_cell_prio (ph_i16 x, ph_i16 y)
         return 0;
     return bm_prio[CELL (x, y)];
 }
+#endif
 
 /* the cores' arguments (bitmap64.h) */
 ph_u8 bm_fgs, bm_pr;
@@ -349,6 +422,7 @@ bm_oval (ph_i16 cx, ph_i16 cy, ph_i16 rx, ph_u8 ry_frac, ph_u8 fg,
     bm_oval_core ();
 }
 
+#if !defined (PRG_SOLARSYS)  /* (SOLARSYS: unused) */
 void
 bm_hline_free (ph_i16 x0, ph_i16 x1, ph_i16 y)
 {
@@ -369,7 +443,9 @@ bm_hline_free (ph_i16 x0, ph_i16 x1, ph_i16 y)
     bm_l1 = (ph_u8) x1;
     bm_hline_core ();
 }
+#endif
 
+#if !defined (PRG_SOLARSYS)  /* (SOLARSYS: unused) */
 void
 bm_vline_free (ph_i16 x, ph_i16 y0, ph_i16 y1)
 {
@@ -391,6 +467,7 @@ bm_vline_free (ph_i16 x, ph_i16 y0, ph_i16 y1)
     bm_l1 = (ph_u8) y1;
     bm_vline_core ();
 }
+#endif
 
 ph_i16
 bm_text_width (const char *s)
@@ -422,6 +499,7 @@ bm_text (ph_i16 x, ph_i16 y, const char *s, ph_u8 fg, ph_u8 prio)
     return bm_tx - TINY_SPACE;
 }
 
+#if !defined (PRG_SOLARSYS)  /* (SOLARSYS: unused) */
 void
 bm_clear_rows (ph_u8 cx, ph_u8 w, ph_u8 y, ph_u8 h)
 {
@@ -434,7 +512,9 @@ bm_clear_rows (ph_u8 cx, ph_u8 w, ph_u8 y, ph_u8 h)
             *p = 0;
     }
 }
+#endif
 
+#if !defined (PRG_SOLARSYS) || defined (SS_RCHK)  /* (SOLARSYS: its check) */
 ph_u16
 bm_hash (void)
 {
@@ -462,3 +542,4 @@ bm_hash (void)
     }
     return (ph_u16) (b << 8 | a);
 }
+#endif

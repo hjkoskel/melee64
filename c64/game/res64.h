@@ -31,9 +31,10 @@
 
 #include "menu64.h"
 
-#define RES_BASE   0xB300u          /* the resident code (1.25 KB)     */
-#define RES_STATE  0xB800u          /* the resident state (2 KB)       */
-#define RES_GAME   0xBA00u          /* the UQM game state (gstate64.h) */
+#define RES_BASE   0xB200u          /* the resident code (1152 bytes)  */
+#define RES_STATE  0xB680u          /* the resident state             */
+#define RES_GAME   0xB6E0u          /* the UQM game state (gstate64.h):
+                                     * res_state has 96 bytes          */
 #define RES_END    0xC000u
 
 /* the resident code's entry points (a JMP table at RES_BASE) */
@@ -45,7 +46,9 @@
 #define PRG_ID_BATTLE  1
 #define PRG_ID_STARMAP 2
 #define PRG_ID_HYPER   3
-#define PRG_ID_COUNT   4
+#define PRG_ID_SOLARSYS 4
+#define PRG_ID_ORBIT   5
+#define PRG_ID_COUNT   6
 
 #define RES_LOG_N  8
 #define RES_TEST_DONE 0xAA
@@ -73,7 +76,8 @@ typedef struct res_state
     ph_u8 test_done;
     ph_u8 sw_log[RES_LOG_N][4];
     /* 1: the boot program found a 1541 and put the fast loader's drive
-     * code in it (game/drive1541.s): res_load () uses it.  Offset 43. */
+     * code in it (game/drive.s; a 1541 or a 1581): res_load () uses it.
+     * Offset 43. */
     ph_u8 fast;
     ph_u8 melee_ok;                 /* melee holds a SuperMelee set-up */
     b64_menu melee;                 /* SuperMelee: mode, fleets, seed  */

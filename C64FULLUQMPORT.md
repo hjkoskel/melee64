@@ -155,8 +155,7 @@ Campaign battles need more than SuperMelee battles (§7.11):
   - The 1581 reads a whole track into its cache, so a 1581 fast loader
     avoids the 1541's DOS-job limit (§4 below).
   - The fast loader therefore needs a second drive code for the 1581
-    (its CIA bus port and job queue differ). Until then, the KERNAL
-    fallback loads from it.
+    (its CIA bus port and job queue differ). Phase 3 wrote it (below).
   - The 1541 D64 sides below become an optional build (Phase 10).
     MELEE64 keeps its D64.
 - **Disk layout for the optional D64 build** (checked by `chkdata`):
@@ -188,11 +187,10 @@ Campaign battles need more than SuperMelee battles (§7.11):
   - The target is 5–10 KB/s on a 1541: **2–5 s per mode switch**,
     including unpacking.
   - MELEE64's KERNAL loader stays as a fallback for drives the fast
-    loader does not support (SD2IEC, 1581, IDE64), chosen at boot. It
-    works but is slow. A 1581 fast loader is the next drive code to
-    write (the main format is D81).
+    loader does not support (SD2IEC, IDE64, any drive but the 1541 and
+    the 1581), chosen at boot. It works but is slow.
   - **Phase 0 built it (own code, GPL):**
-    - `game/drive1541.s` runs in the 1541 at $0500. It finds the file in
+    - `game/drive.s` (then `drive1541.s`) runs in the 1541 at $0500. It finds the file in
       the directory, reads each sector with a DOS job, and sends it 2
       bits at a time on CLK and DATA, clocked by the C64 on ATN.
     - `game/res_c64.s` (`res_load`) is the C64 side. Each byte costs about
@@ -223,6 +221,43 @@ Campaign battles need more than SuperMelee battles (§7.11):
        jobs. That is about 3 times the sector rate.
     3. Keep mode programs small: under 40 packed blocks loads in about
        4 s even now.
+  - **Phase 3 added the 1581's drive code** (2026-12-23; the switches
+    through the KERNAL had taken 41–57 s):
+    - The same source, `game/drive.s` with `DRIVE=1581` (drive81.bin,
+      409 bytes). It uses the same wire protocol and C64 side and lives
+      at the same place ($0500–$06FF: the 1581 DOS keeps its channel
+      buffers at $0700–$09FF, the BAM at $0A00–$0BFF and the track cache
+      at $0C00–$1FFF).
+    - What differs: the port is the CIA's $4001 (the same bits as the
+      1541's $1800). Its ATN acknowledge has the opposite sense (clear
+      while ATN is low). Its IRQ only notes an ATN (bit 0 of $76), which
+      the code clears at the end unless ATN is low then. A sector is the
+      ROM's job routine at $FF54 (job $80, track and sector at $0B/$0C),
+      which runs it at once through a BRK, and leaves the I flag as it
+      found it: the code must `sei` after it, or the drive's timer IRQ
+      makes it miss ATN changes. The directory starts at 40/3.
+    - The boot is built for its disk: D81 boots (UQM64) find "1581" at
+      $A6E7 with M-R and upload drive81.bin; MELEE64's D64 boot finds
+      "1541" and uploads drive.bin.
+    - Each game also has its own resident block: MELEE64's `res.bin`
+      names only its 2 programs, so its boot stays 7 blocks (its D64 has
+      no block free) while UQM64's `resuqm.bin` grows with each program.
+    - **Measured** (VICE, true 1581): a switch takes 8.6–11.3 s (HYPER
+      11.3, SOLARSYS 8.6, ORBIT 8.7), 4–6 times faster than the KERNAL.
+      The drive is not what limits it: the C64 finds the next sector
+      ready (a 12-cycle wait) except once every 20 sectors, when the
+      1581 reads the next track side into its cache (0.19–0.26 s). The
+      C64 itself takes about 90,000 cycles a sector: about 41,000 to
+      receive it (about 160 cycles a byte) and about 50,000 to unpack
+      it (about 125 per output byte).
+    - So the 2–5 s target now needs the C64 side faster: the
+      byte-oriented pack format (1. below; about 2.5 s less per switch)
+      and a faster transfer (with the screen blank, a fixed-time 2-bit
+      transfer with one handshake per byte, about 40–60 cycles a byte;
+      about 2 s less). The 1541 needs both too, and its own sector
+      reader as well.
+    - The switch now blanks the screen, so a switch from a program that
+      did not blank it loses no time to bad lines.
   - **Two drives:** the ATN-clocked transfer needs every other device on
     the bus to ignore ATN, because a second drive pulls DATA in answer.
     The second drive has to be silenced (its own small drive code)
@@ -311,8 +346,8 @@ fixed. Everything else belongs to the mode program in RAM.
 |---|---|---|
 | $0002–$00FF | zero page of the program; a few fixed bytes for the loader | same |
 | $0200–$07FF | LOWBSS tables, C stack | same |
-| $0801–~$B3FF | **the mode program** (code, data, BSS) | same |
-| $B300–$BFFF | **resident block** (`game/res64.h`): loader, unpacker, mode switch at $B300–$B7FF (1.25 KB; 1012 bytes used), game state at $B800–$BFFF (2 KB) | same |
+| $0801–$B1FF | **the mode program** (code, data, BSS) | same |
+| $B200–$BFFF | **resident block** (`game/res64.h`): loader, unpacker, mode switch at $B200–$B67F (1,090 bytes used), its state at $B680, the UQM game state at $B6E0–$BFFF (2,311 bytes; the group pool 896 of them). Phase 3 moved it down a page from $B300 for the IP groups | same |
 | $C000–$CFFF | screens A/B, character set (as now) | screen matrix, text character set, sprite pointers |
 | $D000–$DFFF | ship sprites (RAM under I/O) | buffers: unpacked text bank, portrait cels |
 | $E000–$FEFF | race code slots, HIBSS | **hires/multicolour bitmap** ($E000–$FF3F) |
@@ -417,6 +452,12 @@ the program build on the same disk.
   through a build define named for the program (`-DPRG_HYPER`). Each
   program's host build runs the same tests as its C64 build.
 - Strings are stored as screen codes in the converted data. No `printf`.
+- **cc65 2.18 makes `int` plus or minus `unsigned char` unsigned** (C89
+  makes it `int`). A negative sum then compares, divides, shifts right and
+  widens to `long` as a large positive number. Store such a sum in a
+  signed variable before using it that way, or cast it (`(ph_i16) (x +
+  w)`). Phase 3 found it: a planet left of the screen collided with
+  everything (`ss_intersect`).
 
 ## 6. User interface on 40 columns
 
@@ -566,6 +607,13 @@ reductions and how it is checked.
   sprites, with UQM's movement. Touching one leads to an encounter.
 - **Clock:** runs at `INTERPLANETARY_CLOCK_RATE`.
 - **Music:** `space.mod`.
+- **Two programs (Phase 3):** SOLARSYS has the flight alone; entering
+  orbit switches to **ORBIT** (`GLOBAL (in_orbit)` names the world, as a
+  saved game has it), which makes the orbit, runs the conversations and
+  the report (later the scans and the lander's start), then switches
+  back. Each has its own special-generator overlays: SOLARSYS's hold the
+  flight parts only (`SS_FLIGHT`: planets, moons, name), ORBIT's the
+  whole generators.
 
 ### 7.7 Orbit and scan
 
@@ -895,7 +943,7 @@ with the battle checksums unchanged unless the phase says so.
 | 7 | **Lander** | LANDER program, integer surface generation, creatures, hazards, cargo, RU at the starbase | Land on every planet type; collect, stun, survive hazards; host and VICE match on a scripted landing |
 | 8 | **Ship's systems** | Devices, cargo, roster, save and load, game over | `test_save` passes; every device works in its story situation |
 | 9 | **Story complete** | All event hooks, all special systems, Sa-Matra, intro, ending, credits | A full playthrough from a new game to the ending, with saves along the way (debug jumps allowed for speed) |
-| 10 | **Polish and hardware** | The 1581 fast loader if not done earlier; real PAL C64 with 1581 (or SD2IEC), 6581 and 8580; optional 1541 D64 sides and EasyFlash builds; MELEE64's open items (M§9) | Plays on real hardware; no image swap during one trip in the common routes |
+| 10 | **Polish and hardware** | The faster pack format and transfer (§4) if not done earlier; real PAL C64 with 1581 (or SD2IEC), 6581 and 8580; optional 1541 D64 sides and EasyFlash builds; MELEE64's open items (M§9) | Plays on real hardware; no image swap during one trip in the common routes |
 
 **Phase 0 status (2026-12-22, branch `uqm64-phase0`):**
 
@@ -951,8 +999,8 @@ with the battle checksums unchanged unless the phase says so.
     - until the other programs exist: D, M and Y pass days, T shows every
       sphere, a new game starts when there is none.
   - The disk: `make uqm64` gives `uqm64.d81` (boot "uqm64", then
-    "starmap"). On a 1581 the boot uses the KERNAL loader (the fast
-    loader is 1541-only). STARMAP is 31,890 bytes, 19,453 packed (77
+    "starmap"). On a 1581 the boot used the KERNAL loader (the fast
+    loader was 1541-only until Phase 3). STARMAP is 31,890 bytes, 19,453 packed (77
     blocks), with 7.6 KB free below RES_BASE.
 - **Checks:**
   - `make evcheck`: UQM's own `clock.c` and `gameev.c` against the port,
@@ -1093,6 +1141,197 @@ with the battle checksums unchanged unless the phase says so.
   - The controls were not tried by hand: play `make run-uqm64` once.
   - Hyperspace's music.
 
+**Phase 3 status (2026-12-23, done, branch `uqm64-phase0`; the exit
+criteria met: the oracle on all 502 systems, every special system
+entered and left):**
+
+- **Done:**
+  - **SOLARSYS** (`game/main_solarsys.c`): `ss64.c` is the flight
+    (`solarsys.c`, `orbits.c`, the flagship's parts of `ipdisp.c`),
+    `ssr64.c` its screen, `ipdraw64.c` what it shares with ORBIT. The
+    flagship is a hires sprite made at start from its 16 masks.
+  - **ORBIT** (`game/main_orbit.c`): `orbit64.c` loads the world SOLARSYS
+    left, `orbr64.c` draws the planet report (`PrintCoarseScanPC` and the
+    node counts). Conversations and battles are messages for now.
+  - **A new game** starts in Sol's system (IN_INTERPLANETARY, as UQM's):
+    HYPER hands it to SOLARSYS.
+  - **Overlays:** `tools/mkssovl.sh` links 6 groups of the special
+    generators for each program: "ssfl1".."ssfl6" (flight parts, at most
+    741 bytes) in $C800–$CAFF for SOLARSYS, "ssgen1".."ssgen6" (at most
+    2,327 bytes) in $C400–$CFFF for ORBIT.
+  - **Memory (before the IP groups; now: below):** SOLARSYS 4,711
+    bytes free below RES_BASE ($B200), ORBIT
+    2,714 (with the groups; the check builds 510 and 551, HYPER's 380).
+    SOLARSYS's VIC bank: screen $C000, the flagship's sprites $C400
+    (the check's record instead), the overlay $C800–$CAFF, the IP
+    groups' arrays $CB00–$CFFF (`SSRAM`, 1,280 bytes), bitmap $E000 (the
+    loader's 768-byte save at its start: a new system is drawn after
+    its overlay loads).
+  - **Speed (before the IP groups; now: below):** `ss_step` took 27,935
+    cycles a frame on average (from
+    38,496): the zoom's division became an exact shift (checked for every
+    value by `test_ssscale`) and the collision test skips far planets.
+    A frame without a redraw fits 25 Hz; a redraw (a zoom, the inner
+    view) takes about 10 M cycles.
+- **Checks:**
+  - `make syscheck`: the generators are UQM's (20 states × 2), also
+    after the flight/orbit split.
+  - `make vice-orbit`: ORBIT on the C64 makes the same orbits and report
+    screens as `test_orbit` on all 54 special worlds.
+  - `make vice-solarsys`: the C64 flies all 54 special systems (in, to
+    the special world, into orbit and the hand-over, back, out) and the
+    Sol drift exactly as `test_solarsys`: 271 marks, 88,079 frames.
+  - `make vice-trip`: from the boot, a new game goes HYPER → SOLARSYS →
+    ORBIT → SOLARSYS → HYPER by itself (`SS_TRIP`, `OR_TRIP`).
+  - Unchanged: `make test`, `evexpect`, `vice-hyper`, `vice-starmap`.
+- **Measured:** a switch on the 1581 through the KERNAL took 41–57 s
+  (HYPER 57, SOLARSYS 44, ORBIT 41): about 0.5 s a block. So the 1581
+  fast loader was written now (§4): 8.6–11.3 s.
+- **Loader speed-ups left (§4):** the byte-oriented pack format and a
+  faster transfer, about 2 s each per switch.
+- **IP groups (stage 1: the store; 2026-12-23):**
+  - `grp64.c` is `grpinfo.c`'s two state files kept as a pool in the
+    game state (896 bytes; `GRP_POOL`): per file a header (offset,
+    group count, ships per group) and each group as race, count and
+    flags, the captains' names as nibbles (bytes if one is out of range)
+    and crews only if not the race's default. The random file's list
+    (group 0, or the live queue parked for ORBIT) is at the pool's end,
+    11 bytes a group. `grp_pool_max` measures the peak.
+  - The live queue `ip_group_q` is struct-of-arrays (`grp_b[12][32]`):
+    it saved 1.5 KB of code against an array of structs.
+  - `grpinit64.c` is the generators' `initNpcs`/`reinitNpcs` (BuildGroups,
+    the Sa-Matra guard, the Shofixti, Zoq-Fot scout, Melnorme and colony
+    groups); `uninitNpcs` is in `grp64.c`. ORBIT parks and unparks the list.
+- **IP groups (stage 2: the flight; 2026-12-23):**
+  - `ipgrp64.c` is `ipdisp.c`'s `DoMissions`, `ip_group_preprocess` and
+    the flagship's juggle of the display list (every 42 frames the
+    element after it goes to the end), line by line on the queue's
+    arrays; `NotifyOthers` is in `grp64.c` (ORBIT's too). An element
+    keeps its velocity as `GetCurrentVelocityComponents` gives it back
+    and its `TravelAngle` (FULL_CIRCLE for a zero velocity set, 0 for
+    one zeroed). The order: the entry's pass (the flagship APPEARING,
+    the groups alone), then each frame the flagship and the groups.
+  - **Collisions, simpler than UQM's** (the user's choice): once a frame
+    after the pass, at the new places, not through the frame. The
+    flagship meets the first solid group whose point (`IPF_POINT`) is
+    on its mask: `EncounterGroup`, the group reforms (100 frames,
+    flashing), `NotifyOthers (ALL_CLEAR)`, `START_ENCOUNTER`
+    (`SE_MEET`). UQM calls `NotifyOthers` in the middle of the pass, so
+    after a meeting the random numbers may differ from UQM's. Two solid
+    groups on one pixel: the one a moving group hit stays where it was
+    drawn, and its location becomes that display point, as UQM's
+    `Object.Point` quirk does.
+  - **The encounter is a stub:** the border flashes a second and the
+    flight goes on (`ss_encounter_end`: a new display list, as on
+    UQM's return without a battle).
+  - **Drawing:** each race's melee icon (frame 1 of `*-meleeicons.ani`;
+    `tools/mkip.py` writes `data/ipicon64.h`, 432 bytes) XORed into the
+    bitmap at the group's display point and XORed again to go. The rows
+    the 7/8 scaling folds together are ORed first. `bm_xor_core`
+    (`bm_c64.s`) shifts and XORs a row. The icon takes its cell's
+    colour.
+- **Memory (SOLARSYS, with the groups):** the code had overflowed by
+  3 KB. Fixed by: the struct-of-arrays queue; the code a program runs
+  only as it starts (`ENTCODE`/`ENTDATA`: `grpinit64.c`, `uqm_new_game`)
+  linked to $E300–$FF3F, where the bitmap goes after (`pack.py --ent`,
+  a third part of the same file); the IP masks and the planet tables
+  (3,985 bytes) moved to the RAM under the I/O (`pack.py --hi`, staged at
+  $C000, moved by `crt0_prg.s`; read through `io_c64.s`); the asm square
+  root; dead code fenced off. The packed stream puts the parts above the
+  program first and the program last, from $0800, so the in-place
+  unpacking never overtakes its input. The resident unpacker banks the
+  KERNAL out for a match's copy: above $E000 it reads back what it wrote
+  to the RAM under the ROM.
+- **Checks added:** `make syscheck` runs `-g`: in each system the groups
+  as built on entry, after meeting the first one (its ships destroyed or
+  half their crews), leaving, and entering and leaving again, are UQM's
+  real `grpinfo.c` and `state.c` byte for byte (502 systems, 20 states
+  × 2; the random states clear the `*_GRPOFFS` game states, offsets into
+  the defined file). The pool's peak: 691 of 896 bytes, none lost.
+  `make vice-sys` (the generators on the C64: 502 systems, both modes)
+  runs without the groups (`-DSYS_NO_GROUPS`; the host shows they change
+  no world) and with the game state at $C000 (`UQM_GAME_AT`): with the
+  block at $B200 the program overlapped RES_GAME. The C64's groups are
+  checked by `vice-solarsys`, whose marks sum the pool.
+- **Memory (stage 2):** the flight's code grew by about 7 KB. Fixed by:
+  more of the code run only at entry in `ENTCODE` (`ss_enter`,
+  `load_solar_sys`, the planets' generation, `GetGroupInfo`); the
+  groups' arrays in `SSRAM` ($CB00–$CFFF; the overlays' slot capped at
+  $300 bytes); the orbits' COSINE/SINE table (128 bytes, filled at
+  entry) in `TOPRAM` ($FF40–$FFF9, after the bitmap, before the CPU's
+  vectors); file statics instead of cc65's stack locals; the trip's
+  target found once, at entry. SOLARSYS has 714 bytes free, the trip
+  265, the check 1,079.
+- **A KERNAL trap found by the check:** `disk_load` restored the
+  KERNAL's vectors with RESTOR ($FD15), whose VECTOR stores each byte
+  back into its own table: with the ROM banked in, into the RAM under
+  it at $FD30–$FD4F. That RAM is SOLARSYS's `ENTRY`, and an overlay
+  loads while `ss_enter` runs: the group setup's tables (`ENTDATA`)
+  were overwritten whenever the entry code's size put them there (the
+  Yehat system's groups differed from the host's). `disk_load` now
+  copies the vectors from the ROM table itself. The mode switch's
+  RESTOR is harmless: the next program loads after it.
+- **The check builds have no game events** (`SS_NO_EVENTS`, also
+  `test_solarsys`): the events come and do nothing. vice-ev checks
+  them, and the check's program has no room for their 4.5 KB.
+- **Speed (stage 2):** the groups made a frame about 2.5× slower in the
+  check's systems. Exact speed-ups: `planetOuterLocation` cached until a
+  planet's display point or the zoom changes; `reaches` without 32-bit
+  products (a speed's square is below 2^15, so a distance of 256 is
+  not reached); `scale_loc` in 16 bits; `ph_sine` in assembler on cc65's
+  multiply (`sine_c64.s`, `PH_SINE_ASM`); `scale_loc` in assembler
+  (`ss_scale7`, checked against the C for every value and shift); the
+  orbits' points from a table; the icons' rows XORed in assembler
+  (`bm_xor_core`). `tools/viceprof.py` found them. In the check's
+  flights (the special systems, up to 6+ groups) the groups' pass went
+  from 58,549 to 41,434 cycles a frame and the frame from 7.1 to 8.6 Hz:
+  still well under 25 Hz. **Open:** the step's other half (the
+  flagship's planet checks, `check_ship_location`; the collisions), the
+  groups' `ss_to_display` and velocity `polar` (the movement stays
+  exact: no skipped passes).
+- **Checks added (stage 2):** `make syscheck` flies each system's groups
+  600 frames with the flagship at rest in the outer view, then 600 in
+  planet 0's view (a new display list, as UQM makes it), with UQM's
+  real `ipdisp.c` and `velocity.c` on a small display list (`process.c`'s
+  `PreProcess` and `PostProcessQueue`, no collisions): the queue, the
+  elements' order, shown and solid flags every 100 frames are UQM's in
+  all 502 systems, 20 states × 2. `make vice-solarsys` meets groups (39
+  meetings and 22 group stops in its flights) and draws them: the C64
+  is the host on all 271 marks.
+- **The scans (ORBIT):**
+  - `side64.c` is `scan.c`'s `GeneratePlanetSide` (with
+    `generateBioNode`'s placing): at each `LoadPlanet` (now a function:
+    `sys_load_planet`, with the hook `sys_side_hook`) the nodes in UQM's
+    display list order, biological, energy, then minerals, each from its
+    last node down, the ones taken left out; a moving creature
+    (`PLAN_LIFE_MOVING`, from `lander.c`'s `CreatureData`) at a random
+    place, and every creature takes one more random number (its frame),
+    as UQM's, so the game's random numbers go on the same.
+  - Under the report a menu (Mineral, Energy, Bio, Leave; the joystick
+    and fire or RETURN), and the map under it: UQM's own 242 × 75, the
+    SIS window's width, so the nodes are at UQM's very pixels. A scan
+    sweeps it line by line (one frame each, 1.5 s; fire shows it whole)
+    and each node comes as the line passes: deposits as squares by their
+    size in their element category's colour (`plan_elem_cat`, from
+    `element_array`), energy and life as pluses. A shielded world: no
+    scan.
+  - **Not yet:** the planet's surface on the map (the topography,
+    `GeneratePlanetSurface`, uses `double`: §7.7's integer version comes
+    with the lander, Phase 7, which needs it too), the rotating sphere,
+    the auto scan, the lander's dispatch.
+  - **Memory:** ORBIT moved its masks and planet data under the I/O as
+    SOLARSYS (`IP64_MASK_IO`, `PLAN64_IO`, `IO_STAGE`): 6,089 bytes free,
+    3,372 with the scans (the check 1,2xx, the trip 3,5xx).
+  - **Checks:** `make syscheck` runs both sides with `-p`: the nodes of
+    every orbit (how many times `LoadPlanet` built them, the list, the
+    random seed after) are UQM's in all 20 states × 2, the taken nodes
+    fuzzed; up to 56 nodes on one world (96 kept). `sysuqm` runs UQM's
+    generators, masks, `TFB_Random` and `CreatureData`; `scan.c`'s loop
+    itself is transcribed (it needs the display list, the graphics and
+    the menus). `make vice-orbit` adds each world's three scan screens
+    and its node list to the marks.
+- **Not done:** the encounters (a stub); a speed-up of the redraws.
+
 The **first vertical slice** is phases 0–2 + 3 (Sol only) + 5 (Starbase
 only) + 6: start a game, fly in Sol, dock at the starbase, talk to the
 commander, outfit the ship, go to hyperspace. It tests the resident
@@ -1108,7 +1347,8 @@ block, the fast loader and the main mode switches early.
    Phase 0 decides it before any other work.
    *Phase 0:* decided. BATTLE links below $B300 with 2.3 KB free; the
    campaign additions (Phase 4) must fit in that or move code into
-   sub-overlays.
+   sub-overlays. *Phase 3* moved the block to $B200 (the group pool):
+   BATTLE has 1,714 bytes free.
 2. **Dialogue size.**
    - 563 KB of text is the biggest content. If per-phrase compression
      misses 50%, the text needs another disk side, or rarely heard

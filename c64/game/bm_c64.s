@@ -15,17 +15,25 @@
         .include "zeropage.inc"
 
         .export _bm_oval_core, _bm_hline_core, _bm_vline_core
-        .export _bm_text_core, _bm_star_dot_core, _sm_stars_core
+        .export _bm_text_core, _bm_star_dot_core
+.ifdef BM_XOR                           ; (SOLARSYS: the IP groups' icons)
+        .export _bm_xor_core
+.endif
+.ifndef NO_STARMAP
+        .export _sm_stars_core
         .export _sm_disp_x, _sm_disp_y, _sm_origin, _sm_scan
+.endif
 
         .import _bm_prio
         .import _bm_fgs, _bm_pr, _bm_cx, _bm_cy, _bm_rx, _bm_frac
         .import _bm_lx, _bm_ly, _bm_l0, _bm_l1
         .import _bm_gx, _bm_gy, _bm_tx, _bm_ts, _bm_dx, _bm_dy
         .import _bm_x0, _bm_x1, _tiny64
+.ifndef NO_STARMAP
         .import _sm_st_bx, _sm_st_by, _sm_st_x, _sm_st_y
         .import _sm_box, _sm_boy, _sm_n, _sm_tab, _sm_types, _sm_zoom
         .import _sm_ox, _sm_oy, _sm_sx, _sm_sy
+.endif
 
 BM_BITMAP = $E000
 BM_SCREEN = $C000
@@ -116,6 +124,63 @@ odot:   jsr dcell
 _bm_star_dot_core:
         jsr dcell
         jmp plot
+
+.ifdef BM_XOR
+; bitmap64.c's bm_xor_core: bm_l0 (left), bm_l1 XORed into row bm_dy
+; from x bm_dx on (shifted right by x & 7 into 3 bytes; the bytes that
+; get none are left alone: they may be past the row's end)
+_bm_xor_core:
+        lda _bm_dy
+        lsr
+        lsr
+        lsr
+        tax
+        lda _bm_dy
+        and #7
+        clc
+        adc row_bm_lo,x
+        sta ptr3
+        lda row_bm_hi,x
+        adc #0
+        sta ptr3+1
+        lda _bm_dx
+        and #$F8
+        clc
+        adc ptr3
+        sta ptr3
+        bcc @p
+        inc ptr3+1
+@p:     lda _bm_l0
+        sta tmp2
+        lda _bm_l1
+        sta tmp3
+        lda #0
+        sta tmp1
+        lda _bm_dx
+        and #7
+        tax
+        beq @x0
+@sh:    lsr tmp2
+        ror tmp3
+        ror tmp1
+        dex
+        bne @sh
+@x0:    ldy #0
+        lda (ptr3),y
+        eor tmp2
+        sta (ptr3),y
+        lda tmp3
+        beq @x1
+        ldy #8
+        eor (ptr3),y
+        sta (ptr3),y
+@x1:    lda tmp1
+        beq @x2
+        ldy #16
+        eor (ptr3),y
+        sta (ptr3),y
+@x2:    rts
+.endif
 
 ; --- the oval ---------------------------------------------------------
 
@@ -651,6 +716,7 @@ glyph_rows:
         bne @row
         rts
 
+.ifndef NO_STARMAP                  ; (the other bitmap programs: no map)
 ; --- the stars --------------------------------------------------------
 
 ; starmap64.c's sm_stars_core: each star's place on the map from its
@@ -1192,6 +1258,7 @@ star:   ldy #0
         sty _bm_dy
         jmp _bm_star_dot_core
 @r:     rts
+.endif ; NO_STARMAP
 
         .rodata
 
@@ -1235,11 +1302,12 @@ bitt:   .byte $80, $40, $20, $10, $08, $04, $02, $01
 lmask:  .byte $FF, $7F, $3F, $1F, $0F, $07, $03, $01  ; from pixel n on
 rmask:  .byte $80, $C0, $E0, $F0, $F8, $FC, $FE, $FF  ; up to pixel n
 
+.ifndef NO_STARMAP
 ; starmap64.c's star_color, << 4: C_LTBLUE, C_LTGREEN, C_ORANGE,
 ; C_LTRED, C_WHITE, C_YELLOW
 star_fgs:
         .byte 14 << 4, 13 << 4, 8 << 4, 10 << 4, 1 << 4, 7 << 4, 0, 0
-
+.endif
         .bss
 
 ox:     .res 2                  ; the oval

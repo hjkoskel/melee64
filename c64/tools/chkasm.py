@@ -142,6 +142,10 @@ TABLE = {
     # hyr_c64.s
     "HY_MAX_RADAR": "HY_MAX_RADAR", "STAR_SIZE": "sizeof (star64)",
     "RW": "HR_RADAR_W * 4", "RH": "RADAR_HEIGHT", "RR": "HR_RADAR_H * 8",
+    # rand_c64.s: TFB_Random's step, gstate64.c's
+    "rand_c64.s:Q": "=gstate64.c:RAND_Q",
+    "rand_c64.s:RA": "=gstate64.c:RAND_A",
+    "rand_c64.s:RR": "=gstate64.c:RAND_R",
     "NDOTS": "=hyrender64.c:NDOTS", "NEAR": "=hyrender64.c:NEAR",
     "MID": "=hyrender64.c:MID",
     "DOT_WH": "HR_PLAY_W", "DOT_HH": "HR_PLAY_H", "HR_DOT": "HR_DOT",
@@ -154,6 +158,7 @@ TABLE = {
     "HV_PRIO": "offsetof (hr_vic, prio)", "HV_BG": "offsetof (hr_vic, bg)",
     "HR_PLAY_WC": "HR_PLAY_COLS", "PLAY_CY": "HR_PLAY_H / 2",
     "RES_GAME": "RES_GAME", "MAX_Y_U": "MAX_Y_UNIVERSE",
+    "RES_JMP_LOAD": "RES_JMP_LOAD",
     "SX_R": "XOFFS / NUM_RADAR_SCREENS", "SY_R": "YOFFS / NUM_RADAR_SCREENS",
     "hy_c64.s:P_COL": "=hyrender64.c:P_COL",
     "hy_c64.s:P_X": "=hyrender64.c:P_X", "hy_c64.s:P_Y": "=hyrender64.c:P_Y",
@@ -167,10 +172,11 @@ V3AD V3CTRL V3FHI V3FLO V3PWHI V3PWLO V3SR SID SAVE RESTOR SETLFS SETMSG
 SETNAM LOAD STACK_TOP RASTER_LINE MAX_LAG FLIP_TOP HDR GRAV_BOX AST_FIRST
 AST_END NUM_SPR STALE ptr zdst zsrc src dst cp lenlo lenhi bitbuf
 CHROUT LISTEN SECOND CIOUT UNLSN TALK TKSA ACPTR UNTLK STATUS K_LEN K_SA
-K_DEV K_NAME K_ADDR UNP_STREAM fptr facc fhdr faon faoff feof fstart
+K_DEV K_NAME K_ADDR UNP_STREAM UNP_SEGS fptr facc fhdr faon faoff feof fstart
 DRV_BASE FL_ENTRY FL_SIG FL_NAME VIA1_PB VIA1_PA VIA1_IER JOB0 JOB0_T JOB0_S
 BUF0 HDR_ID DISK_ID JOB_READ JOB_SEEK OK ID_MISMATCH BUSY ATNA
-RETRIES pbx pby pty psx psy pts SCREEN COLOR""".split())
+RETRIES DRIVE PORT CIA_ICR ICR_FLAG ATN_NOTE STROBE OK_BELOW DIR_T DIR_S
+ALO AHI RES_PRGS pbx pby pty psx psy pts SCREEN COLOR""".split())
 
 HEADERS = """#include <stddef.h>
 #include "game/physics64.h"
@@ -217,7 +223,7 @@ def cdefine(path, name):
             m = re.match(r"\s*#\s*define\s+%s\s+(.+?)\s*(/\*.*)?$" % name,
                          line)
             if m:
-                v = m.group(1)
+                v = re.sub(r"(\d)[uUlL]+\b", r"\1", m.group(1))
                 for other in re.findall(r"[A-Z_][A-Z0-9_]+", v):
                     v = v.replace(other, str(cdefine(path, other)))
                 return int(eval(v))

@@ -39,6 +39,11 @@ hy_state g_hy;
 
 /* --- UQM's tables ------------------------------------------------------- */
 
+/* (the C64: in the RAM under the KERNAL, hyhi.bin's, hyper.cfg) */
+#if defined (__CC65__) && defined (PRG_HYPER)
+#pragma rodata-name (push, "HIRODATA")
+#endif
+
 /* races.h RACE_HYPER_SPEED (LOG_TO_HYPER (s) = s * 16) */
 static const ph_u8 race_hyper_speed[NUM_AVAILABLE_RACES] =
 {
@@ -76,6 +81,9 @@ static const ph_i16 portal_end[NUM_QUASI - 1][2] =
     { 5658, 9712 }, { 2302, 3988 }, {  112, 9409 }, { 7752, 8906 },
     {  368, 6332 }, { 9735, 3153 }, { 5850, 6213 }
 };
+#if defined (__CC65__) && defined (PRG_HYPER)
+#pragma rodata-name (pop)
+#endif
 
 /* sis_ship.c: the SIS's characteristics */
 #define SIS_MAX_THRUST 10
@@ -1412,6 +1420,8 @@ void hy_encounter_done (ph_u8 survivors, ph_u8 fought)
 /* hyper.c InterplanetaryTransition */
 static void interplanetary_transition (void)
 {
+    g_uqm.ip_planet = 0;
+    g_uqm.in_orbit = 0;
     g_uqm.ship_facing = 0;
     SET_GAME_STATE (USED_BROADCASTER, 0);
     if (side <= 1)

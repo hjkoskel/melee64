@@ -1,0 +1,285 @@
+/*
+ *  main_solarsys.c - the SOLARSYS program (C64FULLUQMPORT.md §7.6):
+ *  interplanetary flight in a solar system (game/ss64.c), its screen
+ *  (game/ssr64.c).
+ *
+ *  From HYPER (it entered the system g_uqm.cur_star, ship_facing 0, and
+ *  set g_uqm.star: uqm_set_star) or again after another program
+ *  (ship_facing: the flagship's facing + 1: after ORBIT, the inner
+ *  view).  Into orbit: the ORBIT program (g_uqm.in_orbit: the world).
+ *  Out of the system: back to HYPER, the flagship appearing there.
+ *
+ *  SS_TRIP: the trip (tools/vicetrip.sh): game/sstrip64.c flies instead
+ *  of the player.
+ *
+ *  SS_RCHK: the check (game/sstest64.c) instead of the player: each
+ *  mark's checksums and screen hash into g_ss_out, then 'S' 'O'; the
+ *  cycles of the frames (tools/vicess.sh).
+ *
+ *  Strict C89.
+ */
+
+#include <string.h>
+
+#include "game/res64.h"
+#include "game/gstate64.h"
+#include "game/ss64.h"
+#include "game/ssr64.h"
+#include "game/bitmap64.h"
+#include "game/input64.h"
+#ifdef SS_RCHK
+#include "game/sstest64.h"
+#endif
+#ifdef SS_TRIP
+#include "game/sstrip64.h"
+#endif
+
+extern volatile unsigned char frame_count;  /* irq_c64.s */
+#define VIC_BORDER (*(volatile unsigned char *) 0xD020)
+void irq_install (void);
+unsigned char in_keys (void);               /* keys_c64.s */
+
+#ifdef SS_RCHK
+#define CIA2 ((volatile unsigned char *) 0xDD00)
+
+static void
+cyc_start (void)
+{
+    CIA2[0x0F] = 0;
+    CIA2[0x0E] = 0;
+    CIA2[0x04] = CIA2[0x05] = CIA2[0x06] = CIA2[0x07] = 0xFF;
+    CIA2[0x0F] = 0x51;
+    CIA2[0x0E] = 0x11;
+}
+
+static unsigned long
+cyc (void)
+{
+    unsigned char a0, a1, b0, b1, c1;
+
+    do
+    {
+        b0 = CIA2[0x06];
+        b1 = CIA2[0x07];
+        a1 = CIA2[0x05];
+        a0 = CIA2[0x04];
+        c1 = CIA2[0x06];
+    } while (b0 != c1 || b1 != CIA2[0x07]);
+    return ~((unsigned long) b1 << 24 | (unsigned long) b0 << 16
+            | (unsigned) a1 << 8 | a0);
+}
+
+#ifdef SS_DBG
+#define SS_MARKS 60                 /* (a visit's frames: sstest64.c) */
+#define SS_REC 8                    /* + ip_x, ip_y, ship_x, ship_y */
+#else
+#define SS_REC 2
+#define SS_MARKS 272                /* (54 systems x 5, the drift) */
+#endif
+/* 'S' 'O', the marks (n), then each mark's ss_checksum, the world for
+ * ORBIT and bm_hash folded (SS_MARK: 2 bytes) */
+/* where the flagship's sprites are (the check makes none; tools/vicess.sh
+ * with SS_ADDR=c400) */
+#define g_ss_out ((unsigned char *) 0xC400)
+/* the frames' cycles: ss_step summed, ssr_frame summed (each / 16: a
+ * sum of 88,000 frames' would overflow), the frames,
+ * the most a frame took without a redraw, the most with one, the
+ * redraws; the IP groups' passes summed (/ 16; ss64.c), the groups moved */
+#ifdef __CC65__
+#pragma bss-name (push, "LOWBSS")
+#endif
+unsigned long g_ss_prof[8];
+#ifdef __CC65__
+#pragma bss-name (pop)
+#endif
+static unsigned long step_start;
+static ph_i16 last_radius;
+static ph_u8 last_inner;
+
+static void
+rchk_marked (ph_u16 n, const char *name, ph_u16 star, ph_u16 frames,
+        ph_u16 sum, ph_u16 osum)
+{
+    unsigned char *o = g_ss_out + 4 + n * SS_REC;
+    ph_u16 h;
+
+    (void) star;
+    (void) frames;
+    if (n >= SS_MARKS)
+        return;
+    (void) name;
+    ssr_frame ();
+    h = SS_MARK (sum, osum, bm_hash ());
+    o[0] = (unsigned char) h;
+    o[1] = (unsigned char) (h >> 8);
+#ifdef SS_DBG
+    o[2] = (unsigned char) sum;
+    o[3] = (unsigned char) (sum >> 8);
+    o[4] = (unsigned char) g_uqm.ip_x;
+    o[5] = (unsigned char) (g_uqm.ip_x >> 8);
+    o[6] = (unsigned char) g_uqm.ip_y;
+    o[7] = (unsigned char) (g_uqm.ip_y >> 8);
+#endif
+    g_ss_out[2] = (unsigned char) (n + 1);
+    g_ss_out[3] = (unsigned char) ((n + 1) >> 8);
+    last_radius = -1;               /* (the next frame: not timed) */
+    step_start = cyc ();
+}
+
+static unsigned long grp_t0;
+
+void
+rchk_grp_t0 (void)
+{
+    grp_t0 = cyc ();
+}
+
+void
+rchk_grp_t1 (ph_u8 n)
+{
+    g_ss_prof[6] += (cyc () - grp_t0) >> 4;
+    g_ss_prof[7] += n;
+}
+
+static void
+rchk_stepped (ph_u8 ev)
+{
+    unsigned long t0, t1, d;
+    ph_u8 redraw = last_radius != g_ss.radius || last_inner != g_ss.inner;
+
+    (void) ev;
+    t0 = cyc ();
+    ssr_frame ();
+    t1 = cyc ();
+    if (last_radius >= 0)
+    {
+        g_ss_prof[0] += (t0 - step_start) >> 4;
+        g_ss_prof[1] += (t1 - t0) >> 4;
+        ++g_ss_prof[2];
+        d = t1 - step_start;
+        if (redraw)
+        {
+            ++g_ss_prof[5];
+            if (d > g_ss_prof[4])
+                g_ss_prof[4] = d;
+        }
+        else if (d > g_ss_prof[3])
+            g_ss_prof[3] = d;
+    }
+    last_radius = g_ss.radius;
+    last_inner = g_ss.inner;
+    step_start = cyc ();
+}
+#endif
+
+#ifdef __CC65__
+extern unsigned char _SSBSS_RUN__[], _SSBSS_SIZE__[];
+#endif
+
+int
+main (void)
+{
+#ifndef SS_RCHK
+    unsigned char last, inp, ev;
+#ifdef SS_TRIP
+    unsigned char back;
+#else
+    unsigned char joy;
+#endif
+#endif
+
+#ifdef __CC65__
+    memset (_SSBSS_RUN__, 0, (unsigned) _SSBSS_SIZE__);  /* (prg.cfg) */
+#endif
+    if (g_res.switches && g_res.switches <= RES_LOG_N)
+        memcpy (g_res.sw_log[g_res.switches - 1], g_res.sw_time, 4);
+    irq_install ();
+    in_init ();
+
+#ifdef SS_RCHK
+    memset (g_ss_prof, 0, sizeof g_ss_prof);
+    uqm_new_game ();
+    memset (g_ss_out, 0, 4 + SS_MARKS * SS_REC);
+    ssr_init ();
+    cyc_start ();
+    step_start = cyc ();
+    last_radius = -1;
+    ss_selftest (rchk_marked, rchk_stepped);
+    g_ss_out[1] = 0x4F;             /* 'O' */
+    g_ss_out[0] = 0x53;             /* 'S' */
+    for (;;)
+        ;
+#else
+
+    if (!g_res.game_ok)
+    {
+        /* no game: HYPER makes one (SOLARSYS has no star table) */
+        g_res.next = PRG_ID_HYPER;
+        g_res.prev = PRG_ID_SOLARSYS;
+        res_switch ();
+    }
+#ifdef SS_TRIP
+    back = g_uqm.ship_facing != 0;  /* (from ORBIT: out of the system) */
+#endif
+    ss_enter ();
+#ifdef SS_TRIP
+    ss_trip_init ();                /* (ENTCODE: before ssr_init) */
+#endif
+    ssr_init ();
+    last = frame_count;
+
+    for (;;)
+    {
+        /* 25 frames a second: every other raster interrupt */
+        while ((unsigned char) (frame_count - last) < 2)
+            ;
+        last = (unsigned char) (last + 2);
+        if ((unsigned char) (frame_count - last) > 4)
+            last = frame_count;     /* behind: do not catch up */
+
+#ifdef SS_TRIP
+        inp = ss_trip_input (back);
+#else
+        joy = in_joy (2) | in_keys ();
+        inp = 0;
+        if (joy & IN_LEFT)
+            inp |= SS_LEFT;
+        if (joy & IN_RIGHT)
+            inp |= SS_RIGHT;
+        if (joy & IN_UP)
+            inp |= SS_THRUST;
+#endif
+
+        ev = ss_step (inp);
+        if (ev & SE_MEET)
+        {
+            /* an encounter: for now the border flashes a second, then
+             * the flight goes on (the group reforms) */
+            VIC_BORDER = 2;
+            last = (unsigned char) (frame_count + 50);
+            while (last != frame_count)
+                ;
+            VIC_BORDER = 0;
+            ss_encounter_end ();
+        }
+        if (ev & SE_ORBIT)
+        {
+            /* EnterPlanetOrbit: the ORBIT program (it comes back here) */
+            bm_off ();
+            g_res.next = PRG_ID_ORBIT;
+            g_res.prev = PRG_ID_SOLARSYS;
+            res_switch ();
+        }
+        if (g_uqm.activity & END_INTERPLANETARY)
+        {
+            ss_end ();
+            bm_off ();
+            g_res.next = PRG_ID_HYPER;
+            g_res.prev = PRG_ID_SOLARSYS;
+            res_switch ();
+        }
+        ssr_frame ();
+    }
+#endif
+    return 0;
+}

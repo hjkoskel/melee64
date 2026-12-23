@@ -53,6 +53,9 @@ void bm_clip (ph_i16 x0, ph_i16 y0, ph_i16 x1, ph_i16 y1);
 
 /* a pixel, if in the clip rectangle */
 void bm_plot (ph_i16 x, ph_i16 y);
+/* 16 pixels from x on in row y XORed in (bit 15 pixel x; the clip
+ * rectangle's) */
+void bm_xor_row (ph_i16 x, ph_i16 y, ph_u16 bits);
 /* the cell of pixel x, y (in the clip rectangle) gets foreground
  * colour fg if its priority is prio or lower; returns 1 if it did */
 ph_u8 bm_cell (ph_i16 x, ph_i16 y, ph_u8 fg, ph_u8 prio);
@@ -109,7 +112,9 @@ void bm_oval_core (void);
 void bm_hline_core (void);          /* y bm_ly, x bm_l0..bm_l1 */
 void bm_vline_core (void);          /* x bm_lx, y bm_l0..bm_l1 (even) */
 void bm_text_core (void);           /* (bm_tx: after the text) */
-void bm_star_dot_core (void);       /* the pixel always, the colour when
+void bm_star_dot_core (void);
+void bm_xor_core (void);            /* bm_xor_row's: x bm_dx (0..255), y
+                                     * bm_dy, bits bm_l0 (left), bm_l1 */       /* the pixel always, the colour when
                                      * the priority allows */
 
 /* a 16-bit hash (Fletcher) of the bitmap and the colours: the host and

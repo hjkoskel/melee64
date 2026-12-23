@@ -1,6 +1,9 @@
 ;
 ;  sqrt_c64.s - ph_square_root (physics64.h) for the C64: from
 ;  math_c64.s, on its own for the programs without the battle (HYPER).
+;  UQM64's square_root (gstate64.h, UQM's libs/math/sqrt.c) too: it is
+;  the same floor (sqrt (value)) (checked against it over 22 million
+;  values; gstate64.c has it in C for the host).
 ;
 
         .include "zeropage.inc"
@@ -22,8 +25,9 @@ sr1 = tmp4
         .code
 
 ; ph_u16 ph_square_root (ph_u32 value): floor (sqrt (value)), bit by bit
-        .export _ph_square_root
+        .export _ph_square_root, _square_root
 
+_square_root:
 _ph_square_root:
         sta sv0
         stx sv1

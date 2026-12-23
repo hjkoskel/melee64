@@ -27,6 +27,26 @@
         sta $01
         ldx #$FF
         txs
+.ifdef IO_STAGE
+        .import __IODATA_RUN__, __IODATA_SIZE__
+        ; the file's part for the RAM under the I/O (prg.cfg IOSTAGE),
+        ; unpacked to $C000: moved there, whole pages
+        .assert <__IODATA_RUN__ = 0, error, "IODATA starts a page"
+        lda #$34                    ; RAM everywhere
+        sta $01
+        ldx #>(__IODATA_SIZE__ + 255)
+        ldy #0
+@io:    lda $C000,y
+@io_to: sta __IODATA_RUN__,y
+        iny
+        bne @io
+        inc @io + 2
+        inc @io_to + 2
+        dex
+        bne @io
+        lda #$36
+        sta $01
+.endif
         lda #<(__MAIN_START__ + __MAIN_SIZE__)
         sta sp
         lda #>(__MAIN_START__ + __MAIN_SIZE__)

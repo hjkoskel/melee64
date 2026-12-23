@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """prginfo.py PRG MAP [TOP] - print a program's memory usage and fail if
 it (code+data+BSS) would reach TOP: VIC bank 3 at $C000 (default), or
-the resident block for a mode program ($B300, game/res64.h)."""
+the resident block for a mode program ($B200, game/res64.h)."""
 import re
 import sys
 
