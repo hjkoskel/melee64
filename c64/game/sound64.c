@@ -94,7 +94,8 @@ const unsigned char g_sfx[B64_NUM_TYPES][4] =
     { 0x38, PUL (5), 0x0C, TRI (9) },   /* Utwig: lances / shield         */
     { 0x40, SAW (4), 0x10, TRI (6) },   /* VUX: laser / limpets           */
     { 0x30, NOI (4), 0x0A, SAW (6) },   /* Zoq-Fot-Pik: spray / tongue    */
-    { 0x28, PUL (5), 0x50, PUL (4) }    /* the flagship: guns / defense   */
+    { 0x28, PUL (5), 0x50, PUL (4) },   /* the flagship: guns / defense   */
+    { 0x0C, NOI (9), 0x30, TRI (7) }    /* Sa-Matra: comet / sentinel     */
 };
 /* frames a decay lasts (the voice is the effect's that long) */
 const unsigned char g_decay[16] =

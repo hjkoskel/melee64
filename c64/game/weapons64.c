@@ -30,7 +30,8 @@ static const ph_u8 g_ship_radius[B64_NUM_TYPES] =
 {
     9, 7, 4, 6, 4, 9, 6, 9,                 /* hand-tuned */
     4, 8, 8, 9, 9, 8, 5, 7, 6, 9, 6, 8, 5, 3, 7, 5, 5,  /* data/gfx64.h */
-    10                                      /* the flagship */
+    10,                                     /* the flagship */
+    14                                      /* the Sa-Matra's middle */
 };
 
 /* EF_ACCEL (UQM human.c nuke): +1 UQM px per frame up to 20 */

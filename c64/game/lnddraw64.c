@@ -34,7 +34,11 @@ const ph_u8 ld_cat_col[8] = { 6, 2, 1, 3, 4, 7, 5, 2 };
  * game/lnd_c64.s) */
 #ifdef __CC65__
 #define level ld_lev
+/* (in the low RAM, $0200..: ld_begin fills it all; a load saves that
+ * RAM and puts it back, game/disk_c64.s) */
+#pragma bss-name (push, "LOWBSS")
 ph_u8 ld_lev[256];
+#pragma bss-name (pop)
 #else
 static ph_u8 level[256];
 #endif

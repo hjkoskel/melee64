@@ -35,6 +35,9 @@
 #define FLEET64_NAMES
 #undef FLEET64_DATA_H
 #include "data/fleet64.h"
+#ifndef COMM_AUTO
+#include "data/lrep64.h"
+#endif
 
 extern volatile unsigned char frame_count;  /* irq_c64.s */
 void irq_install (void);
@@ -71,6 +74,7 @@ void __fastcall__ comm_unpack (void *dst, const void *src);  /* unpk */
 #define C_GREY   12
 #define C_LTGREY 15
 #define C_LTBLUE 14
+#define C_LTGREEN 13
 
 #define HAIL   0
 #define ATTACK 1
@@ -375,7 +379,7 @@ static void win_paragraph (void)
 static ph_u8 cur_script = 0xFF;
 static ph_u8 cur_bank = 0xFF;
 static ph_u16 n_phrases;
-static char file_name[5];
+static char file_name[8];
 
 #ifdef COMM_AUTO
 /* the run's output (make vice-comm): 'C' 'M' and each script's checksum
@@ -853,6 +857,21 @@ static void race_communication (void)
 {
     ph_u8 race = g_res.u.camp.race[0], battle;
 
+    if (LOBYTE (g_uqm.activity) == IN_LAST_BATTLE)
+    {
+        /* the Talking Pet's, the Sa-Matra's ship: its battle, then the
+         * end (back in ORBIT: WON_LAST_BATTLE) */
+        g_res.u.camp.n = 0;
+        g_res.u.camp.infinite = 0;
+        camp_add (SAMATRA_SHIP, 0);
+        if (init_communication (TALKING_PET_CONVERSATION))
+            to_battle ();
+        if (!(g_uqm.activity & (CHECK_ABORT | CHECK_LOAD))
+                && g_uqm.crew_enlisted != 0xFFFF)
+            g_uqm.activity = WON_LAST_BATTLE;
+        to_back ();
+    }
+
     battle = init_communication (g_res.u.camp.n && race < NUM_AVAILABLE_RACES
             ? race_comm[race] : INVALID_CONVERSATION);
     if (g_uqm.activity & (CHECK_ABORT | CHECK_LOAD))
@@ -1051,13 +1070,19 @@ static void menu_back (void)
     res_switch ();
 }
 
-/* a new game: HYPER makes it */
+/* a new game: the intro (starcon.c StartGame: Introduction; SLIDES,
+ * a test's at once), then HYPER makes it */
 static void new_game (void)
 {
+    res_slides *sl = &g_res.u.slides;
+
     VIC[0x11] = 0x0B;
     g_res.game_ok = 0;
     g_res.battle = RES_BATTLE_NONE;
-    g_res.next = PRG_ID_HYPER;
+    sl->which = RSL_INTRO;
+    sl->back = PRG_ID_HYPER;
+    sl->flags = (ph_u8) (auto_play ? RSLF_AUTO : 0);
+    g_res.next = PRG_ID_SLIDES;
     g_res.prev = PRG_ID_COMM;
     res_switch ();
 }
@@ -1132,6 +1157,112 @@ static void game_over (void)
 }
 #endif
 
+#ifndef COMM_AUTO
+/* --- the lander's reports (C64FULLUQMPORT.md §7.8) --------------------- */
+
+/* COMM_REPORT: g_res.u.lrep's reports (the files lrep<b>, made by
+ * tools/mklrep.py: data/lrep64.h says where each table is), each paged
+ * in the window as UQM's MakeReport; then back to ORBIT */
+static void show_reports (void)
+{
+    res_lrep *r = &g_res.u.lrep;
+    const char *t;
+    ph_u8 i, j, d;
+
+    title ("Lander Report", C_LTGREEN);
+    win_color = C_LTGREEN;
+    for (i = 0; i < r->n && i < RES_LREP_MAX; ++i)
+    {
+        d = r->disc[i];
+        if (!d || d >= sizeof lrep_bank)
+            continue;
+        file_name[0] = 'l';
+        file_name[1] = 'r';
+        file_name[2] = 'e';
+        file_name[3] = 'p';
+        file_name[4] = (char) ('0' + lrep_bank[d]);
+        file_name[5] = 0;
+        load_packed (COMM_TEXT_BUF, COMM_TEXT_BUF + COMM_BANK + COMM_MARGIN);
+        cur_bank = 0xFF;            /* (the text buffer is the report's) */
+        t = (const char *) COMM_TEXT_BUF + lrep_off[d];
+        for (j = r->index[i]; j; --j)
+            t += strlen (t) + 1;
+        win_clear ();
+        for (; *t; ++t)
+            if (*t == 13)
+            {                       /* (its lines kept) */
+                win_flush ();
+                win_newline ();
+            }
+            else
+                win_char ((ph_u8) *t);
+        win_flush ();
+        win_more ();
+    }
+    VIC[0x11] = 0x0B;
+    g_res.battle = RES_BATTLE_NONE;
+    g_res.next = g_res.u.camp.back;
+    g_res.prev = PRG_ID_COMM;
+    res_switch ();
+}
+#endif
+
+#ifndef COMM_AUTO
+/* --- the end (starcon.c: Victory's slides, then Credits (TRUE)) -------- */
+
+/* credits.c OutTakes: the races' last words (WON_LAST_BATTLE) */
+static const ph_u8 outtakes[] =
+{
+    ZOQFOTPIK_CONVERSATION, TALKING_PET_CONVERSATION, ORZ_CONVERSATION,
+    UTWIG_CONVERSATION, THRADD_CONVERSATION, SUPOX_CONVERSATION,
+    SYREEN_CONVERSATION, SHOFIXTI_CONVERSATION, PKUNK_CONVERSATION,
+    YEHAT_CONVERSATION, DRUUGE_CONVERSATION, URQUAN_CONVERSATION,
+    VUX_CONVERSATION, BLACKURQ_CONVERSATION, ARILOU_CONVERSATION
+};
+
+/* the credits (the file "credits": tools/mklrep.py), rolled up from
+ * the bottom a line each 1/3 s, fire to end them; then the title */
+static void the_end (void)
+{
+    const ph_u8 *t;
+    ph_u8 i, k;
+
+    g_uqm.activity = WON_LAST_BATTLE;
+    for (i = 0; i < sizeof outtakes; ++i)
+    {
+        g_res.u.camp.n = 0;
+        g_res.u.camp.infinite = 0;
+        init_communication (outtakes[i]);
+    }
+    memcpy (file_name, "credits", 8);
+    load_packed (COMM_TEXT_BUF, COMM_TEXT_BUF + COMM_BANK + COMM_MARGIN);
+    cur_bank = 0xFF;
+    clear_rows (0, 24);
+    wait_release ();
+    for (t = (const ph_u8 *) COMM_TEXT_BUF, k = 0; k < 25; )
+    {
+        memmove (SCR, SCR + 40, 24 * 40);
+        memmove (COL, COL + 40, 24 * 40);
+        clear_rows (24, 24);
+        if (*t == 0xFF)
+            ++k;                    /* (the last ones go up and out) */
+        else
+        {
+            print (0, 24, (const char *) t + 1, *t ? C_YELLOW : C_LTGREY);
+            t += strlen ((const char *) t + 1) + 2;
+        }
+        for (i = 0; i < 17; ++i)
+        {
+            if (keys () & IN_FIRE)
+                k = 25;
+            SleepThread (17);       /* (a frame) */
+        }
+    }
+    g_res.game_ok = 0;
+    dispatch (run_sb (SB_RUN_TITLE));
+}
+#endif
+
 #ifdef COMM_AUTO
 /* each script from a new game, the responses by rule */
 static void comm_auto (void)
@@ -1196,6 +1327,10 @@ int main (void)
         game_over ();
     if (g_uqm.comm == COMM_MENU)
         dispatch (run_sb (SB_RUN_MENU));
+    if (g_uqm.comm == COMM_REPORT)
+        show_reports ();
+    if (g_uqm.comm == COMM_ENDING)
+        the_end ();
 #endif
     if (g_uqm.comm == COMM_STARBASE)
         visit_starbase ();

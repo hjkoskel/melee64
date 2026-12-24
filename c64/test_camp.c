@@ -43,6 +43,11 @@ void race_plot (ph_u8 x, ph_i16 y, const ph_u8 *m, ph_u8 n, ph_u8 c)
 const b64_line *race_line_from (const b64_element *e, ph_u8 c)
 { (void) e; (void) c; return NULL; }
 void rk_line (const b64_line *l) { (void) l; }
+/* the Sa-Matra's background (races/samatra.c): nowhere either */
+ph_u8 g_dyn_n, g_bgchar[32 * 25], g_bgcol[32 * 25];
+void (*r64_bg_hook) (void);
+void disp_poke (unsigned short addr, unsigned char val)
+{ (void) addr; (void) val; }
 /* the end's screen (campovl64.c) */
 void r64_text_mode (void) { }
 void r64_print (ph_u8 cx, ph_u8 cy, const char *s, ph_u8 color)
@@ -137,6 +142,202 @@ static void battle (unsigned steps, outcome *o, unsigned long seed)
     o->c = g_res.u.camp;
 }
 
+/* --- the last battle (races/samatra.c) ------------------------------- */
+
+#define SAM_WX 2048                     /* the arena's middle, world */
+#define SAM_WY 1600
+
+/* the Sa-Matra's parts of a kind (samatra.c K_*) in play */
+static unsigned parts (ph_u8 kind, b64_element **first)
+{
+    unsigned i, n = 0;
+    for (i = 0; i < B64_MAX_ELEMENTS; ++i)
+    {
+        b64_element *e = &g_battle.el[i];
+        if (e->type == EL_WEAPON && e->side == 1 && (e->flags & EF_RACE)
+                && e->aux == kind)
+        {
+            if (n++ == 0 && first != NULL)
+                *first = e;
+        }
+    }
+    return n;
+}
+
+static void last_setup (unsigned long seed, ph_u8 escorts, int bomb)
+{
+    unsigned i;
+    g_r = seed;
+    memset (&g_uqm, 0, sizeof g_uqm);
+    g_uqm.activity = IN_LAST_BATTLE;
+    g_uqm.n_escorts = escorts;
+    for (i = 0; i < escorts; ++i)
+    {
+        ph_u8 r = (ph_u8) rnd (23);
+        esc_set ((ph_u8) i, r,
+                (ph_u8) (1 + rnd (b64_ship_get (g_type[r])->max_crew)),
+                (ph_u8) (5 + rnd (16)));
+    }
+    for (i = 0; i < NUM_DRIVE_SLOTS; ++i)
+        g_uqm.drive_slots[i] = FUSION_THRUSTER;
+    for (i = 0; i < NUM_JET_SLOTS; ++i)
+        g_uqm.jet_slots[i] = TURNING_JETS;
+    for (i = 0; i < NUM_MODULE_SLOTS; ++i)
+        g_uqm.module_slots[i] = (ph_u8) (i < 4 ? CREW_POD : 3 + rnd (10));
+    g_uqm.crew_enlisted = 200;
+    g_uqm.fuel = 10000;
+    if (bomb)
+        SET_GAME_STATE (CHMMR_BOMB_STATE, 3);
+    memset (&g_res, 0, sizeof g_res);
+    g_res.u.camp.n = 1;
+    g_res.u.camp.race[0] = SAMATRA_SHIP;
+    g_res.u.camp.flags = RBF_RUN;
+    camp_ovl.setup (&g_battle, (ph_u16) seed);
+    b64_begin (&g_battle);
+}
+
+/* the rules that always hold */
+static void last_check (void)
+{
+    const b64_ship *s = &g_battle.ship[1];
+    const b64_element *me = &g_battle.el[s->elem];
+    unsigned i;
+    EXPECT (s->active && s->type == B64_SAMATRA && !s->boom,
+            "the Sa-Matra in play", s->active, s->type);
+    EXPECT (s->crew == 1, "its crew", s->crew, 0);
+    EXPECT (me->x == SAM_WX && me->y == SAM_WY, "it moved", me->x, me->y);
+    EXPECT (g_battle.planet == s->elem, "the arena's middle",
+            g_battle.planet, s->elem);
+    for (i = 0; i < B64_MAX_ELEMENTS; ++i)
+        EXPECT (g_battle.el[i].type != EL_PLANET
+                && g_battle.el[i].type != EL_ASTEROID, "a planet/asteroid",
+                i, g_battle.el[i].type);
+    EXPECT (parts (4, NULL) <= 3, "comets", parts (4, NULL), 3);
+    EXPECT (parts (5, NULL) <= 4, "sentinels", parts (5, NULL), 4);
+    EXPECT (parts (1, NULL) <= 8 && parts (2, NULL) == 1
+            && parts (3, NULL) == 2, "its parts", parts (1, NULL),
+            parts (2, NULL));
+}
+
+/* steps with input in[0] for the player (0xFF: the computer), until it
+ * is decided; the result */
+static int last_run (unsigned steps, ph_u8 in0)
+{
+    ph_u8 in[2];
+    unsigned i;
+    for (i = 0; i < steps; ++i)
+    {
+        in[0] = in0 == 0xFF ? b64_ai_input (&g_battle, 0, AI_AWESOME) : in0;
+        in[1] = b64_ai_input (&g_battle, 1, AI_AWESOME);
+        b64_step (&g_battle, in);
+        if (g_battle.winner != 0xFF)
+            return g_battle.winner;
+        last_check ();
+    }
+    return 3;
+}
+
+/* the flagship (alone) heading for the gate from below, with generators
+ * left or not, the bomb aboard or not: the result */
+static int at_gate (unsigned long seed, int bomb, int gens, ph_u8 *crew_lost,
+        unsigned steps)
+{
+    b64_element *e, *g;
+    ph_u8 crew;
+    int r;
+    unsigned i;
+
+    last_setup (seed, 0, bomb);
+    EXPECT (g_battle.ship[0].type == B64_FLAGSHIP, "flagship first",
+            g_battle.ship[0].type, 0);
+    EXPECT ((g_battle.flags & B64_F_BOMB) == (bomb ? B64_F_BOMB : 0),
+            "the bomb flag", g_battle.flags, bomb);
+    if (!gens)
+        for (i = 0; i < B64_MAX_ELEMENTS; ++i)
+            if (g_battle.el[i].type == EL_WEAPON && g_battle.el[i].aux == 1)
+                g_battle.el[i].type = EL_FREE;
+    parts (2, &g);
+    e = &g_battle.el[g_battle.ship[0].elem];
+    b64_place (e, g->x, (ph_i16) (g->y + 40 * 16));
+    ph_velocity_set_angle (&e->vel, 40, ph_arctan (0, -1));
+    crew = g_battle.ship[0].crew;
+    r = last_run (steps, 0);
+    *crew_lost = (ph_u8) (crew - g_battle.ship[0].crew);
+    return r;
+}
+
+static int samatra_tests (unsigned battles, unsigned steps)
+{
+    unsigned won = 0, lost = 0, open = 0;
+    b64_element *g, *w, *e;
+    ph_u8 lost_crew;
+    ph_i16 dx, dy;
+    int r;
+
+    /* the arena */
+    last_setup (1, 3, 1);
+    last_check ();
+    EXPECT (parts (1, NULL) == 8, "8 generators", parts (1, NULL), 8);
+    EXPECT (g_battle.flags == (B64_F_NO_ARENA | B64_F_BOMB), "flags",
+            g_battle.flags, 0);
+    /* a shot wears a generator down, and is gone */
+    parts (1, &g);
+    w = b64_alloc (&g_battle);
+    w->type = EL_WEAPON;
+    w->side = 0;
+    w->flags = EF_FINITE;
+    w->life = 10;
+    w->damage = 5;
+    w->hit_points = 1;
+    w->radius = 2;
+    b64_place (w, g->x, g->y);
+    last_run (1, 0);
+    EXPECT (g->hit_points == 10 && w->type == EL_FREE, "a shot at it",
+            g->hit_points, w->type);
+
+    /* the gate: open (generators) hurts; shut, the bomb wins */
+    r = at_gate (2, 1, 1, &lost_crew, 100);
+    EXPECT (r == 3 && lost_crew > 0, "the open gate", r, lost_crew);
+    r = at_gate (3, 1, 0, &lost_crew, 100);
+    EXPECT (r == 0, "the bomb in the shut gate", r, 0);
+    camp_ovl.end (r);
+    EXPECT (g_res.u.camp.over == RB_WON && g_uqm.res_units == 0
+            && g_uqm.crew_enlisted == 200, "won: the end", g_res.u.camp.over,
+            g_uqm.crew_enlisted);
+    r = at_gate (4, 0, 0, &lost_crew, 30);    /* (contact after ~10) */
+    EXPECT (r == 3, "no bomb: the gate holds", r, 0);
+    e = &g_battle.el[g_battle.ship[0].elem];
+    ph_velocity_get_current (&e->vel, &dx, &dy);
+    EXPECT (e->y > SAM_WY + 16 * 24 && dy > 0, "no bomb: it bounced",
+            e->y, dy);
+
+    /* the fight, the computer on both sides */
+    for (g_k = 0; g_k < battles; ++g_k)
+    {
+        last_setup (g_k * 7919UL + 5, (ph_u8) rnd (7), 1);
+        r = last_run (steps, 0xFF);
+        if (r == 0)
+        {
+            EXPECT (g_battle.xs[1].r[0] == 0
+                    && g_battle.ship[0].type == B64_FLAGSHIP,
+                    "won without the gate shut", g_battle.xs[1].r[0], 0);
+            ++won;
+        }
+        else if (r == 1)
+            ++lost;
+        else
+            ++open;
+        camp_ovl.end (r);
+        EXPECT (g_uqm.res_units == 0, "a bounty", g_uqm.res_units, 0);
+        EXPECT ((r == 1) == (g_res.u.camp.over == RB_LOST), "lost",
+                r, g_res.u.camp.over);
+    }
+    printf ("test_camp --samatra: %u battles: %u won, %u lost, %u not "
+            "decided: %s\n", battles, won, lost, open,
+            g_bad ? "FAILED" : "all rules held");
+    return g_bad != 0;
+}
+
 int main (int argc, char **argv)
 {
     unsigned battles = argc > 1 ? (unsigned) atoi (argv[1]) : 400;
@@ -146,6 +347,10 @@ int main (int argc, char **argv)
     uqm_game g0;
     res_battle c0;
     outcome o1, o2;
+
+    if (argc > 1 && strcmp (argv[1], "--samatra") == 0)
+        return samatra_tests (argc > 2 ? (unsigned) atoi (argv[2]) : 40,
+                argc > 3 ? (unsigned) atoi (argv[3]) : 3000);
 
     for (g_k = 0; g_k < battles; ++g_k)
     {

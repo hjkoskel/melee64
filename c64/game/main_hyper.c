@@ -299,6 +299,23 @@ load (const char *name)
     *(volatile unsigned char *) 0xD020 = 0;
 }
 
+#ifndef HY_RCHK
+/* comm.c RaceCommunication: the first encounter's ships to COMM, the
+ * conversation, maybe the battle */
+static void
+encounter (void)
+{
+    static ph_u8 i;
+
+    g_res.u.camp.n = 0;
+    g_res.u.camp.infinite = 0;
+    for (i = 0; i < (ph_u8) (g_uqm.enc[0].index & 0x0F); ++i)
+        camp_add (g_uqm.enc[0].type, g_uqm.enc[0].crew[i]);
+    hr_off ();
+    camp_call (PRG_ID_HYPER, COMM_SHIPS);
+}
+#endif
+
 int
 main (void)
 {
@@ -372,6 +389,22 @@ main (void)
         }
         g_uqm.activity &= (ph_u16) ~START_ENCOUNTER;
         g_uqm.hyper_entry = HYPER_APPEAR;
+    }
+    else if ((g_uqm.activity & START_ENCOUNTER) && g_uqm.n_enc)
+        encounter ();               /* (the zap to the Ur-Quan: ORBIT's) */
+    if (GET_GAME_STATE (CHMMR_BOMB_STATE) == 2)
+    {
+        /* starcon.c: the Chmmr's bomb to the starbase (VisitStarBase,
+         * or InstallBombAtEarth), then Sol's system: COMM, then ORBIT
+         * (the starbase's) takes it out into the system */
+        g_uqm.cur_star = hy_find_star (SOL_X, SOL_Y, 1, 1);
+        uqm_set_star (g_uqm.cur_star);
+        g_uqm.ip_planet = 3;
+        g_uqm.in_orbit = 2;
+        g_uqm.activity = IN_INTERPLANETARY;
+        g_res.u.camp.n = 0;
+        hr_off ();
+        camp_call (PRG_ID_ORBIT, COMM_STARBASE);
     }
     hy_enter ();
     hr_init ();
@@ -463,17 +496,7 @@ main (void)
                 camp_call (PRG_ID_HYPER, ARILOU_CONVERSATION);
             }
             if (g_hy.left_to == HT_ENCOUNTER && g_uqm.n_enc)
-            {
-                /* comm.c RaceCommunication: the encounter's ships to
-                 * COMM, the conversation, maybe the battle */
-                static ph_u8 i;
-                g_res.u.camp.n = 0;
-                g_res.u.camp.infinite = 0;
-                for (i = 0; i < (ph_u8) (g_uqm.enc[0].index & 0x0F); ++i)
-                    camp_add (g_uqm.enc[0].type, g_uqm.enc[0].crew[i]);
-                hr_off ();
-                camp_call (PRG_ID_HYPER, COMM_SHIPS);
-            }
+                encounter ();
             if (g_hy.left_to == HT_ARILOU)
             {
                 /* through a portal: at once, as UQM's battle loop */

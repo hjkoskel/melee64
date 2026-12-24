@@ -135,7 +135,10 @@ dir:    jsr readsec
 
 fail:   lda #$FF                    ; error: count $FF
         jsr send1
-        jmp exit
+        ldx #8                      ; the last pair stays until the C64
+:       dex                         ; has read it (18 cycles after its
+        bne :-                      ; ATN change; exit frees the lines:
+        jmp exit                    ; they would read as %00, $3F)
 
 ; send the file from track A, sector X
 file:   jsr readsec

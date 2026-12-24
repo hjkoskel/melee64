@@ -133,6 +133,9 @@ typedef struct sys_state        /* SOLARSYS_STATE                       */
 extern sys_state g_sys;
 
 #define SYS_NO_COMM 0xFF
+/* g_uqm.comm_resume: after the conversation, this orbit again (UQM's
+ * "fake load": Fwiffo's, main_orbit.c) */
+#define SYS_RESUME_ORBIT 0xFF
 
 /* --- the walk (solarsys.c) --------------------------------------------- */
 

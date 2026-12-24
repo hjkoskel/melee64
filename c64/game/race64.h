@@ -165,6 +165,9 @@ b64_element *b64_laser (ph_u8 side, ph_u8 angle, signed char perp_off,
         ph_u8 range, ph_u8 color);
 /* UQM inertial_thrust toward s->facing: new SS_AT_MAX / SS_BEYOND_MAX */
 ph_u8 b64_thrust (b64_ship *s);
+/* UQM collide(): e0 and e1 bounce off each other (an element of mass
+ * over 100 does not move: a planet, the Sa-Matra's parts) */
+void b64_collide (b64_element *e0, b64_element *e1);
 /* turn e one facing toward t (UQM TrackShip) */
 void b64_track (b64_element *e, const b64_element *t);
 /* the race's extra digitized sound (data/digi, the Pkunk's rebirth):

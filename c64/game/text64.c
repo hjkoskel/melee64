@@ -21,13 +21,16 @@
 
 #include <string.h>
 
-const char *const r64_short_names[B64_NUM_TYPES] =
+const char *const r64_short_names[B64_ROWS] =
 {
     "EARTHLNG", "SPATHI", "ARILOU", "YEHAT",
     "SHOFIXTI", "ILWRATH", "MYCON", "UR-QUAN",
     "ANDROSYN", "CHENJESU", "CHMMR", "DRUUGE", "KOHR-AH", "MELNORME",
     "MMRNMHRM", "ORZ", "PKUNK", "SLYLANDR", "SUPOX", "SYREEN",
     "THRADASH", "UMGAH", "UTWIG", "VUX", "ZOQFOTPK", "FLAGSHIP"
+#ifndef PRG_MELEE
+    , "SA-MATRA"
+#endif
 };
 
 const char *r64_short_name (ph_u8 type)

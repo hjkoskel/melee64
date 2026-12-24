@@ -50,7 +50,9 @@
 #define PRG_ID_ORBIT   5
 #define PRG_ID_COMM    6            /* a conversation (main_comm.c)    */
 #define PRG_ID_LANDER  7            /* the lander (main_lander.c)      */
-#define PRG_ID_COUNT   8
+#define PRG_ID_SLIDES  8            /* the intro, the ending's slides
+                                     * (main_slides.c)                 */
+#define PRG_ID_COUNT   9
 
 #define RES_LOG_N  8
 #define RES_TEST_DONE 0xAA
@@ -92,6 +94,30 @@ typedef struct res_battle
 #define RB_FLED     3               /* the player ran away, or it ended
                                      * with both sides left            */
 
+/* the reports COMM shows (COMM_REPORT): the lander's, at its end
+ * (game/lndpick64.c), or the one an orbit gives at once (the Chmmr's
+ * starbase); then ORBIT goes on, the world's DiscoveryString as it was
+ * left (disc_after, index_after).  Before res_battle.back. */
+#define RES_LREP_MAX 4
+typedef struct res_lrep
+{
+    ph_u8 n;
+    ph_u8 disc[RES_LREP_MAX];       /* DISC_*                          */
+    ph_u8 index[RES_LREP_MAX];      /* its string                      */
+    ph_u8 disc_after, index_after;
+} res_lrep;
+
+/* SLIDES's presentation: which (RSL_*), back to a program (PRG_ID_*)
+ * after it, flags (RSLF_*) */
+#define RSL_INTRO 0                 /* intro.txt (a new game: HYPER)   */
+#define RSL_FINAL 1                 /* final.txt (the end: COMM)       */
+#define RSLF_AUTO 1                 /* a test: no waits, no story disk:
+                                     * on at once                      */
+typedef struct res_slides
+{
+    ph_u8 which, back, flags;
+} res_slides;
+
 /* g_res.battle: what BATTLE fights */
 #define RES_BATTLE_NONE   0
 #define RES_BATTLE_MELEE  1         /* a SuperMelee set-up (melee)     */
@@ -125,6 +151,8 @@ typedef struct res_state
     {
         b64_menu melee;             /* SuperMelee: mode, fleets, seed  */
         res_battle camp;            /* a campaign battle (battle)      */
+        res_lrep lrep;              /* reports (COMM_REPORT)           */
+        res_slides slides;          /* a presentation (slides)         */
     } u;
     ph_u8 game_ok;                  /* RES_GAME holds a UQM game       */
     ph_u8 battle;                   /* RES_BATTLE_*                    */

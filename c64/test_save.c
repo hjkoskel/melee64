@@ -32,6 +32,7 @@
 #include "game/res64.h"
 #include "game/hyper64.h"
 #include "data/fleet64.h"
+#include "data/stars64.h"
 
 res_state g_res;
 
@@ -214,21 +215,45 @@ static void scenario_hyper (void)
     }
 }
 
+/* the Sa-Matra's system (tools/vicesam.py), the Chmmr's bomb aboard:
+ * its fifth planet, whose moon it is (sysspec64.c sam_moons) */
+static void scenario_samatra (void)
+{
+    ph_u16 i;
+
+    scenario_hyper ();
+    for (i = 0; star_table[i].index != SAMATRA_DEFINED; ++i)
+        ;
+    g_uqm.cur_star = (ph_u16) (i + 1);
+    uqm_set_star (g_uqm.cur_star);
+    g_uqm.activity = IN_INTERPLANETARY;
+    g_uqm.ip_planet = 5;
+    g_uqm.in_orbit = 0;
+    SET_GAME_STATE (CHMMR_BOMB_STATE, 3);
+}
+
 static int write_scenario (const char *what, const char *save,
         const char *index)
 {
     static ph_u8 file[SV_FILE], ix[SV_INDEX];
+    ph_u8 prg = PRG_ID_HYPER;
 
-    if (strcmp (what, "hyper"))
+    if (!strcmp (what, "samatra"))
+    {
+        scenario_samatra ();
+        prg = PRG_ID_SOLARSYS;
+    }
+    else if (!strcmp (what, "hyper"))
+        scenario_hyper ();
+    else
     {
         fprintf (stderr, "test_save: no scenario %s\n", what);
         return 1;
     }
-    scenario_hyper ();
     file[0] = 0x00;
     file[1] = 0xE0;
     sv_pack (&g_uqm, file + 2 + SV_HDR);
-    sv_header (file + 2, PRG_ID_HYPER, file + 2 + SV_HDR);
+    sv_header (file + 2, prg, file + 2 + SV_HDR);
     put_file (save, file, sizeof file);
     memset (ix, 0, sizeof ix);
     ix[0] = 0x00;
@@ -236,7 +261,7 @@ static int write_scenario (const char *what, const char *save,
     ix[2] = 0x55;
     ix[3] = 0x49;
     ix[4] = SV_VERSION;
-    sv_record (ix + 2 + SV_INDEX_HDR, PRG_ID_HYPER);
+    sv_record (ix + 2 + SV_INDEX_HDR, prg);
     put_file (index, ix, sizeof ix);
     printf ("test_save: %s: %s (%u bytes), %s\n", what, save,
             (unsigned) sizeof file, index);

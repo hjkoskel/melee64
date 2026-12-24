@@ -19,6 +19,11 @@ void race_plot (ph_u8 x, ph_i16 y, const ph_u8 *m, ph_u8 n, ph_u8 c)
 const b64_line *race_line_from (const b64_element *e, ph_u8 c)
 { (void) e; (void) c; return NULL; }
 void rk_line (const b64_line *l) { (void) l; }
+/* the Sa-Matra's background (races/samatra.c): nowhere either */
+ph_u8 g_dyn_n, g_bgchar[32 * 25], g_bgcol[32 * 25];
+void (*r64_bg_hook) (void);
+void disp_poke (unsigned short addr, unsigned char val)
+{ (void) addr; (void) val; }
 
 static int g_fail = 0;
 

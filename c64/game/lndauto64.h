@@ -15,5 +15,9 @@
 
 void lnd_auto_init (ph_u16 limit);
 ph_u8 lnd_auto_input (void);
+#ifndef __CC65__
+/* (the host's) 1: it also visits each energy node once */
+extern ph_u8 lnd_auto_energy;
+#endif
 
 #endif

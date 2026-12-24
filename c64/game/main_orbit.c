@@ -249,6 +249,11 @@ land (sys_desc *world)
     h->w.land_x = (ph_i16) ((ph_i16) land_x << MAG_SHIFT);
     h->w.land_y = (ph_i16) ((ph_i16) land_y << MAG_SHIFT);
     h->w.free_space = bay_room ();
+    h->w.planet = (ph_u8) (g_uqm.ip_planet - 1);
+    h->w.moon = (ph_u8) (orb_at == 1 ? MATCH_PLANET : orb_at - 2);
+    h->w.disc = g_sys.info.disc;
+    h->w.disc_index = g_sys.info.disc_index;
+    h->w.disc_n = DISC_VISITS (g_sys.info.disc);
     h->w.n_nodes = side_n;
     for (k = 0, n = h->w.node; k < side_n; ++k, ++n)
     {
@@ -343,6 +348,7 @@ main (void)
 {
 #ifndef OR_RCHK
     sys_desc *world;
+    ph_u8 again, landed;
 #endif
 
     if (g_res.switches && g_res.switches <= RES_LOG_N)
@@ -374,6 +380,25 @@ main (void)
             && g_uqm.taken_planet == g_uqm.ip_planet
             && g_uqm.taken_orbit == orb_at)
         memcpy (g_sys.retrieved, g_uqm.taken, sizeof g_sys.retrieved);
+    if (g_res.battle == RES_BATTLE_CAMP
+            && (LOBYTE (g_uqm.activity) == IN_LAST_BATTLE
+            || LOBYTE (g_uqm.activity) == WON_LAST_BATTLE))
+    {
+        /* the Sa-Matra destroyed (its battle lost: BATTLE's game over):
+         * the end, starcon.c's Victory (SLIDES: the ending's slides, a
+         * test's at once), then COMM's outtakes and credits */
+        ph_u8 test = (ph_u8) (g_res.u.camp.flags & RBF_AUTO);
+
+        camp_back ();
+        g_uqm.activity = WON_LAST_BATTLE;
+        g_uqm.comm = COMM_ENDING;
+        g_res.u.slides.which = RSL_FINAL;
+        g_res.u.slides.back = PRG_ID_COMM;
+        g_res.u.slides.flags = (ph_u8) (test ? RSLF_AUTO : 0);
+        g_res.next = PRG_ID_SLIDES;
+        g_res.prev = PRG_ID_ORBIT;
+        res_switch ();
+    }
     if (g_res.battle == RES_BATTLE_CAMP && g_uqm.comm == COMM_STARBASE)
     {
         /* back from the starbase: CleanupAfterStarBase, out into the
@@ -389,7 +414,9 @@ main (void)
     orbr_init ((ph_u8) (planetIndex (world) + 1));
     sys_side_hook = side_generate;  /* (LoadPlanet: the scan nodes) */
 
-    if (g_res.battle == RES_BATTLE_CAMP)
+    again = g_res.battle == RES_BATTLE_CAMP
+            && g_uqm.comm_resume == SYS_RESUME_ORBIT;
+    if (g_res.battle == RES_BATTLE_CAMP && !again)
     {
         /* back from a conversation (COMM, maybe a battle): the
          * generator goes on where it asked for it, with the ships
@@ -400,15 +427,49 @@ main (void)
         sys_comm_over (world);
     }
     else
+    {
+        camp_back ();               /* (Fwiffo's: as a game loaded) */
+        g_uqm.comm_resume = 0;
         sys_enter_orbit (world);
-    if (g_res.prev == PRG_ID_LANDER
+    }
+    landed = g_res.prev == PRG_ID_LANDER
+            || (g_res.prev == PRG_ID_COMM && g_uqm.comm == COMM_REPORT);
+    if (landed || again
             || (g_res.prev == PRG_ID_COMM && g_uqm.comm == COMM_MENU))
     {
-        /* back from the surface, or the ship's menu (a saved game
-         * loaded too): UQM's scan menu goes on (the orbit's generator,
-         * made again here for the nodes, starts nothing) */
+        /* back from the surface, the ship's menu (a saved game loaded
+         * too) or the reports: UQM's scan menu goes on (the orbit's
+         * generator, made again here for the nodes, starts nothing; the
+         * reports given are not given again) */
         g_sys.comm = SYS_NO_COMM;
         g_uqm.activity &= (ph_u16) ~START_ENCOUNTER;
+        if (g_res.prev == PRG_ID_COMM && g_uqm.comm == COMM_REPORT)
+        {
+            g_sys.info.disc = g_res.u.lrep.disc_after;
+            g_sys.info.disc_index = g_res.u.lrep.index_after;
+        }
+        g_sys.shown = 0;
+        if (landed && GET_GAME_STATE (FOUND_PLUTO_SPATHI) == 1)
+        {
+            /* scan.c DispatchLander: Fwiffo's Eluder (1 crew), the
+             * Spathi's conversation, then this orbit again */
+            npc_reinit ();
+            CloneShipFragment (SPATHI_SHIP, 1);
+            g_sys.npc_name[0] = NAME_OFFSET + NUM_CAPTAINS_NAMES;
+            camp_from_npcs ();
+            g_uqm.comm_resume = SYS_RESUME_ORBIT;
+            to_comm (SPATHI_CONVERSATION);
+        }
+    }
+    else if (g_sys.shown)
+    {
+        /* DoDiscoveryReport: COMM shows it */
+        g_res.u.lrep.n = 1;
+        g_res.u.lrep.disc[0] = g_sys.shown;
+        g_res.u.lrep.index[0] = g_sys.shown_index;
+        g_res.u.lrep.disc_after = g_sys.info.disc;
+        g_res.u.lrep.index_after = g_sys.info.disc_index;
+        to_comm (COMM_REPORT);
     }
     if (g_sys.comm != SYS_NO_COMM)
     {
@@ -427,10 +488,16 @@ main (void)
             g_res.u.camp.infinite = 0;
             to_comm (COMM_STARBASE);
         }
-        /* a battle: its program is to come */
-        orbr_message ("ENCOUNTER", "(to come)", 0);
-        wait_fire ();
-        g_uqm.activity &= (ph_u16) ~START_ENCOUNTER;
+        if (LOBYTE (g_uqm.activity) != IN_HYPERSPACE)
+        {
+            /* RaceCommunication: the Sa-Matra's (IN_LAST_BATTLE: COMM
+             * has its ship), back here after it */
+            g_res.u.camp.n = 0;
+            to_comm (COMM_SHIPS);
+        }
+        /* ZapToUrquanEncounter: out of the system, HYPER starts the
+         * encounter (its first) */
+        g_uqm.activity |= END_INTERPLANETARY;
     }
     if (g_sys.orbit && !(g_uqm.activity & END_INTERPLANETARY))
     {

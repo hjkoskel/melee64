@@ -570,6 +570,8 @@ main (void)
     ld_chars (CHARSET);
     font ();
     lnd_start ();
+    /* (the nodes taken before: the special worlds' pickups count them) */
+    memcpy (lnd.taken, ho_taken, sizeof lnd.taken);
     ld_nodes (CHARSET);
 #ifdef LND_RCHK
     for (map_sum = 0, i = 0; i < LD_ROWS * LD_COLS; ++i)
@@ -647,6 +649,24 @@ main (void)
     for (;;)
         ;
 #else
+    if (lnd.rep_n)
+    {
+        /* the reports: COMM shows them, then back to the orbit */
+        res_lrep *r = &g_res.u.lrep;
+
+        r->n = lnd.rep_n;
+        memcpy (r->disc, lnd.rep_disc, sizeof r->disc);
+        memcpy (r->index, lnd.rep_index, sizeof r->index);
+        r->disc_after = lnd_w.disc;
+        r->index_after = lnd_w.disc_index;
+        g_uqm.comm = COMM_REPORT;
+        g_res.u.camp.back = PRG_ID_ORBIT;
+        g_res.u.camp.flags &= RBF_AUTO | RBF_TALK;
+        g_res.battle = RES_BATTLE_NONE;
+        g_res.next = PRG_ID_COMM;
+        g_res.prev = PRG_ID_ORBIT;
+        res_switch ();
+    }
     to_orbit ();
 #endif
     return 0;

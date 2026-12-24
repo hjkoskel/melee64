@@ -52,7 +52,7 @@ void r64_print_centered (ph_u8 cy, const char *s, ph_u8 color);
 void r64_print_num (ph_u8 cx, ph_u8 cy, ph_u16 n, ph_u8 width, ph_u8 color);
 
 /* ship type's name in at most 8 characters */
-extern const char *const r64_short_names[B64_NUM_TYPES];
+extern const char *const r64_short_names[B64_ROWS];
 const char *r64_short_name (ph_u8 type);
 
 #endif /* TEXT64_H */

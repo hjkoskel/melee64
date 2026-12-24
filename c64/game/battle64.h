@@ -202,7 +202,16 @@ typedef struct b64_battle
                                * ship table row the race code may change
                                * (VUX limpets, Mmrnmhrm form)          */
     b64_xship   xs[2];
+    ph_u8       flags;        /* B64_F_* (0: SuperMelee's arena)      */
 } b64_battle;
+
+/* b64_battle.flags */
+#define B64_F_NO_ARENA 0x01   /* no planet's pull, no asteroids (UQM
+                               * free_gravity_well: the Sa-Matra's
+                               * battle, races/samatra.c) */
+#define B64_F_BOMB     0x02   /* the campaign's flagship carries the
+                               * Chmmr's bomb (UQM BOMB_CARRIER as it
+                               * enters: campovl64.c) */
 
 extern b64_battle g_battle;
 

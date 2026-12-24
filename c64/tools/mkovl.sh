@@ -10,7 +10,8 @@ LBL=${1:-melee64.lbl}
 O=${2:-ovl}
 RACES="earthling spathi arilou yehat shofixti ilwrath mycon urquan
        androsynth chenjesu chmmr druuge kohrah melnorme mmrnmhrm orz pkunk
-       slylandro supox syreen thraddash umgah utwig vux zoqfotpik flagship"
+       slylandro supox syreen thraddash umgah utwig vux zoqfotpik flagship
+       samatra"
 mkdir -p $O
 # ld65, failing on a warning: '"jmp (abs)" across page border' is a
 # crash (the 6502's JMP ($xxFF) bug), and each slot links differently
@@ -32,7 +33,7 @@ CAMP=; grep -q '_camp_pick$' $LBL && CAMP=-DUQM_CAMP
 n=0
 for r in $RACES; do
     nn=$(printf %02d $n)
-    CL=-Cl; [ $r = mmrnmhrm ] && CL=; [ -n "$NOCL" ] && CL=
+    CL=-Cl; [ $r = mmrnmhrm ] || [ $r = samatra ] && CL=; [ -n "$NOCL" ] && CL=
     cc65 -t c64 -Ors $CL -g -I. $CAMP --code-name RCODE --rodata-name RRODATA \
         --data-name RDATA --bss-name RBSS -o $O/$r.s game/races/$r.c
     ca65 -t c64 -g -o $O/$r.o $O/$r.s

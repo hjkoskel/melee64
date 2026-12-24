@@ -531,9 +531,11 @@ void b64_gravity (void)
 
 #define IS_GRAVITY(e) ((e)->mass > 100)
 
-/* UQM collide.c collide(): impulse exchange.  Planets are immovable. */
-static void collide (b64_battle *b, b64_element *e0, b64_element *e1)
+/* UQM collide.c collide(): impulse exchange.  Planets are immovable
+ * (also for race code: race64.h b64_collide) */
+void b64_collide (b64_element *e0, b64_element *e1)
 {
+    b64_battle *b = &g_battle;
     ph_i16 dx0, dy0, dx1, dy1, rx, ry, speed;
     ph_u8 impact0, impact1, travel0, travel1, rel, directness;
     ph_i32 scalar;
@@ -843,7 +845,7 @@ static void do_collisions (b64_battle *b)
                 b64_element *t = a; a = c; c = t;
                 tj = ti;
             }
-            collide (b, a, c);
+            b64_collide (a, c);
             if (tj == EL_PLANET && a->type == EL_SHIP)
             {
                 ph_u8 dmg = (ph_u8) (B64_SHIP (b, a->side)->crew >> 2);
@@ -1125,7 +1127,8 @@ void b64_step (b64_battle *b, const ph_u8 input[2])
     B64_PERF (2);
 
     /* 3. gravity */
-    b64_gravity ();
+    if (!(g_battle.flags & B64_F_NO_ARENA))
+        b64_gravity ();
     b64_inertialess (0);
     b64_inertialess (1);
     B64_PERF (3);
@@ -1159,7 +1162,8 @@ void b64_step (b64_battle *b, const ph_u8 input[2])
     B64_PERF (6);
 
     /* 7. asteroid respawn (UQM keeps NUM_ASTEROIDS in play) */
-    if (asteroids < NUM_ASTEROIDS && (g_battle.frame & 31) == 0)
+    if (asteroids < NUM_ASTEROIDS && (g_battle.frame & 31) == 0
+            && !(g_battle.flags & B64_F_NO_ARENA))
         spawn_asteroid (&g_battle);
 
     /* 8. death, explosion, next ship, battle end */

@@ -14,6 +14,9 @@
  *  -w star planet moon (moon -1: the planet): that world only, -v each
  *  step's checksum (tools/vicelander.py compares them with the C64's).
  *  -i: the worlds' types, temperatures and nodes only.
+ *  --story: each special world's pickups (game/lndpick64.c), landed on
+ *  in its story's state: the state they give, their reports, the
+ *  take-off.
  *  -o FILE: the (last) world's hand-over for the C64's check
  *  (main_lander.c LND_RCHK: a PRG to LND_HO_AT, cc65's layout, the
  *  game's seed and CrewEnlisted after it).
@@ -95,6 +98,11 @@ write_ho (unsigned star, unsigned planet, int moon)
     put (f, (unsigned) lnd_w.land_x, 2);
     put (f, (unsigned) lnd_w.land_y, 2);
     put (f, lnd_w.free_space, 2);
+    put (f, lnd_w.planet, 1);
+    put (f, lnd_w.moon, 1);
+    put (f, lnd_w.disc, 1);
+    put (f, lnd_w.disc_index, 1);
+    put (f, lnd_w.disc_n, 1);
     put (f, lnd_w.n_nodes, 1);
     for (i = 0, n = lnd_w.node; i < LND_MAX_NODES; ++i, ++n)
     {
@@ -170,7 +178,7 @@ write_preview (void)
 
 /* the hand-over, as ORBIT makes it (main_orbit.c) */
 static void
-handover (sys_desc *w)
+handover (sys_desc *w, unsigned p, int m)
 {
     ph_u8 k;
     lnd_node *n;
@@ -184,6 +192,11 @@ handover (sys_desc *w)
     lnd_w.land_x = LND_W / 2;
     lnd_w.land_y = LND_H / 2;
     lnd_w.free_space = 500;
+    lnd_w.planet = (ph_u8) p;
+    lnd_w.moon = (ph_u8) (m < 0 ? MATCH_PLANET : m);
+    lnd_w.disc = g_sys.info.disc;
+    lnd_w.disc_index = g_sys.info.disc_index;
+    lnd_w.disc_n = DISC_VISITS (g_sys.info.disc);
     lnd_w.n_nodes = side_n;
     for (k = 0, n = lnd_w.node; k < side_n; ++k, ++n)
     {
@@ -252,10 +265,11 @@ land (sys_desc *w, unsigned k, unsigned p, int m)
     unsigned crew0, landers0, mass0, bio0, taken = 0, i, went;
     ph_u8 j;
 
-    handover (w);
+    handover (w, p, m);
     if (ho_file)
         write_ho (k, p, m);
     lnd_start ();
+    memcpy (lnd.taken, g_sys.retrieved, sizeof lnd.taken);
     if (preview)
         printf ("  the surface's map: %04x, %u node characters\n",
                 surface (), ld_n_ch);
@@ -309,11 +323,193 @@ land (sys_desc *w, unsigned k, unsigned p, int m)
         FAIL ("the lander not lost");
 }
 
+
+/* --- the story's worlds (--story): each special world's pickups ------ */
+
+#define GS(n) n, END_##n
+#define NONE 0xFF
+typedef struct story
+{
+    const char *what;
+    ph_u8 star;                     /* *_DEFINED                       */
+    ph_u8 planet;
+    int moon;                       /* -1: the planet                  */
+    ph_u8 kill;                     /* a race gone first (*_SHIP)      */
+    ph_u16 pre, pre_end;            /* a state set first (0: none)     */
+    ph_u8 pre_v;
+    ph_u16 flag, flag_end;          /* the state it must give          */
+    ph_u8 flag_v;
+    ph_u8 reports;                  /* the reports it must queue       */
+    ph_u8 off;                      /* 1: it must take off at once     */
+} story;
+
+static const story stories[] =
+{
+    { "Fwiffo on Pluto", SOL_DEFINED, 8, -1, NONE, 0, 0, 0,
+      GS (FOUND_PLUTO_SPATHI), 1, 1, 1 },
+    { "the Moon base", SOL_DEFINED, 2, 1, NONE, 0, 0, 0,
+      GS (MOONBASE_ON_SHIP), 1, 1, 1 },
+    { "the Androsynth ruins", ANDROSYNTH_DEFINED, 1, -1, NONE, 0, 0, 0,
+      0, 0, 0, 3, 0 },
+    { "the Burvixese ruins", BURVIXESE_DEFINED, 0, -1, NONE, 0, 0, 0,
+      0, 0, 0, 1, 0 },
+    { "the Burvixese caster", BURVIXESE_DEFINED, 0, 0, NONE, 0, 0, 0,
+      GS (BURV_BROADCASTERS_ON_SHIP), 1, 1, 1 },
+    { "the Rosy Sphere", DRUUGE_DEFINED, 0, -1, DRUUGE_SHIP, 0, 0, 0,
+      GS (ROSY_SPHERE_ON_SHIP), 1, 1, 1 },
+    { "the Clear Spindle", PKUNK_DEFINED, 0, -1, PKUNK_SHIP, 0, 0, 0,
+      GS (CLEAR_SPINDLE_ON_SHIP), 1, 1, 1 },
+    { "the Ultron", SUPOX_DEFINED, 0, -1, SUPOX_SHIP, 0, 0, 0,
+      GS (ULTRON_CONDITION), 1, 1, 1 },
+    { "the Portal Spawner key", URQUAN_WRECK_DEFINED, 6, -1, NONE, 0, 0, 0,
+      GS (PORTAL_KEY_ON_SHIP), 1, 1, 1 },
+    { "the Ilwrath ruins", ILWRATH_DEFINED, 0, -1, ILWRATH_SHIP, 0, 0, 0, 0, 0, 0, 1, 0 },
+    { "the Pet's ruins", TALKING_PET_DEFINED, 0, -1, UMGAH_SHIP,
+      GS (TALKING_PET), 1, 0, 0, 0, 1, 0 },
+    { "the Yehat ruins", YEHAT_DEFINED, 0, -1, YEHAT_SHIP, 0, 0, 0, 0, 0, 0, 1, 0 },
+    { "the Zoq-Fot ruins", ZOQFOT_DEFINED, 0, -1, ZOQFOTPIK_SHIP, 0, 0, 0, 0, 0, 0, 1, 0 },
+    { "the Orz ruins", ORZ_DEFINED, 0, -1, NONE, 0, 0, 0, 0, 0, 0, 1, 0 },
+    { "the Thraddash ruins", THRADD_DEFINED, 0, -1, THRADDASH_SHIP, 0, 0, 0, 0, 0, 0, 1, 0 },
+    { "the Utwig ruins", UTWIG_DEFINED, 0, -1, UTWIG_SHIP, 0, 0, 0, 0, 0, 0, 1, 0 },
+    { "the VUX ruins", VUX_DEFINED, 0, -1, VUX_SHIP, 0, 0, 0, 0, 0, 0, 1, 0 },
+    { "the Sun Device", SUN_DEVICE_DEFINED, 0, -1, NONE, 0, 0, 0,
+      GS (SUN_DEVICE_ON_SHIP), 1, 1, 1 },
+    { "egg case 0", EGG_CASE0_DEFINED, 0, -1, NONE, 0, 0, 0,
+      GS (EGG_CASE0_ON_SHIP), 1, 1, 1 },
+    { "egg case 1", EGG_CASE1_DEFINED, 0, -1, NONE, 0, 0, 0,
+      GS (EGG_CASE1_ON_SHIP), 1, 1, 1 },
+    { "egg case 2", EGG_CASE2_DEFINED, 0, -1, NONE, 0, 0, 0,
+      GS (EGG_CASE2_ON_SHIP), 1, 1, 1 },
+    { "the Taalo shield", TAALO_PROTECTOR_DEFINED, 1, 2, NONE, 0, 0, 0,
+      GS (TAALO_PROTECTOR_ON_SHIP), 1, 1, 1 },
+    { "the Aqua Helix", AQUA_HELIX_DEFINED, 0, -1, THRADDASH_SHIP, 0, 0, 0,
+      GS (AQUA_HELIX_ON_SHIP), 1, 1, 1 },
+    { "the Utwig bomb", BOMB_DEFINED, 5, 1, UTWIG_SHIP, GS (BOMB_UNPROTECTED), 1,
+      GS (UTWIG_BOMB_ON_SHIP), 1, 1, 1 },
+    { "the vault, locked", SHIP_VAULT_DEFINED, 0, 0, NONE, 0, 0, 0,
+      GS (KNOW_SYREEN_VAULT), 1, 1, 0 },
+    { "the vault, opened", SHIP_VAULT_DEFINED, 0, 0, NONE,
+      GS (SYREEN_SHUTTLE_ON_SHIP), 1, GS (SHIP_VAULT_UNLOCKED), 1, 1, 1 },
+    { "the Shofixti maidens", MAIDENS_DEFINED, 0, -1, NONE, GS (ZEX_IS_DEAD), 1,
+      GS (MAIDENS_ON_SHIP), 1, 1, 1 },
+    { "the Umgah caster", SPATHI_DEFINED, 0, 0, NONE, GS (SPATHI_SHIELDED_SELVES), 1,
+      GS (UMGAH_BROADCASTERS_ON_SHIP), 1, 1, 1 },
+    { "the Evil Ones", SPATHI_DEFINED, 0, -1, NONE, 0, 0, 0,
+      GS (SPATHI_CREATURES_EXAMINED), 1, 0, 0 },
+    { "Zex's beauty", VUX_BEAST_DEFINED, 0, -1, NONE, 0, 0, 0,
+      GS (VUX_BEAST_ON_SHIP), 1, 1, 1 },
+};
+#define N_STORIES (sizeof stories / sizeof stories[0])
+
+static unsigned
+star_of (ph_u8 index)
+{
+    unsigned k;
+
+    for (k = 0; k < NUM_STARS; ++k)
+        if (star_table[k].index == index)
+            return k;
+    return NUM_STARS;
+}
+
+/* a landing on each story world: its flag, its reports */
+static void
+story_run (void)
+{
+    unsigned i, k, steps, e, off, sh;
+    ph_u8 r, c;
+    const story *t;
+    sys_desc *w;
+
+    lnd_auto_energy = 1;
+    for (i = 0; i < N_STORIES; ++i)
+    {
+        t = &stories[i];
+        k = star_of (t->star);
+        if (k == NUM_STARS)
+        {
+            FAIL ("%s: no star", t->what);
+            continue;
+        }
+        memcpy (&g_uqm, &saved, sizeof g_uqm);
+        g_uqm.star_index = t->star;
+        if (t->pre)
+            setGameState (t->pre, t->pre_end, t->pre_v);
+        if (t->kill != NONE)
+        {
+            g_uqm.fleet[t->kill].actual_strength = 0;
+            g_uqm.fleet[t->kill].allied_state = DEAD_GUY;
+        }
+        sys_load ((ph_u16) k);
+        w = &g_sys.planet[t->planet];
+        if (t->moon >= 0)
+        {
+            sys_moons (w);
+            w = &g_sys.moon[t->moon];
+        }
+        memset (g_sys.retrieved, 0, sizeof g_sys.retrieved);
+        sys_enter_orbit (w);
+        if (g_sys.comm != SYS_NO_COMM)
+        {
+            /* (its conversation over, no battle: as ORBIT goes on) */
+            r = g_sys.resume;
+            c = g_sys.comm;
+            sys_orbit_again (w);
+            g_sys.resume = r;
+            sys_comm_over (w);
+            if (g_sys.comm != SYS_NO_COMM)
+            {
+                FAIL ("%s: conversations %u, %u", t->what, c, g_sys.comm);
+                continue;
+            }
+        }
+        for (e = 0, k = 0; k < side_n; ++k)
+            e += (side_scan[k] >> 5) == ENERGY_SCAN;
+        if (!g_sys.orbit)
+        {
+            FAIL ("%s: no orbit", t->what);
+            continue;
+        }
+        /* (a race's shield: up while it lives, down in the story) */
+        sh = (w->data_index & PLANET_SHIELDED) != 0;
+        w->data_index &= (ph_u8) ~PLANET_SHIELDED;
+        handover (w, t->planet, t->moon);
+        lnd_w.free_space = 500;
+        g_uqm.crew_enlisted = 50;
+        SET_GAME_STATE (LANDER_SHIELDS, 0x0F);  /* (to reach them) */
+        lnd_start ();
+        lnd_auto_init (35 * 240);
+        off = 0;
+        for (steps = 0; lnd_step (lnd_auto_input ()); ++steps)
+            if (lnd.phase == LP_PLAY && lnd.in_transit)
+            {
+                off = 1;
+                break;
+            }
+        printf ("%-24s star %3u planet %u moon %2d: %2u energy, %4u steps, "
+                "crew %2u, bio %2u, %u reports:", t->what,
+                star_of (t->star), t->planet, t->moon, e, steps, lnd.crew,
+                lnd.bio_level, lnd.rep_n);
+        for (k = 0; k < lnd.rep_n; ++k)
+            printf (" %u.%u", lnd.rep_disc[k], lnd.rep_index[k]);
+        printf ("%s%s\n", off ? ", taken off" : "",
+                sh ? " (its shield lifted)" : "");
+        if (t->flag && getGameState (t->flag, t->flag_end) != t->flag_v)
+            FAIL ("%s: the state %u", t->what,
+                    getGameState (t->flag, t->flag_end));
+        if (lnd.rep_n != t->reports)
+            FAIL ("%s: %u reports", t->what, lnd.rep_n);
+        if (t->off != off)
+            FAIL ("%s: taken off %u", t->what, off);
+    }
+    lnd_auto_energy = 0;
+}
+
 int
 main (int argc, char **argv)
 {
     unsigned k, i, j, done[NUMBER_OF_PLANET_TYPES], info = 0;
-    int wk = -1, wp = -1, wm = -2;
+    int wk = -1, wp = -1, wm = -2, st = 0;
     sys_desc *w;
 
     for (i = 1; i < (unsigned) argc; ++i)
@@ -321,6 +517,8 @@ main (int argc, char **argv)
             verbose = 1;
         else if (!strcmp (argv[i], "-i"))
             info = 1;
+        else if (!strcmp (argv[i], "--story"))
+            st = 1;
         else if (!strcmp (argv[i], "-p") && i + 1 < (unsigned) argc)
             preview = argv[++i];
         else if (!strcmp (argv[i], "-o") && i + 1 < (unsigned) argc)
@@ -336,6 +534,13 @@ main (int argc, char **argv)
     memcpy (&saved, &g_uqm, sizeof saved);
     memset (done, 0, sizeof done);
     sys_side_hook = side_generate;
+    if (st)
+    {
+        story_run ();
+        printf ("test_lander --story: %u worlds, %u failures\n",
+                (unsigned) N_STORIES, fails);
+        return fails != 0;
+    }
     for (k = 0; k < NUM_STARS; ++k)
     {
         if (wk >= 0 && (int) k != wk)

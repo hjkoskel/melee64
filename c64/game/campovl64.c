@@ -32,8 +32,10 @@ static const ph_u8 g_race_cost[NUM_RACES] =
     16, 30, 11, 23, 20, 5, 18, 16, 10, 22, 12, 23, 36, 17, 10, 21, 44, 7,
     30, 6, 13, 30, 23
 };
-/* (URQUAN_DRONE_SHIP, the Samatra: an Ur-Quan's for now) */
-#define RACE_TYPE(r) ((r) < NUM_RACES ? g_race_type[r] : 7)
+/* URQUAN_DRONE_SHIP: in the last battle the Sa-Matra (UQM: the same
+ * index, SAMATRA_SHIP), else an Ur-Quan's */
+#define RACE_TYPE(r) ((r) < NUM_RACES ? g_race_type[r] \
+        : (ph_u8) g_uqm.activity == IN_LAST_BATTLE ? B64_SAMATRA : 7)
 
 #define RUN_AWAY_FUEL_COST (5 * FUEL_TANK_SCALE)
 
@@ -70,7 +72,12 @@ static void setup (b64_battle *b, ph_u16 seed)
             + NUM_JET_SLOTS + NUM_MODULE_SLOTS);
     g_sis.crew = (ph_u16) (g_uqm.crew_enlisted + 1);
     g_sis.reserve = 0;
-    g_camp_run = (ph_u8) (c->flags & RBF_RUN);
+    /* RunAwayAllowed; with the Chmmr's bomb aboard (state 3), not once
+     * the flagship is out (sis_ship.c: BOMB_CARRIER) */
+    g_camp_run = (ph_u8) ((c->flags & RBF_RUN)
+            | (GET_GS2 (CHMMR_BOMB_STATE) == 3 ? 2 : 0));
+    if (g_camp_run & 2)                 /* (races/samatra.c's gate) */
+        b->flags |= B64_F_BOMB;
     b64_pick = camp_pick;
 }
 

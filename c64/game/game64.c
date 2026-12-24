@@ -665,7 +665,8 @@ int game_battle (b64_menu *m, int demo)
             stop = 0;
             if (g_camp)
             {                           /* the campaign: run away */
-                if (g_camp_run)
+                if ((g_camp_run & 1) && !((g_camp_run & 2)
+                        && g_battle.ship[0].type == B64_FLAGSHIP))
                     b64_flee (0);
             }
             else

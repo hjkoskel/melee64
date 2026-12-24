@@ -59,5 +59,18 @@ void r64_battle_draw (const b64_battle *b);
 /* Show the buffer drawn last (call in the vertical blank). */
 void r64_battle_flip (void);
 void r64_battle_end (void);
+/* the soft sprites' dynamic characters a buffer: 80 (codes 96.. and
+ * 176..), fewer for race code that keeps the last ones for its own
+ * background (races/samatra.c) until the battle ends */
+extern ph_u8 g_dyn_n;
+/* the playfield's background (32 x 25 cells: row * 32 + column):
+ * character and colour a cell, redrawn from here under soft sprites */
+extern ph_u8 g_bgchar[], g_bgcol[];
+/* race code's background (races/samatra.c), until the battle ends:
+ * called as the battle screen is drawn anew (its start, a ship loaded),
+ * after the stars and the planet went into g_bgchar / g_bgcol, before
+ * they go on the screens; it may change them and the characters after
+ * the font (83-95) and after the soft sprites' (g_dyn_n) */
+extern void (*r64_bg_hook) (void);
 
 #endif /* RENDER64_H */

@@ -63,13 +63,19 @@ SHIPS = [
     # the campaign's flagship (UQM64, C64FULLUQMPORT.md section 7.11):
     # ship type 25, race code r25 (no SuperMelee ship: B64_NUM_SHIPS)
     ("FLAGSHIP", "flagship/flagship"),
+    # the Sa-Matra (C64FULLUQMPORT.md Phase 9): type 26, race code r26;
+    # its sprite is the turret (samatra-sml frames 1-10, TURRET), the
+    # body is the race's background (tools/mksamatra.py)
+    ("SAMATRA", "samatra/samatra"),
 ]
+# ships whose 16 "facings" are an animation: (name, .ani, frames)
+TURRET = {"SAMATRA": ("-sml.ani", list(range(1, 11)) * 2)}
 # ships with a second form: (ship index, stem); the frames go into the
 # race code (data/ships/alt<index>.h), see melee64port.md section 11
 ALT = [(8, "androsynth/blazer"), (14, "mmrnmhrm/ywing")]
 # sprite colours chosen by hand (the user's choice), C64 colour numbers:
 # the Umgah green (5), the Kohr-Ah darker (12, mid grey)
-COLOUR = {"UMGAH": 5, "KOHRAH": 12}
+COLOUR = {"UMGAH": 5, "KOHRAH": 12, "SAMATRA": 10}
 # collision radii of the first 8 ships, hand-tuned before (~3/4 of the
 # sprite extent); the others get 3/4 of theirs
 RADIUS8 = [9, 7, 4, 6, 4, 9, 6, 9]
@@ -209,6 +215,10 @@ def main():
         all_frames = bytearray()
         d = os.path.join(base, "ships", os.path.dirname(stem))
         ani = read_ani(os.path.join(base, "ships", stem + "-med.ani"))
+        if name in TURRET:
+            suffix, pick = TURRET[name]
+            ani = read_ani(os.path.join(base, "ships", stem + suffix))
+            ani = [ani[k] for k in pick]
         if len(ani) < 16:
             raise SystemExit("%s: expected 16 facings" % stem)
         cols = Counter()

@@ -88,6 +88,10 @@ ph_u8 g_ndirty[2];
 ph_u8  g_hidden;                    /* buffer being drawn: 0 = A, 1 = B */
 ph_u16 g_screen;                    /* its address                       */
 ph_u8  g_next_code, g_code_end;
+/* the soft sprites' characters a buffer, race code's background
+ * (render64.h) */
+ph_u8  g_dyn_n = DYN_PER_BUFFER;
+void (*r64_bg_hook) (void);
 
 /* kernel arguments (defined by render_c64.s on the C64) */
 #ifdef __CC65__
@@ -761,6 +765,8 @@ static void battle_screen (const b64_battle *b)
         g_bgcol[c0] = g_bgcol[c0 + 1] = C_LTRED;
         g_bgcol[c0 + PF_COLS] = g_bgcol[c0 + PF_COLS + 1] = C_LTRED;
     }
+    if (r64_bg_hook != NULL)            /* race code's own (render64.h) */
+        r64_bg_hook ();
 
     r64_fill_screen (R64_SCREEN_A, 32, C_BLACK);
     r64_fill_screen (R64_SCREEN_B, 32, C_BLACK);
@@ -908,7 +914,7 @@ void r64_battle_draw (const b64_battle *b)
 
     g_screen = g_hidden ? R64_SCREEN_B : R64_SCREEN_A;
     g_next_code = (ph_u8) (DYN_FIRST + (g_hidden ? DYN_PER_BUFFER : 0));
-    g_code_end = (ph_u8) (g_next_code + (DYN_PER_BUFFER - 1));
+    g_code_end = (ph_u8) (g_next_code + (g_dyn_n - 1));
 
     /* 1. restore the cells this buffer used two frames ago */
     rk_restore ();
@@ -956,6 +962,8 @@ void r64_battle_flip (void)
 
 void r64_battle_end (void)
 {
+    g_dyn_n = DYN_PER_BUFFER;
+    r64_bg_hook = NULL;
     disp_poke (0xD015, 0);
     r64_text_mode ();
 }

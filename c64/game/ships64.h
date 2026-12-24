@@ -59,7 +59,16 @@ typedef struct b64_ship_desc
 #define B64_NUM_SHIPS 25        /* SuperMelee's                    */
 #define B64_FLAGSHIP  25        /* the campaign's flagship, its build
                                  * from b64_sis (races/flagship.c)   */
-#define B64_NUM_TYPES 26        /* the table's rows                */
+#define B64_SAMATRA   26        /* the Sa-Matra (races/samatra.c),
+                                 * the campaign's last battle        */
+#define B64_NUM_TYPES 27        /* the table's rows                */
+/* the rows a program keeps (b64_ship_get, r64_short_names): SuperMelee's
+ * MELEE program never names the Sa-Matra, and MELEE64's disks are full */
+#ifdef PRG_MELEE
+#define B64_ROWS      B64_SAMATRA
+#else
+#define B64_ROWS      B64_NUM_TYPES
+#endif
 
 const b64_ship_desc *b64_ship_get (int index);
 int b64_ship_count (void);

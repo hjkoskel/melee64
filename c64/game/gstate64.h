@@ -326,6 +326,12 @@ typedef struct uqm_game
                                      * that finds it on its return comes
                                      * back from the menu: it goes on as
                                      * it was (ORBIT: no encounter)    */
+#define COMM_ENDING   0xFB          /* the end (WON_LAST_BATTLE):
+                                     * the outtakes, the credits, the
+                                     * title                           */
+#define COMM_REPORT   0xFC          /* reports (g_res.u.lrep): shown,
+                                     * back to ORBIT, which goes on as
+                                     * from the menu                   */
 
 /* escort i: its race (a *_SHIP index, 0..22: 5 bits), its crew_level
  * (at most MAX_CREW_SIZE 42: 6 bits) and its captains_name_index (less

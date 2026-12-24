@@ -10,7 +10,7 @@
 
 #include <stddef.h>
 
-static const b64_ship_desc g_ships[B64_NUM_TYPES] =
+static const b64_ship_desc g_ships[B64_ROWS] =
 {
     /* Earthling Cruiser (human.c): nuke = MISSILE_SPEED max(24,40)=40,
      * accelerates to 80, life 60, dmg 4, track wait 3, offset 42+8.
@@ -124,6 +124,15 @@ static const b64_ship_desc g_ships[B64_NUM_TYPES] =
      * blaster and the cannon) */
     { "FLAGSHIP",   16, 42, 42,  1, 10, 10,  4,17, 6,  6,  9,  1,  0, 10,
        96,  12,   2,   2,  36,   0,   0, 0 }
+#ifndef PRG_MELEE
+    ,
+    /* the Sa-Matra (lastbat.c): crew 1 (immune), never moves (mass
+     * over 100: immovable, battle64.c), comets every 240 frames (speed
+     * 12 UQM px, damage 2, 12 hits, homing every 4th frame) and
+     * sentinels every 72 (races/samatra.c) */
+    { "SA-MATRA",   16,  1, 42,  1,  6,  0,  0, 0, 0,240, 72,  2,  3,200,
+       48,   2,   2,  12,   0,   3,   0, 0 }
+#endif
 };
 
 int b64_ship_count (void)
@@ -133,7 +142,7 @@ int b64_ship_count (void)
 
 const b64_ship_desc *b64_ship_get (int index)
 {
-    if (index < 0 || index >= B64_NUM_TYPES)
+    if (index < 0 || index >= B64_ROWS)
         return NULL;
     return &g_ships[index];
 }

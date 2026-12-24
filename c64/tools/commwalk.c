@@ -320,7 +320,8 @@ static void fuzz (void)
     unsigned i;
     static const ph_u16 activity[] =
     {
-        IN_HYPERSPACE, IN_INTERPLANETARY, IN_ENCOUNTER, IN_LAST_BATTLE
+        IN_HYPERSPACE, IN_INTERPLANETARY, IN_ENCOUNTER, IN_LAST_BATTLE,
+        WON_LAST_BATTLE             /* (the end's outtakes) */
     };
 
     uqm_new_game ();
@@ -330,7 +331,7 @@ static void fuzz (void)
     fix_states ();
     for (i = 0; i < NUM_AVAILABLE_RACES; ++i)
         g_uqm.fleet[i].allied_state = (ph_u8) (rand () % 3);
-    g_uqm.activity = activity[rand () % 4];
+    g_uqm.activity = activity[rand () % 5];
     g_uqm.res_units = (ph_u32) (rand () % 20000);
     g_uqm.landers = (ph_u8) (rand () % 11);
     g_uqm.element_mass = 0;

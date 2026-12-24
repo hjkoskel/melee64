@@ -55,18 +55,20 @@ all: test prg prgs
 # --- host ---------------------------------------------------------------
 
 test: viciitest test_physics test_menu test_fuzz test_camp test_starbase \
-      test_sbui test_save svoff.s test_ship game_main_host c64check chkasm \
-      uqm-test
+      test_sbui test_save svoff.s test_ship test_lander game_main_host \
+      c64check chkasm uqm-test
 	./viciitest
 	./test_physics
 	./test_menu
 	./test_fuzz 2000 3000
 	./test_camp 400 3000
+	./test_camp --samatra 40 3000
 	./test_starbase 2000 300
 	./test_sbui
 	./test_save
 	./test_save --offsets svoff.s
 	./test_ship
+	./test_lander --story
 	./game_main_host 300
 
 # random battles, every step checked (test_fuzz.c); FUZZ="battles steps
@@ -135,10 +137,10 @@ test_starbase: test_starbase.c $(SB_SRC) $(GSTATE_SRC) $(GAME_HDR)
 # the saved games (game/save64.c): the host's packing against cc65's
 # layout of uqm_game (svoff.s: tools/svoff.c's offsets, compiled by
 # cc65), round trips, the checks against damage
-test_save: test_save.c game/save64.c $(GSTATE_SRC) $(GAME_HDR) \
-           game/save64.h game/save64f.h
+test_save: test_save.c game/save64.c game/stars64.c $(GSTATE_SRC) \
+           $(GAME_HDR) game/save64.h game/save64f.h
 	$(CC) $(SANFLAGS) -pedantic-errors -Wall -Wextra -o $@ test_save.c \
-	    game/save64.c $(GSTATE_SRC)
+	    game/save64.c game/stars64.c $(GSTATE_SRC)
 # the devices in their story situations, the roster (game/ship64.c)
 test_ship: test_ship.c game/ship64.c game/sis64.c $(GSTATE_SRC) $(GAME_HDR) \
            game/ship64.h
@@ -543,7 +545,8 @@ orovl_t/ssgen1: orbit_t.prg $(SS_OVL_DEP)
 # ($E900, lndovl.cfg: run once at the start, its work below it); the
 # sprites the files lndsp1 (for $D000, under the I/O: loaded to $E000
 # and moved) and lndspr ($E000)
-LND_PRG_SRC = game/main_lander.c game/lander64.c game/lnddraw64.c \
+LND_PRG_SRC = game/main_lander.c game/lander64.c game/lndpick64.c \
+              game/lnddraw64.c \
               game/physics64.c game/input_c64.c game/gstate64.c \
               game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
               game/lnd_c64.s game/keys_c64.s game/kbd_c64.s \
@@ -688,7 +691,7 @@ OR_OVLS  = $(foreach g,1 2 3 4 5 6,ssgen$(g)=orovl/ssgen$(g))
 UQM_PRGS = hyper=hyper.pk hyspr=hyper_spr.prg hyhi=hyper_hi.prg \
            starmap=starmap.pk solarsys=solarsys.pk orbit=orbit.pk \
            $(SS_OVLS) $(OR_OVLS) lander=lander.pk lndtopo=lndtopo.prg \
-           lndsp1=lndsp1.prg lndspr=lndspr.prg
+           lndsp1=lndsp1.prg lndspr=lndspr.prg slides=slides.pk
 # (and BATTLE: battlec, the campaign's battles, with all 26 ships' files
 # and the campaign overlay, ovlc/: tools/mkd81.sh BATTLE_OVL; COMM, the
 # dialogue, with its scripts' overlays, commovl/, and its text, commtext/)
@@ -697,8 +700,11 @@ UQM_PRGS = hyper=hyper.pk hyspr=hyper_spr.prg hyhi=hyper_hi.prg \
 UQM_DISK_DEP = hyper.pk hyper_spr.prg hyper_hi.prg starmap.pk \
            solarsys.pk ssovl/ssfl1 orbit.pk orovl/ssgen1 battlec.pk ovlc \
            comm.pk commovl/stamp commovl/sb commovl/mn commtext/stamp \
-           lander.pk lndtopo.prg lndsp1.prg lndspr.prg tools/mkd81.sh
-UQM_DISK = $(UQM_PRGS) \
+           lander.pk lndtopo.prg lndsp1.prg lndspr.prg lrep/stamp \
+           slides.pk tools/mkd81.sh
+LREP_DISK = $(foreach f,$(wildcard lrep/lrep?),$(notdir $(f))=$(f)) \
+            credits=lrep/credits
+UQM_DISK = $(UQM_PRGS) $(LREP_DISK) \
 	    battle=battlec.pk comm=comm.pk sb=commovl/sb mn=commovl/mn \
 	    $(foreach f,$(wildcard commovl/c??),$(notdir $(f))=$(f)) \
 	    $(foreach f,$(wildcard commtext/t???),$(notdir $(f))=$(f))
@@ -768,13 +774,14 @@ uqm64_slice.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg \
                  starmap.pk solarsys_slice.pk ssovl_slice/ssfl1 \
                  orbit_trip.pk orovl_trip/ssgen1 battlec.pk ovlc comm.pk \
                  commovl/stamp commovl/sb commovl/mn commtext/stamp $(LND_TRIP_FILES) \
-                 tools/mkd81.sh
+                 lrep/stamp tools/mkd81.sh
 	BATTLE_OVL=ovlc sh tools/mkd81.sh $@ uqmbootp.prg hyper=hyper.pk \
 	    hyspr=hyper_spr.prg hyhi=hyper_hi.prg starmap=starmap.pk \
 	    solarsys=solarsys_slice.pk orbit=orbit_trip.pk \
 	    $(subst ssovl/,ssovl_slice/,$(SS_OVLS)) \
 	    $(subst orovl/,orovl_trip/,$(OR_OVLS)) \
 	    battle=battlec.pk comm=comm.pk sb=commovl/sb mn=commovl/mn $(LND_TRIP_DISK) \
+	    $(LREP_DISK) \
 	    $(foreach f,$(wildcard commovl/c??),$(notdir $(f))=$(f)) \
 	    $(foreach f,$(wildcard commtext/t???),$(notdir $(f))=$(f))
 vice-slice: uqm64_slice.d81 test_starbase
@@ -795,6 +802,23 @@ vice-camp: uqm64_v.d81 test_starbase
 # HYPER's menu, the Portal Spawner used (tools/vicesave.py)
 vice-save: uqm64.d81 test_save
 	$(PYTHON) tools/vicesave.py uqm64.d81 comm.lbl hyper.lbl save.png
+# COMM's reports and the end (tools/viceend.py): Phase 9
+vice-end: uqm64.d81 test_save
+	$(PYTHON) tools/viceend.py uqm64.d81 comm.lbl end.png
+
+# the last battle (tools/vicesam.py): COMM's Sa-Matra, its parts on the
+# screen, the generators gone, the flagship (the bomb) in the gate: won,
+# ORBIT's end
+vice-samatra: uqm64.d81 test_save
+	$(PYTHON) tools/vicesam.py uqm64.d81 comm.lbl battlec.lbl sam.png
+
+# the intro (tools/viceslides.py): New Game, the story disk asked for and
+# put in, the intro's pictures and subtitles, the game's disk again, HYPER
+vice-slides: uqm64.d81 uqm64s.d81
+	$(PYTHON) tools/viceslides.py uqm64.d81 uqm64s.d81 comm.lbl slides.lbl \
+	    slides.png
+	$(PYTHON) tools/viceslides.py --final uqm64.d81 uqm64s.d81 comm.lbl \
+	    slides.lbl final.png
 
 # the flight's and the orbit's checks (vice-solarsys, vice-orbit)
 uqm64_s.d81: uqmbssp.prg solarsys_t.pk solarsys_t.ent.prg ssovl_t/ssfl1 \
@@ -968,7 +992,8 @@ topo-hist: topocheck
 	./topocheck -h > $(TOPO_DIR)/hist.txt
 
 # the lander's rules on the host (test_lander.c): a landing on each type
-LANDER_SRC   = game/lander64.c game/lndauto64.c game/lnddraw64.c
+LANDER_SRC   = game/lander64.c game/lndpick64.c game/lndauto64.c \
+               game/lnddraw64.c
 LANDER_DEP   = game/lander64.h game/lndauto64.h game/lnddraw64.h \
                data/lander64.h
 test_lander: test_lander.c $(LANDER_SRC) $(LANDER_DEP) $(TOPO_PORT_SRC) \
@@ -1145,7 +1170,7 @@ COMM_FLAGS  = -DPRG_COMM $(COMM_SHIM) --asm-include-dir game \
               --asm-define NO_BATTLE --asm-define NO_MUSIC \
               --asm-define RESIDENT
 comm.prg: $(COMM_PRG_SRC) $(COMM_HDR) $(GAME_HDR) $(UQM_DATA) prg.cfg \
-          drive81.bin
+          drive81.bin data/lrep64.h
 	$(CL65) $(PRG_FLAGS) $(COMM_FLAGS) -Wl -D,__HIMEM__=0x7400 \
 	    -m comm.map -Ln comm.lbl -o $@ $(COMM_PRG_SRC)
 	@rm -f game/*.o *.o
@@ -1156,6 +1181,39 @@ comm_t.prg: $(COMM_PRG_SRC) game/gnew64.c $(COMM_HDR) $(GAME_HDR) \
 	    -m comm_t.map -Ln comm_t.lbl -o $@ $(COMM_PRG_SRC) game/gnew64.c
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ comm_t.map 0x7400
+# the SLIDES program (game/main_slides.c): the intro and the ending's
+# slides, from the story disk (uqm64s.d81); the loader's save area
+# (DISK_SAVE) after its font
+SLIDES_SRC  = game/main_slides.c game/slides_c64.s game/input_c64.c \
+              game/crt0_prg.s game/stack_c64.s game/keys_c64.s \
+              game/kbd_c64.s game/disk_c64.s
+SLIDES_FLAGS = -DPRG_SLIDES --asm-include-dir game \
+              --asm-define NO_BATTLE --asm-define NO_MUSIC \
+              --asm-define RESIDENT --asm-define DISK_SAVE=0xCC00
+slides.prg: $(SLIDES_SRC) game/res64.h game/input64.h data/slides64.h \
+            prg.cfg
+	$(CL65) $(PRG_FLAGS) $(SLIDES_FLAGS) -m slides.map -Ln slides.lbl \
+	    -o $@ $(SLIDES_SRC)
+	@rm -f game/*.o *.o
+	@$(PYTHON) tools/prginfo.py $@ slides.map $(RES_BASE)
+# the presentations (from ../uqm; needs Pillow; data/slides is kept)
+slides:
+	$(PYTHON) tools/mkslides.py $(UQM_DIR)/content/base data/slides \
+	    data/slides64.h
+# the story disk: the presentations (SLIDES asks for it)
+uqm64s.d81: $(wildcard data/slides/s*)
+	c1541 -format "uqm64 story,u7" d81 $@ >/dev/null
+	for f in data/slides/s*; do \
+	    c1541 $@ -write $$f $$(basename $$f) >/dev/null; done
+	c1541 $@ -list 2>/dev/null | tail -1
+
+# the lander's reports (from ../uqm): lrep/lrep<b> and their index,
+# data/lrep64.h (in git)
+lrep/stamp: tools/mklrep.py tools/mktext.py tools/pack.py game/commrt64.h \
+            data/plan64.h
+	$(PYTHON) tools/mklrep.py $(UQM_DIR)/src $(UQM_DIR)/content lrep \
+	    data/lrep64.h
+	@touch $@
 # the text (from ../uqm; slow: some 45 s)
 commtext/stamp: tools/mktext.py tools/pack.py game/commrt64.h | test_commwalk
 	rm -rf commtext
@@ -1204,7 +1262,7 @@ font:
 
 clean:
 	rm -f *.prg.hi *.prg.ent
-	rm -rf $(SAN_DIR) commsrc commtext commovl commovl_t
+	rm -rf $(SAN_DIR) commsrc commtext commovl commovl_t lrep
 	rm -f test_save test_ship svoff.s comm.prg comm.pk comm.map comm.lbl comm_t.prg comm_t.pk comm_t.map comm_t.lbl uqmbcm.prg uqmbcmp.prg uqm64_c.d81
 	rm -f res.bin resuqm.bin res.o drive.bin drive81.bin boot.prg bootp.prg melee.prg battle.prg melee.pk battle.pk battlec.prg battlec.pk \
 	      melee.map melee.lbl battle.map battle.lbl battlec.map battlec.lbl melee_t.* battle_t.* \
@@ -1236,7 +1294,7 @@ clean:
 	      melee64_fps.d64 melee64_rchk.d64 \
 	      ovl/* ovlc/* ovl_rbench1/* ovl_rbench2/* ovl_melee64_*/*
 
-.PHONY: all test prg prgs ovl d64 vice-switch vice-switch-kernal run vice-test vice-bench vice-fps vice-rchk vice-race vice-race-rchk gfx font music digi pics clean c64check \
+.PHONY: all test prg prgs ovl d64 vice-samatra vice-slides slides vice-switch vice-switch-kernal run vice-test vice-bench vice-fps vice-rchk vice-race vice-race-rchk gfx font music digi pics clean c64check \
         fuzz chkasm chkdata sanitize vice-pack uqm64 run-uqm64 evcheck evexpect \
         vice-ev vice-starmap vice-starmap-prof vice-hyper vice-hyper-speed \
         vice-hyper-prof         uqm-test uqm-data commwalk vice-comm \

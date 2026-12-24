@@ -17,8 +17,8 @@
  *    for a sprite (halved) and the nodes (their dots, as drawn);
  *  - the mineral and energy nodes stay out of the element list (they
  *    have no process that draws a random number; drawn as characters);
- *  - the energy nodes are not picked up (their pickups are the special
- *    worlds' generators': to come with them);
+ *  - the special worlds' pickups (game/lndpick64.c) queue their reports
+ *    for COMM to show after the landing (UQM: at once, on the surface);
  *  - at most LND_MAX_OBJ elements (UQM's pool is larger): a disaster
  *    that finds none is left out, as UQM's AllocElement failing.
  *
@@ -72,6 +72,10 @@ typedef struct lnd_world
     ph_i16 temperature;             /* SurfaceTemperature             */
     ph_i16 land_x, land_y;          /* the spot picked (lander units) */
     ph_u16 free_space;              /* the storage bays' room         */
+    ph_u8 planet, moon;             /* its matchWorld (moon:          */
+                                    /* MATCH_PLANET: the planet)      */
+    ph_u8 disc, disc_index;         /* its DiscoveryString (DISC_*),  */
+    ph_u8 disc_n;                   /* its strings (disc_count)       */
     ph_u8 n_nodes;
     lnd_node node[LND_MAX_NODES];
 } lnd_world;
@@ -132,6 +136,8 @@ typedef struct lnd_obj
 
 /* --- the state ------------------------------------------------------- */
 
+#define LND_REPORTS  4             /* a landing's reports, at most   */
+
 /* the phases of PlanetSide */
 #define LP_LANDING   0              /* the wait and the descent       */
 #define LP_PLAY      1
@@ -183,6 +189,8 @@ typedef struct lnd_state
      * much of it */
     ph_u8 events;
     ph_u8 picked, picked_n;
+    /* the reports to give (lndpick64.c): DISC_*, the string */
+    ph_u8 rep_n, rep_disc[LND_REPORTS], rep_index[LND_REPORTS];
     ph_u8 steps;                    /* (a counter, for the checks)    */
 } lnd_state;
 
@@ -209,6 +217,13 @@ void lnd_finish (void);
 #define LND_LIGHT_FRAMES     17
 #define LND_LANDER_FRAMES    60     /* lander.ani: the explosion's    */
 #define LND_EXPL_FRAME       46
+
+/* DeltaLanderCrew (-1, which) */
+void lnd_crew_hurt (ph_u8 which);
+/* the generators' pickupEnergy, pickupLife for node k (lndpick64.c):
+ * 1 if it is taken (the node goes) */
+ph_u8 lnd_pick_energy (ph_u8 k);
+ph_u8 lnd_pick_life (ph_u8 k);
 
 /* lander-relative x of a point (wrapped: -LND_W/2 .. LND_W/2 - 1) */
 ph_i16 lnd_rel_x (ph_i16 x);

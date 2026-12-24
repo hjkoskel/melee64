@@ -29,6 +29,7 @@
 /commovl/
 /commovl_t/
 /commtext/
+/lrep/
 /ovl_*/
 # the benchmarks' disks (vice-bench, vice-fps, vice-rchk, vice-race,
 # tools/raceprof.sh)
@@ -46,6 +47,10 @@
 /test_ship
 /svoff.s
 /uqm64_v.d81
+/uqm64_sv.d81
+/uqm64_end.d81
+/uqm64_sam.d81
+/uqm64_sl.d81
 /test_commwalk
 # the dialogue scripts, copied from ../uqm (make commwalk)
 /commsrc/

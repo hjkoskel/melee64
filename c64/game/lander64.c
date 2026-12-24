@@ -149,8 +149,8 @@ clamp_y (ph_i16 *y)
 /* --- the crew and the hold ------------------------------------------ */
 
 /* DeltaLanderCrew (-1, which_disaster) */
-static void
-crew_hurt (ph_u8 which)
+void
+lnd_crew_hurt (ph_u8 which)
 {
     if (lnd.crew < 1)
         return;
@@ -712,7 +712,7 @@ lander_collide (void)
         {
             if ((o->kind == LK_QUAKE || o->kind == LK_LAVA)
                     && TFB_Random () % 100 < 25)
-                crew_hurt (o->kind == LK_QUAKE ? EARTHQUAKE_DISASTER
+                lnd_crew_hurt (o->kind == LK_QUAKE ? EARTHQUAKE_DISASTER
                         : LAVASPOT_DISASTER);
             continue;
         }
@@ -722,20 +722,20 @@ lander_collide (void)
             danger = (ph_u8) ((C_ATTR (o->mass) & DANGER_MASK)
                     >> DANGER_SHIFT);
             if ((ph_u8) (TFB_Random () % 128) < danger_vals[danger])
-                crew_hurt (BIOLOGICAL_DISASTER);
+                lnd_crew_hurt (BIOLOGICAL_DISASTER);
             continue;
         }
-        /* a canister: picked up */
-        if (!pickup_bio (o->mass))
+        /* a canister: picked up (then its world's pickupLife) */
+        if (!pickup_bio (o->mass) || !lnd_pick_life (o->node))
             continue;
         node_taken (o->node);
         o->flags |= LF_GONE;
     }
 
-    /* the mineral nodes (the energy ones: their pickups are to come) */
+    /* the mineral and energy nodes */
     for (k = 0, n = lnd_w.node; k < lnd_w.n_nodes; ++k, ++n)
     {
-        if (lnd.node_gone[k] || LND_SCAN (n) != MINERAL_SCAN)
+        if (lnd.node_gone[k] || LND_SCAN (n) == BIOLOGICAL_SCAN)
             continue;
         x = lnd_rel_x ((ph_i16) (n->x << MAG_SHIFT));
         if (x < -24 || x > 24)
@@ -746,6 +746,13 @@ lander_collide (void)
             continue;
         if (lnd.crew == 0 || lnd.in_transit)
             return;
+        if (LND_SCAN (n) == ENERGY_SCAN)
+        {
+            /* its world's pickupEnergy, each frame it is touched */
+            if (lnd_pick_energy (k))
+                node_taken (k);
+            continue;
+        }
         if (!pickup_mineral (k, n->amount))
             continue;
         node_taken (k);
@@ -805,7 +812,10 @@ shot_collide (lnd_obj *s)
             }
             continue;
         }
-        /* no value: the node goes (as a mineral below) */
+        /* no value: the node goes (as a mineral below), if its world's
+         * pickupLife says so */
+        if (!lnd_pick_life (o->node))
+            continue;
         node_taken (o->node);
         o->flags |= LF_GONE;
     }
@@ -878,7 +888,7 @@ scroll_planet_side (ph_i16 dx, ph_i16 dy)
         check_collisions ();
 
     if (lnd.kill_crew)
-        crew_hurt (LIGHTNING_DISASTER);
+        lnd_crew_hurt (LIGHTNING_DISASTER);
 }
 
 /* --- LanderFire, LanderExplosion -------------------------------------- */

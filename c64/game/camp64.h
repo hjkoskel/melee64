@@ -15,7 +15,7 @@
  * up, RUN/STOP runs away: b64_flee) */
 extern ph_u8 g_camp;
 /* 1: running away allowed (UQM RunAwayAllowed: res_battle.flags) */
-extern ph_u8 g_camp_run;
+extern ph_u8 g_camp_run;           /* RBF_RUN; 2: the bomb aboard   */
 
 /* the player's fleet slot's escort (an index of g_uqm.escort_*), or
  * CAMP_SIS: the flagship; the player's ships */

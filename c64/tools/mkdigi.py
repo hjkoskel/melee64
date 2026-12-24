@@ -78,6 +78,8 @@ RACES = [
     ("vux",        3500, BLOCK3, "primary",  ["secondary"]),
     ("zoqfotpik",  3500, BLOCK3, "primary",  ["secondary"]),
     ("flagship",   3500, BLOCK3, "primary",  ["secondary"]),
+    # the Sa-Matra: its comet and its sentinel (races/samatra.c)
+    ("samatra",    3500, BLOCK3, "primary",  ["secondary"]),
 ]
 HDR = 5
 WEAPON_SHARE = 0.4              # of the budget, when the special needs more

@@ -725,9 +725,9 @@ reductions and how it is checked.
     split holds the panel still. The lander, the creatures, the shots
     and the disasters are sprites (`lndsp1` under the I/O, `lndspr`);
     lava spots and the nodes are characters.
-  - **Not yet:** energy nodes are not picked up (those are the special
-    worlds' devices and artifacts, Phase 9); sounds; UQM's
-    `TopoScale4x` look. §10 lists the differences.
+  - **Not yet:** sounds; UQM's `TopoScale4x` look. §10 lists the
+    differences. The energy nodes (the special worlds' devices and
+    artifacts) are picked up since Phase 9.
 
 ### 7.9 Dialogue (comm)
 
@@ -843,9 +843,10 @@ reductions and how it is checked.
     with colours, plus a Fuel / Modules / Exit menu. Shipyard lists the
     flagship and the 12 hangar places. When a ship is sold the hangar
     list closes up, and a new ship goes at its end.
-  - Not yet: the ships' portraits, the music, and the Chmmr taking the
-    flagship to the starbase (bomb state 2, Phase 9). Save and load
-    are the starbase menu's "Save or Load Game" (Phase 8).
+  - Not yet: the ships' portraits and the music. Save and load are
+    the starbase menu's "Save or Load Game" (Phase 8). The Chmmr
+    taking the flagship to the starbase (bomb state 2) came in
+    Phase 9.
 
 ### 7.11 Encounters and campaign battles
 
@@ -1002,8 +1003,29 @@ reductions and how it is checked.
   Kohr-Ah's last cleansing, the Ur-Quan's end of a conversation) sends
   every program to COMM. COMM plays the Kohr-Ah's last words
   (`BLACKURQ`) if they won, then shows the end (the bomb: the screen
-  white for 3 s, as `RestartMenu`) and the title. The slides are
-  Phase 9.
+  white for 3 s, as `RestartMenu`) and the title.
+- **As built (Phase 9):** the slides are the SLIDES program (id 8,
+  `game/main_slides.c`, `game/slides_c64.s`), which plays UQM's two
+  presentations (`intro.txt`, `final.txt`) as `tools/mkslides.py`
+  compiles them: a bytecode of UQM's opcodes (DRAW, WAIT, SYNC,
+  RESYNC, the fades as blanking, TFI/TFO subtitles of up to 3 rows,
+  CLS) and all 12 pictures, each 160 x 168 multicolour (UQM's 320 x
+  240 scaled, 8 lines cut at top and bottom) packed with a small LZ:
+  52,704 bytes in all. The screen is split by raster: the picture in
+  rows 0–20, the subtitles in rows 22–24 in text mode. Fire skips a
+  WAIT, RUN/STOP ends the presentation (as UQM's cancel).
+  - The pictures live on a second image, the **story disk**
+    (`uqm64s.d81`). SLIDES asks for it ("Insert the story disk (disk
+    2)"), RUN/STOP goes on without it, and when it was asked it asks
+    for the game disk back before the switch.
+  - A new game goes COMM → SLIDES (the intro) → HYPER. The last battle
+    won goes BATTLE → ORBIT → SLIDES (the ending) → COMM, whose end
+    plays the outtakes (`WON_LAST_BATTLE`, as UQM's
+    `Credits (TRUE)`), rolls the credits (`tools/mklrep.py`, centred
+    lines, the headings coloured; fire ends them) and shows the title.
+  - The game over (a lost game) stays the text screen of Phase 8: UQM
+    shows no slides there either, only its own `RestartMenu`.
+  - Not yet: the presentations' music (`introx.mod`, `victoryf.mod`).
 
 ### 7.16 Music and sound
 
@@ -1068,10 +1090,13 @@ Scripted tests and testers use it to reach late-game states.
 | 320x240, 3D-lit rotating planet | 64x64 multicolour sphere with a colour ramp | CPU |
 | Surface topography with `double` | integer version, the same algorithm, looks alike | no floats; speed |
 | Hundreds of portrait cels per race | about 6 ambient sequences and the talking one | RAM per conversation |
-| Long cutscenes | 10–12 slides each | disk |
+| The presentations (`intro.txt`, `final.txt`) | all 12 pictures, 160 x 168 multicolour, on a second disk; UQM's fades as a blanked screen; the subtitles in 3 text rows under the picture; no music yet | disk, RAM, CPU |
 | 50 save slots | 6, on the game's disk (no save disk yet) | disk |
 | The flight menu in the status panel | the ship's menu: a COMM screen opened with M (HYPER, ORBIT) or fire (SOLARSYS) | RAM in the flight programs |
-| The game over's slides | a text screen (the slides: Phase 9) | — |
+| The game over's screen | a text screen | — |
+| The lander's discovery reports in the lander's window | queued by LANDER, shown by COMM's window (paged, "Lander Report") on the way back to ORBIT | RAM in LANDER |
+| The Sa-Matra's comets (a trail of five) and sentinels (aim ahead, avoid each other) | one element a comet; sentinels aim at the target and pass through each other; the push of a sentinel not capped at 4 (a pause instead) | the 3 KB race overlay |
+| The Sa-Matra's picture, its shut gate | its body as background characters and two circles to collide; the gate shut drawn black | sprites, element budget |
 | Zooming battle view | fixed 256x200 arena (as MELEE64) | M§8 |
 | Ambient hyperspace pictures | dot patterns | CPU |
 | Kohr-Ah gas ring and other race effects | as reduced in MELEE64 (M§11.4) | element budget |
@@ -1866,6 +1891,80 @@ situation, in `test_ship` and, for the Portal Spawner, on the C64):**
   same calls as their conversations, which `vice-trip` and `vice-camp`
   check).
 
+**Phase 9 status (2026-12-24, done, branch `uqm64-phase0`; the exit
+criterion met as a chain of checks, each from a saved game or the
+title: a new game to its intro and hyperspace, the story's steps on the
+host, the last battle won on the C64 and on to the end's title):**
+
+- **Done:**
+  - **The lander's story pickups** (`game/lander64.c`, UQM's
+    `pickupEnergy` and the life hooks of every special world): the
+    energy nodes are picked up once each, with their game states, the
+    devices and artifacts, the crew lost (the Spathi's and the Vux's
+    creatures, Sol's ruins) and the take-off they force. The nodes
+    taken on earlier landings are handed to LANDER. Fwiffo's Eluder
+    after Pluto's discovery: ORBIT builds his ship (1 crew), the
+    Spathi's conversation, then the orbit again.
+  - **Discovery reports:** LANDER queues them (`g_res.u.lrep`), COMM
+    shows them in its window, paged ("Lander Report"), and hands the
+    report's state back to ORBIT; the Chmmr starbase's report on
+    entering orbit goes the same way. The texts are UQM's
+    `lander/energy/*.txt`, packed by `tools/mklrep.py` into 3 bank
+    files with an index.
+  - **The bomb and the last battle:** the Chmmr take the flagship to
+    the starbase (bomb state 2); running away is barred once the
+    flagship carrying the bomb is out (`BOMB_CARRIER`); the hypnotised
+    zap to the Ur-Quan starts its encounter in HYPER.
+  - **The Sa-Matra** (`game/races/samatra.c`, race 26, 2,997 of the
+    overlay's 3,008 bytes): its body as background characters (drawn
+    by the new `r64_bg_hook`, `tools/mksamatra.py`), the turning
+    turret as its sprite, the eight generators, the gate, comets and
+    sentinels, UQM's rules from `lastbat.c` (§10 lists what is
+    reduced). The flagship with the bomb in the shut gate wins it.
+  - **The end:** ORBIT → SLIDES (the ending) → COMM's outtakes and
+    credits → the title. **The intro:** a new game, COMM → SLIDES →
+    HYPER. SLIDES and the story disk are as §7.15 says.
+  - **Fast loader fix:** a missing file sent the `$FF` count and freed
+    the bus at once, so the C64 read the freed lines as the count's
+    last bits and then a stream of junk "sectors" through its memory.
+    The drive now holds the last pair as long as the others. SLIDES
+    needs a missing file to tell the disks apart; `res_switch`'s retry
+    needed it too.
+- **Checks:**
+  - `make test` passes, with `test_lander --story` (each of the 30
+    special worlds landed on in its story state: its flags after the
+    landing as UQM's), `test_camp --samatra` (the Sa-Matra's battle
+    flown by the computer on both sides to its end), and `commwalk`
+    walking the end's activity too (3,000 walks of each script, 0
+    errors).
+  - `make vice-slides` (new): from the title, New Game; SLIDES asks for
+    the story disk, the disk is swapped in VICE's drive, and the intro
+    plays (pictures drawn, subtitles from the script); it asks for the
+    game disk, and the switch goes to HYPER. Then the same for the
+    ending's slides (`--final`).
+  - `make vice-samatra` (new): from a save in the Sa-Matra's system
+    (`test_save -w samatra`): COMM → BATTLE, the Sa-Matra's body,
+    parts and crew checked; the generators destroyed, the gate shut,
+    the flagship in the gate: won; ORBIT → SLIDES → COMM, the outtakes,
+    the credits, the title.
+  - `make vice-end` (new): two reports paged on the C64 and handed back
+    to ORBIT; the outtakes, the credits and the title.
+  - `vice-save`, `vice-camp`, `vice-slice`, `vice-trip`,
+    `vice-lander`, `evcheck` and MELEE64's `vice-switch` pass as
+    before (MELEE leaves out the Sa-Matra's table rows, `B64_ROWS`, to
+    keep MELEE64's test disk within its blocks); the lander's check build moved its level table to `LOWBSS`
+    to fit.
+- **Disk:** the game's D81 has 195 blocks free (SLIDES takes 11, the
+  report banks and the credits the rest of what Phase 9 added); the
+  story disk (`uqm64s.d81`, "uqm64 story") holds the two scripts and
+  the 12 pictures in 232 blocks, 2,928 free, room for the
+  presentations' music.
+- **Not yet:** the presentations' music; a single continuous
+  playthrough on the C64 (the steps between a new game and the
+  Sa-Matra are checked on the host: `evcheck`, `commwalk`, the story
+  landings, `test_camp`).
+
+
 The **first vertical slice** (phases 0–2, 3 for Sol, 5 for the
 starbase, and 6) is done, as `make vice-slice`: start a game, fly in
 Sol, dock at the starbase, outfit the ship, go to hyperspace, visit
@@ -1940,5 +2039,5 @@ loader and the main mode switches.
 9. **Licence of each new asset** (the cutscenes, the conversation
    MODs): confirm them per file, as MELEE64 did for Maru (M§10.3).
 10. **Open:** whether to keep speech-free conversations paced by fire
-   only or also by a timer (try both in Phase 5). Whether the intro
-   needs all of UQM's slides (choose with the disk budget in Phase 9).
+   only or also by a timer (try both in Phase 5). (The intro keeps
+   all of UQM's pictures: they fill a second disk, Phase 9.)

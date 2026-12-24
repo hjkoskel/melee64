@@ -87,6 +87,8 @@ DESC = [
      "TONGUE: 12 DAMAGE UP CLOSE"),
     ("THE GUNS FITTED: NOSE, SPREAD, SIDES, TAIL",
      "POINT-DEFENCE LASERS, IF FITTED"),
+    ("HUNTING COMETS. 8 GENERATORS KEEP ITS GATE OPEN",
+     "SENTINELS RAM. THE BOMB GOES IN THE SHUT GATE"),
 ]
 TEXT_W = 38                 # columns 1..38
 
@@ -120,6 +122,20 @@ def load(path):
     w, h = img.size
     px = img.load()
     return w, h, [[None if px[x, y][3] < 128 or px[x, y][:3] == (0, 0, 0)
+                   else px[x, y][:3] for x in range(w)] for y in range(h)]
+
+
+def samatra(src):
+    """the Sa-Matra: its -sml body and turret, 56 pixels wide (its
+    -big picture is 296)"""
+    d = os.path.join(src, "samatra")
+    body = Image.open(os.path.join(d, "samatra-sml-000.png")).convert("RGBA")
+    eye = Image.open(os.path.join(d, "samatra-sml-001.png")).convert("RGBA")
+    body.alpha_composite(eye, (40 - 5, 17 - 4))     # the .ani hot spots
+    w, h = 56, body.height * 56 // body.width
+    img = body.resize((w, h), Image.LANCZOS)
+    px = img.load()
+    return w, h, [[None if px[x, y][3] < 128 or sum(px[x, y][:3]) < 60
                    else px[x, y][:3] for x in range(w)] for y in range(h)]
 
 
@@ -189,7 +205,7 @@ def convert(w, h, pix):
 def preview(pics, path):
     """all pictures as the C64 shows them (a multicolour pixel 2 wide)"""
     W, H = 4 * 14 * 2 + 8, 8 * 13 + 8
-    sheet = Image.new("RGB", (5 * W, 5 * H), (40, 40, 40))
+    sheet = Image.new("RGB", (5 * W, (len(pics) + 4) // 5 * H), (40, 40, 40))
     for t, (cols, rows, c1, c2, screen, colram, chars) in enumerate(pics):
         bx, by = (t % 5) * W + 4, (t // 5) * H + 4
         for cy in range(rows):
@@ -214,7 +230,10 @@ def main():
     pics = []
     total = 0
     for t, (name, stem) in enumerate(SHIPS):
-        w, h, pix = load(os.path.join(src, stem + "-big-000.png"))
+        if name == "SAMATRA":
+            w, h, pix = samatra(src)
+        else:
+            w, h, pix = load(os.path.join(src, stem + "-big-000.png"))
         p = convert(w, h, pix)
         cols, rows, c1, c2, screen, colram, chars = p
         data = (bytes((0, 0, cols, rows, len(chars), c1, c2)) + bytes(screen)

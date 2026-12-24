@@ -32,7 +32,8 @@ extern const b64_race_ops race_earthling, race_spathi, race_arilou,
        race_androsynth, race_chenjesu, race_chmmr,
        race_druuge, race_kohrah, race_melnorme, race_mmrnmhrm, race_orz,
        race_pkunk, race_slylandro, race_supox, race_syreen, race_thraddash,
-       race_umgah, race_utwig, race_vux, race_zoqfotpik, race_flagship;
+       race_umgah, race_utwig, race_vux, race_zoqfotpik, race_flagship,
+       race_samatra;
 static const b64_race_ops *const g_race_tab[B64_NUM_TYPES] =
 {
     &race_earthling, &race_spathi, &race_arilou, &race_yehat,
@@ -40,7 +41,8 @@ static const b64_race_ops *const g_race_tab[B64_NUM_TYPES] =
     &race_androsynth, &race_chenjesu, &race_chmmr, &race_druuge,
     &race_kohrah, &race_melnorme, &race_mmrnmhrm, &race_orz, &race_pkunk,
     &race_slylandro, &race_supox, &race_syreen, &race_thraddash,
-    &race_umgah, &race_utwig, &race_vux, &race_zoqfotpik, &race_flagship
+    &race_umgah, &race_utwig, &race_vux, &race_zoqfotpik, &race_flagship,
+    &race_samatra
 };
 #endif
 
