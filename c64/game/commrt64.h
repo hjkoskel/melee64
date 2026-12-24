@@ -103,16 +103,32 @@ void comm_rule (ph_u8 y);
 ph_u8 comm_keys (void);
 void comm_wait_release (void);
 
-/* the starbase's overlay (the file "sb" in COMM_SLOT, game/sbovl64.c):
- * its header's first word, sb_run (what) */
+/* the starbase's overlay (the file "sb" in COMM_SLOT, game/sbovl64.c:
+ * SB_RUN_OUTFIT .. SB_RUN_AUTO) and the ship's menu's ("mn",
+ * game/menuovl64.c: SB_RUN_MENU ..): their header's first word, sb_run
+ * (what) or menu_run (what), which answers SBR_* */
 #define SB_RUN_OUTFIT   1
 #define SB_RUN_SHIPYARD 2
 #define SB_RUN_AUTO     3           /* the check: sb_auto, its CRC in
                                      * g_res.u.camp.name ('S' 'B' lo hi) */
+#define SB_RUN_MENU     4           /* the ship's menu (the flight's)   */
+#define SB_RUN_GAME     5           /* save, load, quit (the starbase's) */
+#define SB_RUN_TITLE    6           /* a new game or a saved one       */
+#define SB_RUN_OVER     7           /* the game over, then the title    */
 #define SB_AUTO_OPS 400
+#define SBR_BACK    0               /* back where it was called         */
+#define SBR_DEVICE  1               /* a device's effect: an encounter
+                                     * (START_ENCOUNTER; the conversation
+                                     * in g_uqm.comm, its ships in
+                                     * g_res.u.camp), the flagship gone
+                                     * (crew_enlisted ~0), a portal     */
+#define SBR_LOADED  2               /* a saved game in g_uqm; the program
+                                     * to go on in g_res.u.camp.back   */
+#define SBR_NEW     3               /* a new game                      */
 typedef struct sb_ovl
 {
-    void (*run) (ph_u8 what);
+    ph_u8 (*run) (ph_u8 what);
 } sb_ovl;
+ph_u8 menu_run (ph_u8 what);        /* (the overlay's: menuovl64.c)    */
 
 #endif /* COMMRT64_H */

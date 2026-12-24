@@ -53,6 +53,7 @@ unsigned char kb_scan (void);               /* kbd_c64.s */
 unsigned char in_keys (void);               /* keys_c64.s */
 
 #define K_RETURN 1
+#define K_M      36
 #define K_STOP   63
 
 #ifdef OR_RCHK
@@ -99,13 +100,16 @@ rchk_marked (ph_u8 n, ph_u16 star, ph_u16 sum)
 #else
 
 #ifndef OR_TRIP
+static unsigned char key;           /* controls ()'s key (kb_scan) */
+
 /* the controls: the joystick, the keys, RETURN as fire */
 static unsigned char
 controls (void)
 {
     unsigned char joy = (unsigned char) (in_joy (2) | in_keys ());
 
-    if (kb_scan () == K_RETURN)
+    key = kb_scan ();
+    if (key == K_RETURN)
         joy |= IN_FIRE;
     return joy;
 }
@@ -168,7 +172,7 @@ pick (sys_desc *world)
         joy = controls ();
         if (joy & IN_FIRE)
             return 1;
-        if (kb_scan () == K_STOP)
+        if (key == K_STOP)
             return 0;
         if (!(joy & (IN_LEFT | IN_RIGHT | IN_UP | IN_DOWN)))
             continue;
@@ -262,7 +266,10 @@ land (sys_desc *world)
     res_switch ();
 }
 
-/* the scan menu until Leave (scan.c's DoScan, in the window) */
+static void to_comm (ph_u8 conv);
+
+/* the scan menu until Leave (scan.c's DoScan, in the window); M: the
+ * ship's menu (COMM; back into this orbit, its scan menu again) */
 static void
 scan_menu (sys_desc *world)
 {
@@ -286,6 +293,8 @@ scan_menu (sys_desc *world)
     for (;;)
     {
         joy = controls ();
+        if (key == K_M)
+            to_comm (COMM_MENU);
         if ((joy & ~was) & IN_LEFT)
             lit = (unsigned char) ((lit + ORBR_ITEMS - 1) % ORBR_ITEMS);
         else if ((joy & ~was) & IN_RIGHT)
@@ -392,10 +401,12 @@ main (void)
     }
     else
         sys_enter_orbit (world);
-    if (g_res.prev == PRG_ID_LANDER)
+    if (g_res.prev == PRG_ID_LANDER
+            || (g_res.prev == PRG_ID_COMM && g_uqm.comm == COMM_MENU))
     {
-        /* back from the surface: UQM's scan menu goes on (the orbit's
-         * generator, made again here for the nodes, starts nothing) */
+        /* back from the surface, or the ship's menu (a saved game
+         * loaded too): UQM's scan menu goes on (the orbit's generator,
+         * made again here for the nodes, starts nothing) */
         g_sys.comm = SYS_NO_COMM;
         g_uqm.activity &= (ph_u16) ~START_ENCOUNTER;
     }

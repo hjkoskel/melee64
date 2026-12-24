@@ -13,7 +13,9 @@
  *  and the 12 hangar places; fire on a ship: its crew hired (up) and
  *  dismissed (down), a ship left with none is sold; fire on an empty
  *  place: the allies' ships offered (left and right), fire buys one.
- *  RUN/STOP goes back a step.
+ *  RUN/STOP goes back a step.  The screen's small parts (sb_*):
+ *  game/ovlui64.c, shared with the ship's menu's overlay "mn"
+ *  (game/menuovl64.c).
  *
  *  C89 (cc65), built with game/commshim on the include path.  SB_HOST:
  *  the host's build for test_sbui.c (its screen, keys and frames).
@@ -93,27 +95,13 @@ static char buf[16];
 
 /* --- the screen ---------------------------------------------------- */
 
-static void frames (ph_u8 n)
-{
-#ifndef SB_HOST
-    ph_u8 f;
-
-    while (n--)
-    {
-        f = frame_count;
-        while (frame_count == f)
-            ;
-    }
-#else
-    (void) n;
-#endif
-}
-
-static void num (ph_u8 x, ph_u8 y, ph_u32 v, ph_u8 col)
-{
-    ultoa (v, buf, 10);
-    comm_print (x, y, buf, col);
-}
+void sb_frames (ph_u8 n);
+void sb_num (ph_u8 x, ph_u8 y, ph_u32 v, ph_u8 col);
+void sb_message (const char *s);
+void sb_help (const char *a, const char *b);
+void sb_screen (const char *t);
+ph_u8 sb_key (void);
+extern ph_u8 sb_msg_y;
 
 /* the 10 columns before x */
 static void clear_span (ph_u8 x, ph_u8 y)
@@ -137,13 +125,6 @@ static void ratio (ph_u8 x, ph_u8 y, ph_u32 a, ph_u32 b, ph_u8 col)
     comm_print ((ph_u8) (x - strlen (buf)), y, buf, col);
 }
 
-static void message (const char *s)
-{
-    comm_clear (MSG_Y, MSG_Y);
-    if (s)
-        comm_print ((ph_u8) ((40 - strlen (s)) / 2), MSG_Y, s, C_LTRED);
-}
-
 static void refused (ph_u8 r)
 {
     static const char *const why[] =
@@ -152,51 +133,7 @@ static void refused (ph_u8 r)
         "The tank holds fuel", "The bay holds cargo", "Nothing there",
         "Part of the bomb"
     };
-    message (why[r]);
-}
-
-static void help (const char *a, const char *b)
-{
-    comm_clear (22, 23);
-    comm_print ((ph_u8) ((40 - strlen (a)) / 2), 22, a, C_GREY);
-    if (b)
-        comm_print ((ph_u8) ((40 - strlen (b)) / 2), 23, b, C_GREY);
-}
-
-static void screen (const char *t)
-{
-    VIC[0x11] = 0x0B;
-    comm_clear (0, 24);
-    comm_print ((ph_u8) ((40 - strlen (t)) / 2), 0, t, C_YELLOW);
-    comm_rule (1);
-}
-
-/* a key pressed (the arrows repeat while held; fire and back once) */
-static ph_u8 key (void)
-{
-    static ph_u8 last, held;
-    ph_u8 j;
-
-    for (;;)
-    {
-        frames (1);
-        j = comm_keys ();
-        if (!j)
-        {
-            last = held = 0;
-            continue;
-        }
-        if (j != last)
-        {
-            last = j;
-            held = 0;
-            return j;
-        }
-        if (j & (IN_FIRE | IN_BACK))
-            continue;
-        if (++held >= 18 && !(held & 3))
-            return j;
-    }
+    sb_message (why[r]);
 }
 
 /* --- outfit --------------------------------------------------------- */
@@ -205,7 +142,7 @@ static void outfit_stats (void)
 {
     comm_print (1, 2, "RU", C_GREY);
     clear_span (14, 2);
-    num (4, 2, g_uqm.res_units, C_WHITE);
+    sb_num (4, 2, g_uqm.res_units, C_WHITE);
     comm_print (20, 2, "Fuel", C_GREY);
     ratio (39, 2, g_uqm.fuel / FUEL_TANK_SCALE,
             sis_fuel_cap () / FUEL_TANK_SCALE, C_WHITE);
@@ -268,13 +205,13 @@ static void info_piece (ph_u8 p, const char *what)
     if (p < NUM_PURCHASE_MODULES)
     {
         comm_print (22, INFO_Y, what, C_GREY);
-        num ((ph_u8) (23 + strlen (what)), INFO_Y, sb_cost (p), C_WHITE);
+        sb_num ((ph_u8) (23 + strlen (what)), INFO_Y, sb_cost (p), C_WHITE);
     }
 }
 
 static void outfit_screen (void)
 {
-    screen ("Outfit Starship");
+    sb_screen ("Outfit Starship");
     outfit_stats ();
     comm_rule (4);
     blueprint ();
@@ -285,14 +222,14 @@ static void fuel_mode (void)
 {
     ph_u8 j, r;
 
-    help ("Up: buy fuel   Down: sell fuel", "Fire: done");
+    sb_help ("Up: buy fuel   Down: sell fuel", "Fire: done");
     comm_clear (INFO_Y, INFO_Y);
     comm_print (1, INFO_Y, "Fuel costs", C_GREY);
-    num (12, INFO_Y, g_uqm.fuel_cost, C_WHITE);
+    sb_num (12, INFO_Y, g_uqm.fuel_cost, C_WHITE);
     comm_print (16, INFO_Y, "RU a unit", C_GREY);
     for (;;)
     {
-        j = key ();
+        j = sb_key ();
         if (j & (IN_FIRE | IN_BACK))
             break;
         r = SB_OK;
@@ -303,11 +240,11 @@ static void fuel_mode (void)
         if (r != SB_OK)
             refused (r);
         else
-            message (0);
+            sb_message (0);
         outfit_stats ();
     }
     comm_clear (INFO_Y, INFO_Y);
-    message (0);
+    sb_message (0);
 }
 
 /* the piece to buy for an empty slot: fire buys, back gives up */
@@ -315,11 +252,11 @@ static void pick (ph_u8 row, ph_u8 slot)
 {
     ph_u8 p = sb_first (row), j, r;
 
-    help ("Left/Right: choose   Fire: buy", "RUN/STOP: back");
+    sb_help ("Left/Right: choose   Fire: buy", "RUN/STOP: back");
     for (;;)
     {
         info_piece (p, "costs");
-        j = key ();
+        j = sb_key ();
         if (j & IN_BACK)
             break;
         if (j & IN_FIRE)
@@ -327,7 +264,7 @@ static void pick (ph_u8 row, ph_u8 slot)
             r = sb_install (row, slot, p);
             if (r == SB_OK)
             {
-                message (0);
+                sb_message (0);
                 break;
             }
             refused (r);
@@ -345,10 +282,10 @@ static void modules_mode (void)
     slot = first = (ph_u8) (bomb ? NUM_BOMB_MODULES : 0);
     for (;;)
     {
-        help ("Arrows: choose a slot   Fire: sell/buy", "RUN/STOP: done");
+        sb_help ("Arrows: choose a slot   Fire: sell/buy", "RUN/STOP: done");
         cursor (row, slot, 1);
         info_piece (sb_piece (row, slot), "sells for");
-        j = key ();
+        j = sb_key ();
         cursor (row, slot, 0);
         if (j & IN_BACK)
             break;
@@ -360,7 +297,7 @@ static void modules_mode (void)
                 if (r != SB_OK)
                     refused (r);
                 else
-                    message (0);
+                    sb_message (0);
             }
             else
             {
@@ -390,7 +327,7 @@ static void modules_mode (void)
             slot = (ph_u8) (slot + 1 == sb_slots (row) ? first : slot + 1);
     }
     comm_clear (INFO_Y, INFO_Y);
-    message (0);
+    sb_message (0);
 }
 
 static void outfit (void)
@@ -406,8 +343,8 @@ static void outfit (void)
     {
         for (i = 0; i < 3; ++i)
             comm_print (item_x[i], 18, item[i], i == m ? C_YELLOW : C_GREY);
-        help ("Arrows: choose   Fire: select", "RUN/STOP: leave");
-        j = key ();
+        sb_help ("Arrows: choose   Fire: select", "RUN/STOP: leave");
+        j = sb_key ();
         if (j & IN_BACK)
             break;
         if (j & IN_FIRE)
@@ -450,7 +387,7 @@ static void ship_line (ph_u8 which, ph_u8 sel)
         ratio (37, y, g_uqm.crew_enlisted, sis_crew_cap (), col);
         return;
     }
-    num ((ph_u8) (which < 9 ? 3 : 2), y, (ph_u32) (which + 1), C_GREY);
+    sb_num ((ph_u8) (which < 9 ? 3 : 2), y, (ph_u32) (which + 1), C_GREY);
     if (which >= g_uqm.n_escorts)
     {
         comm_print (5, y, "- empty -", sel ? C_YELLOW : C_GREY);
@@ -466,9 +403,9 @@ static void yard_stats (void)
 {
     comm_clear (2, 2);
     comm_print (1, 2, "RU", C_GREY);
-    num (4, 2, g_uqm.res_units, C_WHITE);
+    sb_num (4, 2, g_uqm.res_units, C_WHITE);
     comm_print (20, 2, "Crew costs", C_GREY);
-    num (31, 2, g_uqm.crew_cost, C_WHITE);
+    sb_num (31, 2, g_uqm.crew_cost, C_WHITE);
     comm_print (34, 2, "RU", C_GREY);
 }
 
@@ -476,10 +413,10 @@ static void crew_mode (ph_u8 which)
 {
     ph_u8 j, r;
 
-    help ("Up: hire crew   Down: dismiss", "Fire: done");
+    sb_help ("Up: hire crew   Down: dismiss", "Fire: done");
     for (;;)
     {
-        j = key ();
+        j = sb_key ();
         if (j & (IN_FIRE | IN_BACK))
             break;
         r = SB_OK;
@@ -490,11 +427,11 @@ static void crew_mode (ph_u8 which)
         if (r != SB_OK)
             refused (r);
         else
-            message (0);
+            sb_message (0);
         ship_line (which, 1);
         yard_stats ();
     }
-    message (0);
+    sb_message (0);
     if (which != SB_SIS)
         sb_crew_done (which);       /* (none left: sold) */
 }
@@ -505,19 +442,19 @@ static void buy_mode (void)
 
     if (!n)
     {
-        message ("No allies to build ships");
+        sb_message ("No allies to build ships");
         return;
     }
-    help ("Left/Right: choose   Fire: buy", "RUN/STOP: back");
+    sb_help ("Left/Right: choose   Fire: buy", "RUN/STOP: back");
     for (;;)
     {
         race = sb_allied (k);
         comm_clear (19, 19);
         comm_print (1, 19, fleet_name[race], fleet_color[race]);
         comm_print (16, 19, "costs", C_GREY);
-        num (22, 19, sb_ship_price (race), C_WHITE);
+        sb_num (22, 19, sb_ship_price (race), C_WHITE);
         comm_print (28, 19, "RU", C_GREY);
-        j = key ();
+        j = sb_key ();
         if (j & IN_BACK)
             break;
         if (j & IN_FIRE)
@@ -525,7 +462,7 @@ static void buy_mode (void)
             r = sb_buy (race);
             if (r == SB_OK)
             {
-                message (0);
+                sb_message (0);
                 break;
             }
             refused (r);
@@ -542,7 +479,7 @@ static void yard_screen (ph_u8 sel)
 {
     ph_u8 i;
 
-    screen ("Shipyard");
+    sb_screen ("Shipyard");
     yard_stats ();
     ship_line (SB_SIS, sel == SB_SIS);
     comm_rule (5);
@@ -559,8 +496,8 @@ static void shipyard (void)
     VIC[0x11] = 0x1B;
     for (;;)
     {
-        help ("Up/Down: choose   Fire: crew or buy", "RUN/STOP: leave");
-        j = key ();
+        sb_help ("Up/Down: choose   Fire: crew or buy", "RUN/STOP: leave");
+        j = sb_key ();
         if (j & IN_BACK)
             break;
         if (j & IN_FIRE)
@@ -589,10 +526,11 @@ static void shipyard (void)
 
 /* --- the entry ------------------------------------------------------ */
 
-void sb_run (ph_u8 what)
+ph_u8 sb_run (ph_u8 what)
 {
     ph_u16 crc;
 
+    sb_msg_y = MSG_Y;
     comm_wait_release ();
     if (what == SB_RUN_OUTFIT)
         outfit ();
@@ -610,9 +548,10 @@ void sb_run (ph_u8 what)
         g_res.u.camp.name[3] = (ph_u8) (crc >> 8);
         outfit_screen ();
         VIC[0x11] = 0x1B;
-        frames (100);
+        sb_frames (100);
         yard_screen (SB_SIS);
         VIC[0x11] = 0x1B;
-        frames (100);
+        sb_frames (100);
     }
+    return SBR_BACK;
 }

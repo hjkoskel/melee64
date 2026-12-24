@@ -9,9 +9,10 @@ loaded from disk, and host-versus-VICE checks that prove bit-exactness.
 Each game mode is a **separate program** loaded from disk when the game
 switches to it; the modes share source code, not RAM (§5).
 
-**Status (2026-12-24): phases 0–7 done** (§11): the mode programs and
+**Status (2026-12-24): phases 0–8 done** (§11): the mode programs and
 the resident block, the galaxy data and STARMAP, HYPER, the solar system,
-campaign battles, dialogue, the starbase and the lander.
+campaign battles, dialogue, the starbase, the lander and the ship's
+systems (devices, cargo, roster, save and load, the title, game over).
 Section numbers (§) refer to this file; "M§n" refers to section n of
 `melee64port.md`.
 
@@ -515,6 +516,16 @@ reductions and how it is checked.
   compiles in,
   with the same fields as `sis.c` (`DrawStatusMessage`, flagship
   modules shown as a small icon row).
+- **As built (Phase 8):** there is no MENU program. The ship's menu is
+  COMM's overlay `mn` (§7.12), opened with **M** in HYPER and in
+  ORBIT's scan menu, and with **fire** in SOLARSYS (as UQM's own fire
+  there). The flight program saves its state as for a conversation
+  (HYPER: `hy_save`; SOLARSYS: `ss_save`, the groups parked; ORBIT:
+  the groups parked, `in_orbit` kept) and calls COMM with
+  `g_uqm.comm = COMM_MENU`. The menu goes back with the same value, and
+  the program goes on as it was (ORBIT: no encounter, as back from the
+  lander). Scan and Starmap stay where they were (ORBIT's scan menu,
+  HYPER's fire).
 
 ### 7.3 Hyperspace
 
@@ -832,9 +843,9 @@ reductions and how it is checked.
     with colours, plus a Fuel / Modules / Exit menu. Shipyard lists the
     flagship and the 12 hangar places. When a ship is sold the hangar
     list closes up, and a new ship goes at its end.
-  - Not yet: the ships' portraits, the music, save and load from the
-    outfit menu (Phase 8), and the Chmmr taking the flagship to the
-    starbase (bomb state 2, Phase 9).
+  - Not yet: the ships' portraits, the music, and the Chmmr taking the
+    flagship to the starbase (bomb state 2, Phase 9). Save and load
+    are the starbase menu's "Save or Load Game" (Phase 8).
 
 ### 7.11 Encounters and campaign battles
 
@@ -889,6 +900,32 @@ reductions and how it is checked.
   value, in the 4x8 font.
 - **Roster:** move crew between the flagship and the escorts.
 - These screens are in the MENU program.
+- **As built (Phase 8):**
+  - **The rules** (`game/ship64.c`): `dev_inventory` is
+    `InventoryDevices` (the data plates and the destruct code never
+    listed); `dev_invoke` is `InvokeDevice` with `UseCaster`. The
+    Portal Spawner opens a portal in hyperspace for 1000 fuel. The Sun
+    Device flashes in an orbit, and at the Chmmr's planet the Chmmr
+    emerge (an encounter with their ship). The casters are heard in
+    hyperspace (`USED_BROADCASTER`), call the Chmmr at their planet and
+    the Ilwrath at home or near one of their ships. The Talking Pet
+    opens its conversation, compels a ship near and confuses the
+    Ur-Quan at the Sa-Matra. The Ultron's pieces add to it, and the
+    Utwig bomb ends the game. `dev_comm` is `RaceCommunication`'s "fake
+    load" choice of conversation (the Spathi at Pluto first). The
+    roster is `DeltaSupportCrew`: up needs a crewman on the flagship
+    and stops at the ship's template crew; down needs room in the pods
+    and never takes the last.
+  - **The screens** (`game/menuovl64.c`, COMM's overlay `mn`, 10,410
+    of the slot's 15,840 bytes; the small screen parts shared with `sb`
+    in `game/ovlui64.c`): the flagship's line (date, place, RU, fuel,
+    crew), then Devices, Cargo, Roster, Save Game, Load Game, Quit
+    Game, Return. The devices are a list with UQM's names; an effect
+    that leaves the menu (an encounter, a portal, the bomb) goes back
+    to COMM's main, which holds the conversation and then returns to
+    the flight. Cargo lists the eight elements with their amounts and
+    worths, the bio data and the total value. Roster lists the
+    escorts with their crews (left/right moves a crewman).
 
 ### 7.13 Clock and events
 
@@ -922,6 +959,31 @@ reductions and how it is checked.
   because of disk wear and swapping.
 - **Check:** `test_save` on the host writes, reloads and compares the
   state of 1000 fuzzed games.
+- **As built (Phase 8):**
+  - **The file** (`game/save64.h`): a PRG `uqmsave.N` (N 0–5) on the
+    game's disk, 2,339 bytes (10 blocks): the load address ($E000,
+    COMM's text buffer), an 8-byte header ("US", version 1, the
+    program to go on in, the game's size, a Fletcher-16 sum), then
+    `uqm_game` as cc65 lays it out (2,329 bytes: the groups, the
+    planet records of the last landing and the clock are all in it).
+    The slot list is `uqmsaves`: "UI", the version, and 6 records of
+    32 bytes (used, date, place, RU, the star's name).
+  - **Writing** (`game/dsave_c64.s`, in COMM): the KERNAL's OPEN /
+    CHROUT from a list of parts, after a `S0:` scratch, with the game's
+    zero page saved as for the KERNAL loads. The 1581's buffers that
+    hold the fast loader's drive code may be used by the DOS for the
+    write, so the code is sent again (`M-W`) after every command.
+  - **Loading** is from the title or the menu: the header's checks
+    (magic, version, size, sum, program), then the game is copied
+    into the resident state and COMM switches to its program as if
+    the menu returned there. A game saved at the starbase goes on in
+    its menu.
+  - **The host** (`test_save`): the saved bytes must be the C64's. The
+    host's `uqm_game` differs (8-byte longs), so `game/save64f.h`
+    lists every field (X-macros) and `game/save64.c` packs them in
+    cc65's layout; `tools/svoff.c`, compiled by cc65, gives cc65's
+    offsets and sizes to compare (132 match).
+  - Not yet: autosave; the save disk apart from the game's.
 
 ### 7.15 Intro, ending, game over, credits
 
@@ -934,6 +996,14 @@ reductions and how it is checked.
   flagship, the Kohr-Ah genocide when the clock runs out) are
   slides and text. Credits are a scrolling text.
 - **The final battle:** on the Story side, together with Sa-Matra.
+- **As built (Phase 8):** the game disk boots COMM, whose overlay `mn`
+  shows the title (New Game, Load Game). The game over follows
+  `starcon.c`: the crew `~0` (a lost battle, the Utwig bomb, the
+  Kohr-Ah's last cleansing, the Ur-Quan's end of a conversation) sends
+  every program to COMM. COMM plays the Kohr-Ah's last words
+  (`BLACKURQ`) if they won, then shows the end (the bomb: the screen
+  white for 3 s, as `RestartMenu`) and the title. The slides are
+  Phase 9.
 
 ### 7.16 Music and sound
 
@@ -999,7 +1069,9 @@ Scripted tests and testers use it to reach late-game states.
 | Surface topography with `double` | integer version, the same algorithm, looks alike | no floats; speed |
 | Hundreds of portrait cels per race | about 6 ambient sequences and the talking one | RAM per conversation |
 | Long cutscenes | 10–12 slides each | disk |
-| 50 save slots | 6 per save disk | disk |
+| 50 save slots | 6, on the game's disk (no save disk yet) | disk |
+| The flight menu in the status panel | the ship's menu: a COMM screen opened with M (HYPER, ORBIT) or fire (SOLARSYS) | RAM in the flight programs |
+| The game over's slides | a text screen (the slides: Phase 9) | — |
 | Zooming battle view | fixed 256x200 arena (as MELEE64) | M§8 |
 | Ambient hyperspace pictures | dot patterns | CPU |
 | Kohr-Ah gas ring and other race effects | as reduced in MELEE64 (M§11.4) | element budget |
@@ -1738,6 +1810,62 @@ included):**
   `battlec` are as before.
 - **Not done:** listed under §7.8 as built.
 
+**Phase 8 status (2026-12-24, done, branch `uqm64-phase0`; the exit
+criterion met: `test_save` passes, and every device works in its story
+situation, in `test_ship` and, for the Portal Spawner, on the C64):**
+
+- **Done:**
+  - The rules of the devices and the roster (`game/ship64.c`), the
+    menu's screens, the title and the game over (`game/menuovl64.c`,
+    COMM's overlay `mn`), the saved games (`game/save64.c`,
+    `game/dsave_c64.s`) — §7.2, §7.12, §7.14, §7.15 as built.
+  - COMM's main dispatches the title (no game), the game over (the
+    crew `~0`), the ship's menu (`COMM_MENU`) and the starbase's new
+    "Save or Load Game". BATTLE sends a lost battle to COMM's game over.
+  - The game disk boots COMM; the checks that start a new game at once
+    use `uqm64_v.d81`, which boots HYPER.
+  - The `sb` overlay's screen helpers moved to `game/ovlui64.c`, which
+    both overlays link: `sb` alone is 9,021 bytes as before.
+  - `stars64.c` sets `g_uqm.star_index`: it was set only by the tools
+    and tests, so `gameev64.c`'s "at the star" checks were never true in
+    the game. The devices need it too.
+- **Checks:**
+  - `test_save`: 1000 fuzzed and 40 real games round-trip; a bit
+    flipped, a wrong magic, version or program are refused; 132 field
+    offsets and sizes equal cc65's (`svoff.s`).
+  - `test_ship`: 33 checks of the devices in their story situations
+    (the portal with and without fuel, in quasispace, in a system; the
+    Sun Device at the Chmmr's planet, at another planet, at a moon,
+    out of orbit; the casters in hyperspace, at the Chmmr, at the
+    unleashed Chmmr, at the Ilwrath's home, near an Ilwrath ship, at
+    Sol; the Talking Pet alone, with a ship near, at the Sa-Matra; the
+    Spathi first; the Ultron's pieces; the bomb; the devices that do
+    nothing) and of the roster's limits.
+  - `test_sbui` plays the menu by script: the portal, the Sun Device in
+    hyperspace, the Talking Pet, the cargo's value, the roster, a save
+    and its load (the same bytes), a damaged save refused, the
+    starbase's save, the title (new and loaded), the bomb's game over,
+    quit.
+  - **`make vice-save`** (`tools/vicesave.py`): the game's D81 with a
+    saved game (`test_save -w hyper`). From the title, Load Game: the
+    game in memory at the switch to HYPER is the file's, byte for
+    byte. In HYPER, M; Save Game to slot 1: the menu leaves the game
+    unchanged, the fast loader stays on after the KERNAL's writes and
+    HYPER loads with it, and `uqmsave.1` read back from the image is
+    the game (`test_save --check`). M again, the Portal Spawner: 1000
+    fuel less, and HYPER flies into QuasiSpace. 16 s with warp.
+  - `make test`, `make evcheck`, `vice-slice`, `vice-trip`,
+    `vice-camp`, `vice-lander` and `vice-rand` pass as before.
+- **Disk:** the game's D81 has 296 blocks and 29 directory entries
+  free; the six saves and the list take 61 blocks and 7 entries. The
+  slides (Phase 9) need the second image.
+- **Not yet:** the ship's name and the captain's (the title's new game
+  starts at once); the intro and ending slides; SuperMelee from the
+  title (the MELEE program is on MELEE64's disk); the save disk apart
+  from the game's; a VICE run of the menu from SOLARSYS and ORBIT (the
+  same calls as their conversations, which `vice-trip` and `vice-camp`
+  check).
+
 The **first vertical slice** (phases 0–2, 3 for Sol, 5 for the
 starbase, and 6) is done, as `make vice-slice`: start a game, fly in
 Sol, dock at the starbase, outfit the ship, go to hyperspace, visit
@@ -1764,7 +1892,9 @@ loader and the main mode switches.
    17 bytes free, HYPER 307, ORBIT 2,672, `battlec` 384, COMM 5,684
    (below its overlay at $7400). The next SOLARSYS hook needs savings
    first. *Phase 7:* ORBIT's Land cost 2,168 bytes (504 free); LANDER
-   has 2,712.
+   has 2,712. *Phase 8:* the menu's hooks: HYPER 250 bytes free,
+   SOLARSYS 1 (after sharing its switches), ORBIT 478, `battlec` 374,
+   COMM 3,161 below $7400. SOLARSYS needs savings before any new hook.
 2. **Dialogue size.**
    - 563 KB of text is the biggest content. If per-phrase compression
      misses 50%, the text needs another disk side, or rarely heard

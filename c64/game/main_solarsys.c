@@ -177,6 +177,17 @@ rchk_stepped (ph_u8 ev)
 extern unsigned char _SSBSS_RUN__[], _SSBSS_SIZE__[];
 #endif
 
+#ifndef SS_RCHK
+/* to another program (the screen off) */
+static void go (unsigned char next)
+{
+    bm_off ();
+    g_res.next = next;
+    g_res.prev = PRG_ID_SOLARSYS;
+    res_switch ();
+}
+#endif
+
 int
 main (void)
 {
@@ -213,12 +224,8 @@ main (void)
 #else
 
     if (!g_res.game_ok)
-    {
-        /* no game: HYPER makes one (SOLARSYS has no star table) */
-        g_res.next = PRG_ID_HYPER;
-        g_res.prev = PRG_ID_SOLARSYS;
-        res_switch ();
-    }
+        go (PRG_ID_HYPER);          /* no game: HYPER makes one (SOLARSYS
+                                     * has no star table) */
 #ifdef SS_TRIP
     back = g_uqm.ship_facing != 0;  /* (from ORBIT: out of the system) */
 #endif
@@ -251,6 +258,18 @@ main (void)
             inp |= SS_THRUST;
 #endif
 
+#ifndef SS_TRIP
+        if ((joy & IN_FIRE)
+                || (unsigned char) (g_uqm.crew_enlisted >> 8) == 0xFF)
+        {
+            /* the ship's menu (COMM; back as it was: the groups
+             * parked), or the game's end (the Kohr-Ah's last cleansing:
+             * the crew ~0, the only one with its high byte $FF) */
+            ss_save ();
+            bm_off ();
+            camp_call (PRG_ID_SOLARSYS, COMM_MENU);
+        }
+#endif
         ev = ss_step (inp);
         if (ev & SE_MEET)
         {
@@ -270,18 +289,12 @@ main (void)
         if (ev & SE_ORBIT)
         {
             /* EnterPlanetOrbit: the ORBIT program (it comes back here) */
-            bm_off ();
-            g_res.next = PRG_ID_ORBIT;
-            g_res.prev = PRG_ID_SOLARSYS;
-            res_switch ();
+            go (PRG_ID_ORBIT);
         }
         if (g_uqm.activity & END_INTERPLANETARY)
         {
             ss_end ();
-            bm_off ();
-            g_res.next = PRG_ID_HYPER;
-            g_res.prev = PRG_ID_SOLARSYS;
-            res_switch ();
+            go (PRG_ID_HYPER);
         }
         ssr_frame ();
     }

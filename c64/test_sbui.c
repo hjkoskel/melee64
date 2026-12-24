@@ -4,7 +4,9 @@
  *  the shipyard's menus, then the game state and the screen checked.
  *  The keys are a string: U D L R (the arrows), F (fire), B (RUN/STOP);
  *  each pressed once and let go; when the script ends, RUN/STOP until
- *  the screen is left.
+ *  the screen is left.  The ship's menu (game/menuovl64.c) too: its
+ *  devices, cargo, roster, saving and loading (on a disk in memory),
+ *  the title and the game's end.
  *
  *  C89, built with game/commshim on the include path.
  */
@@ -15,10 +17,13 @@
 
 #include "game/commrt64.h"
 #include "game/sb64.h"
+#include "game/ship64.h"
+#include "game/save64.h"
 #include "game/res64.h"
 #include "game/input64.h"
+#include "data/plan64.h"
 
-void sb_run (ph_u8 what);
+ph_u8 sb_run (ph_u8 what);
 
 res_state g_res;
 ph_u8 sb_host_vic[64], sb_host_screen[1000];
@@ -26,6 +31,63 @@ ph_u8 sb_host_vic[64], sb_host_screen[1000];
 static const char *script;
 static long calls;
 static int bad;
+static ph_u8 answer;
+
+/* --- the disk, in memory (game/menuovl64.c SB_HOST) --------------------- */
+
+#define FILES 8
+static struct
+{
+    char name[17];
+    ph_u8 data[SV_FILE];
+    ph_u16 len;
+} disk[FILES];
+ph_u8 sb_host_buf[SV_FILE];
+
+static int find (const char *name)
+{
+    int i;
+
+    for (i = 0; i < FILES; ++i)
+        if (disk[i].len && !strcmp (disk[i].name, name))
+            return i;
+    return -1;
+}
+
+ph_u8 sb_host_load (const char *name, ph_u8 *dst)
+{
+    int i = find (name);
+
+    if (i < 0)
+        return 4;                   /* file not found */
+    memcpy (dst, disk[i].data + 2, (size_t) disk[i].len - 2);
+    return 0;
+}
+
+ph_u8 sb_host_write (const char *name, const ph_u8 *p, ph_u16 n)
+{
+    int i;
+
+    if (find (name) >= 0)
+        return 63;                  /* file exists */
+    for (i = 0; i < FILES && disk[i].len; ++i)
+        ;
+    if (i == FILES || n > SV_FILE)
+        return 72;                  /* disk full */
+    strcpy (disk[i].name, name);
+    memcpy (disk[i].data, p, n);
+    disk[i].len = n;
+    return 0;
+}
+
+ph_u8 sb_host_scratch (const char *name)
+{
+    int i = find (name);
+
+    if (i >= 0)
+        disk[i].len = 0;
+    return 1;                       /* files scratched */
+}
 
 char *sb_ultoa (unsigned long v, char *s, int radix)
 {
@@ -130,12 +192,137 @@ static void run (ph_u8 what, const char *keys)
     calls = 0;
     n_printed = 0;
     printed[0] = 0;
-    sb_run (what);
+    answer = what >= SB_RUN_MENU ? menu_run (what) : sb_run (what);
     check (*script == 0, "the script not used up");
+}
+
+/* hyperspace with devices, cargo and an escort (test_save's scenario) */
+static void flight_game (void)
+{
+    uqm_new_game ();
+    g_uqm.activity = IN_HYPERSPACE;
+    g_uqm.fuel = 40 * FUEL_TANK_SCALE;
+    g_uqm.res_units = 4321;
+    g_uqm.elements[0] = 12;
+    g_uqm.elements[7] = 2;
+    g_uqm.element_mass = 14;
+    g_uqm.bio_mass = 9;
+    g_uqm.n_escorts = 1;
+    esc_set (0, SPATHI_SHIP, 10, 6);
+    g_res.u.camp.back = PRG_ID_HYPER;
+}
+
+static void ship_menu_checks (void)
+{
+    static ph_u8 saved[SV_GAME_SIZE], now[SV_GAME_SIZE];
+
+    /* the Portal Spawner: ten units of fuel, the portal opens, the menu
+     * is left for the flight */
+    flight_game ();
+    SET_GAME_STATE (PORTAL_SPAWNER_ON_SHIP, 1);
+    SET_GAME_STATE (SUN_DEVICE_ON_SHIP, 1);
+    run (SB_RUN_MENU, "FF");
+    check (answer == SBR_DEVICE, "the portal: not left for the flight");
+    check (g_uqm.fuel == 30 * FUEL_TANK_SCALE, "the portal's fuel");
+    check (GET_GAME_STATE (PORTAL_COUNTER) == 1, "no portal");
+    check (on_screen ("Quasi Portal") && on_screen ("Sun Device"),
+            "the devices not listed");
+
+    /* the Sun Device in hyperspace: nothing; the menu stays */
+    flight_game ();
+    SET_GAME_STATE (SUN_DEVICE_ON_SHIP, 1);
+    run (SB_RUN_MENU, "FFBB");
+    check (answer == SBR_BACK, "the Sun Device: not back");
+    check (strstr (printed, "Nothing happens here|") != 0,
+            "the Sun Device worked in hyperspace");
+
+    /* the Talking Pet with an encounter near: its conversation, the
+     * ship compelled */
+    flight_game ();
+    SET_GAME_STATE (TALKING_PET_ON_SHIP, 1);
+    g_uqm.n_enc = 1;
+    run (SB_RUN_MENU, "FF");
+    check (answer == SBR_DEVICE && (g_uqm.activity & START_ENCOUNTER)
+            && g_uqm.comm == TALKING_PET_CONVERSATION
+            && GET_GAME_STATE (SHIP_TO_COMPEL) == 1, "the Talking Pet");
+
+    /* cargo: its value */
+    flight_game ();
+    run (SB_RUN_MENU, "DFFB");
+    check (strstr (printed, "Total value|") && strstr (printed, "|80|"),
+            "the cargo's value");
+
+    /* roster: three crew to the Spathi, one refused at none left... */
+    flight_game ();
+    run (SB_RUN_MENU, "DDFFUUUFBB");
+    check (ESC_CREW (0) == 13 && g_uqm.crew_enlisted == CREW_POD_CAPACITY - 3,
+            "the roster's crew");
+    g_uqm.crew_enlisted = 0;
+    run (SB_RUN_MENU, "DDFFUFBB");
+    check (ESC_CREW (0) == 13 && strstr (printed, "Not possible|") != 0,
+            "the roster with no crew");
+
+    /* save to slot 2, change, load it back */
+    memset (disk, 0, sizeof disk);
+    flight_game ();
+    run (SB_RUN_MENU, "DDDFDFFB");
+    check (find ("uqmsave.1") >= 0 && disk[find ("uqmsave.1")].len == SV_FILE,
+            "no saved game");
+    check (find ("uqmsaves") >= 0, "no slot list");
+    check (strstr (printed, "Game saved|") != 0, "not saved");
+    sv_pack (&g_uqm, saved);
+    g_uqm.res_units = 1;
+    g_uqm.day_index = 3;
+    run (SB_RUN_MENU, "DDDDFF");
+    check (answer == SBR_LOADED && g_res.u.camp.back == PRG_ID_HYPER,
+            "not loaded");
+    sv_pack (&g_uqm, now);
+    check (!memcmp (saved, now, sizeof now), "loaded: another game");
+    check (strstr (printed, "HyperSpace|") != 0, "the slot's place");
+
+    /* a damaged save refused */
+    disk[find ("uqmsave.1")].data[2 + SV_HDR + 100] ^= 4;
+    g_uqm.res_units = 1;
+    run (SB_RUN_MENU, "DDDDFFFB");
+    check (answer == SBR_BACK && g_uqm.res_units == 1
+            && strstr (printed, "The saved game is damaged|") != 0,
+            "a damaged save loaded");
+
+    /* the starbase's menu: saved to go on at the starbase */
+    flight_game ();
+    run (SB_RUN_GAME, "FFFB");
+    check (disk[find ("uqmsave.0")].data[2 + SVH_PRG] == PRG_ID_COMM,
+            "the starbase's save");
+
+    /* the title: a new game; a saved one (slot 0, the first used: the
+     * starbase's) */
+    run (SB_RUN_TITLE, "F");
+    check (answer == SBR_NEW, "the title's new game");
+    run (SB_RUN_TITLE, "DFF");
+    check (answer == SBR_LOADED && g_res.u.camp.back == PRG_ID_COMM,
+            "the title's load");
+
+    /* the game's end: the Utwig bomb (devices: its flag), then the
+     * title's new game */
+    flight_game ();
+    SET_GAME_STATE (UTWIG_BOMB_ON_SHIP, 1);
+    SET_GAME_STATE (UTWIG_BOMB, 1);
+    run (SB_RUN_MENU, "FF");
+    check (answer == SBR_DEVICE && g_uqm.crew_enlisted == 0xFFFF,
+            "the bomb");
+    run (SB_RUN_OVER, "FF");
+    check (answer == SBR_NEW && !GET_GAME_STATE (UTWIG_BOMB_ON_SHIP)
+            && on_screen ("Load Game"), "the game's end");
+
+    /* quit: the title */
+    flight_game ();
+    run (SB_RUN_MENU, "DDDDDFDFF");
+    check (answer == SBR_NEW, "quit");
 }
 
 int main (void)
 {
+    setvbuf (stdout, 0, _IONBF, 0);
     /* the outfit: Modules; slot 0 (empty): the crew pod offered, one
      * right (the storage bay), bought; right to slot 1, the fuel tank
      * sold; back, left to Fuel: three units tried (the tanks full) */
@@ -184,6 +371,8 @@ int main (void)
     check (g_uqm.n_escorts == 1 && ESC_RACE (0) == HUMAN_SHIP
             && ESC_CREW (0) == 3, "the escort kept");
     check (on_screen ("Earthling"), "the escort not listed");
+
+    ship_menu_checks ();
 
     printf ("test_sbui: %s\n", bad ? "FAILED" : "all screens behaved");
     return bad ? 1 : 0;

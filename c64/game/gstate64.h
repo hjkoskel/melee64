@@ -320,6 +320,12 @@ typedef struct uqm_game
 #define COMM_SHIPS    0xFF          /* the first ship's race's
                                      * (RaceCommunication)             */
 #define COMM_STARBASE 0xFE          /* VisitStarBase                   */
+#define COMM_MENU     0xFD          /* the ship's menu (devices, cargo,
+                                     * roster, save and load); back in
+                                     * g_res.u.camp.back.  A program
+                                     * that finds it on its return comes
+                                     * back from the menu: it goes on as
+                                     * it was (ORBIT: no encounter)    */
 
 /* escort i: its race (a *_SHIP index, 0..22: 5 bits), its crew_level
  * (at most MAX_CREW_SIZE 42: 6 bits) and its captains_name_index (less

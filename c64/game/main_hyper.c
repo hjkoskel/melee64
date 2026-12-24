@@ -62,6 +62,7 @@ unsigned char in_keys (void);               /* keys_c64.s */
 
 /* the matrix codes (kbd_c64.s) of the keys used */
 #define K_RETURN 1
+#define K_M      36
 
 /* frames a stub's message stays (or until fire) */
 #define STUB_FRAMES 75
@@ -388,8 +389,17 @@ main (void)
         hr_commit ();
 
         joy = in_joy (2) | in_keys ();
-        if (kb_scan () == K_RETURN)
+        inp = kb_scan ();
+        if (inp == K_RETURN)
             joy |= IN_FIRE;
+        if (inp == K_M || g_uqm.crew_enlisted == 0xFFFF)
+        {
+            /* the ship's menu (COMM; back as it was: HYPER_RESUME), or
+             * the game's end (the Kohr-Ah's last cleansing) */
+            hy_save ();
+            hr_off ();
+            camp_call (PRG_ID_HYPER, COMM_MENU);
+        }
 
         if (hold)
         {

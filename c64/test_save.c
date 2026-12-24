@@ -1,0 +1,285 @@
+/*
+ *  test_save.c - saved games (game/save64.c, C64FULLUQMPORT.md §7.14) on
+ *  the host:
+ *
+ *    test_save [n]           n fuzzed games (default 1000): every field
+ *                            random, written in the C64's format, read
+ *                            back, written again: the same state, the
+ *                            same bytes; the header's check finds a
+ *                            flipped bit, a wrong magic, version or
+ *                            program.  Then real games (a new game, days
+ *                            passed) the same way, and their slot list
+ *                            records.
+ *    test_save --offsets svoff.s
+ *                            the format's offsets against cc65's layout
+ *                            (tools/svoff.c compiled with cc65 -S)
+ *    test_save -w SCENARIO save.prg index.prg
+ *                            a saved game for the C64's checks
+ *                            (tools/vicesave.py), and a slot list with
+ *                            it in slot 0.  SCENARIO: hyper (hyperspace
+ *                            next to Sol, devices, cargo, escorts)
+ *    test_save --check save.prg
+ *                            is it a good save; its summary
+ *
+ *  C89.
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "game/save64.h"
+#include "game/res64.h"
+#include "game/hyper64.h"
+#include "data/fleet64.h"
+
+res_state g_res;
+
+static ph_u32 seed = 0x2468ACE1uL;
+static int bad;
+
+static ph_u32 rnd (void)
+{
+    seed ^= (seed << 13) & 0xFFFFFFFFuL;
+    seed ^= seed >> 17;
+    seed ^= (seed << 5) & 0xFFFFFFFFuL;
+    return seed;
+}
+
+static void fail (const char *what, long i)
+{
+    if (bad++ < 20)
+        printf ("test_save: game %ld: %s\n", i, what);
+}
+
+static uqm_game g1, g2;
+static ph_u8 a[SV_GAME_SIZE], b[SV_GAME_SIZE], h[SV_HDR];
+
+/* g1 to the format and back: the same; its header checked */
+static void round_trip (long i)
+{
+    ph_u16 k;
+    ph_u8 m;
+
+    sv_pack (&g1, a);
+    sv_unpack (&g2, a);
+    if (memcmp (&g1, &g2, sizeof g1))
+        fail ("read back: another state", i);
+    sv_pack (&g2, b);
+    if (memcmp (a, b, sizeof a))
+        fail ("written again: other bytes", i);
+    sv_header (h, PRG_ID_HYPER, a);
+    if (sv_check (h, a) != SV_OK)
+        fail ("a good save refused", i);
+    /* a bit flipped anywhere: found */
+    k = (ph_u16) (rnd () % SV_GAME_SIZE);
+    m = (ph_u8) (1u << (rnd () & 7));
+    a[k] ^= m;
+    if (sv_check (h, a) != SV_BAD_SUM)
+        fail ("a flipped bit not found", i);
+    a[k] ^= m;
+    h[SVH_MAGIC1] ^= 1;
+    if (sv_check (h, a) != SV_BAD_MAGIC)
+        fail ("a wrong magic not found", i);
+    h[SVH_MAGIC1] ^= 1;
+    ++h[SVH_VERSION];
+    if (sv_check (h, a) != SV_BAD_VERSION)
+        fail ("a wrong version not found", i);
+    --h[SVH_VERSION];
+    h[SVH_PRG] = PRG_ID_BATTLE;
+    if (sv_check (h, a) != SV_BAD_PRG)
+        fail ("a wrong program not found", i);
+    h[SVH_PRG] = PRG_ID_HYPER;
+}
+
+static int fuzz (long n)
+{
+    long i;
+    ph_u8 rec[SV_REC];
+    static const ph_u8 prgs[3] = { PRG_ID_SOLARSYS, PRG_ID_COMM,
+            PRG_ID_HYPER };
+
+    for (i = 0; i < n; ++i)
+    {
+        sv_fuzz (&g1, rnd);
+        round_trip (i);
+    }
+    /* real games */
+    for (i = 0; i < 40; ++i)
+    {
+        uqm_new_game ();
+        g_uqm.seed = rnd ();
+        MoveGameClockDays ((ph_u16) (rnd () % 1500));
+        g_uqm.res_units = rnd () % 100000uL;
+        strcpy (g_uqm.star_name, "Sol");    /* (HYPER's uqm_set_star) */
+        g1 = g_uqm;
+        round_trip (n + i);
+        sv_record (rec, prgs[i % 3]);
+        if (rec[SVR_USED] != 1 || rec[SVR_DAY] != g_uqm.day_index
+                || rec[SVR_MONTH] != g_uqm.month_index
+                || (rec[SVR_YEAR] | rec[SVR_YEAR + 1] << 8)
+                    != g_uqm.year_index
+                || ((ph_u32) rec[SVR_RU] | (ph_u32) rec[SVR_RU + 1] << 8
+                    | (ph_u32) rec[SVR_RU + 2] << 16
+                    | (ph_u32) rec[SVR_RU + 3] << 24) != g_uqm.res_units)
+            fail ("the slot list's record", n + i);
+        if (rec[SVR_WHERE] != (i % 3 == 0 ? SV_AT_SYSTEM
+                : i % 3 == 1 ? SV_AT_STARBASE : SV_AT_HYPER))
+            fail ("the record's place", n + i);
+        if (i % 3 == 0 && strcmp ((char *) rec + SVR_NAME, "Sol"))
+            fail ("the record's star", n + i);
+    }
+    printf ("test_save: %ld fuzzed games, 40 real ones, %d failures\n", n,
+            bad);
+    return bad != 0;
+}
+
+/* the .s's .word values, in order */
+static int offsets (const char *path)
+{
+    FILE *f = fopen (path, "r");
+    char line[200], *p;
+    static ph_u16 want[SV_MAX_FIELDS + 8];
+    ph_u16 n_want, n = 0;
+    unsigned v;
+
+    if (!f)
+    {
+        perror (path);
+        return 1;
+    }
+    n_want = sv_offsets (want);
+    while (fgets (line, sizeof line, f))
+    {
+        p = strstr (line, ".word");
+        if (!p)
+            continue;
+        if (sscanf (p + 5, " $%x", &v) != 1)
+            continue;
+        if (n < n_want && want[n] != v)
+            printf ("test_save: offset %u: cc65 %u, the format %u\n", n, v,
+                    want[n]), ++bad;
+        ++n;
+    }
+    fclose (f);
+    if (n != n_want)
+        printf ("test_save: cc65 %u values, the format %u\n", n, n_want),
+            ++bad;
+    printf ("test_save: %u offsets and sizes against cc65's: %d differ\n",
+            n_want, bad);
+    return bad != 0;
+}
+
+static void put_file (const char *path, const ph_u8 *p, size_t n)
+{
+    FILE *f = fopen (path, "wb");
+
+    if (!f || fwrite (p, 1, n, f) != n)
+    {
+        perror (path);
+        exit (1);
+    }
+    fclose (f);
+}
+
+/* hyperspace next to Sol, as the flagship appears out of the system */
+static void scenario_hyper (void)
+{
+    uqm_new_game ();
+    g_uqm.activity = IN_HYPERSPACE;
+    g_uqm.log_x = UNIVERSE_TO_LOGX (SOL_X + 40);
+    g_uqm.log_y = UNIVERSE_TO_LOGY (SOL_Y + 30);
+    g_uqm.cur_star = CUR_NONE;
+    g_uqm.hyper_entry = HYPER_APPEAR;
+    g_uqm.ship_facing = 1;
+    g_uqm.comm = COMM_MENU;
+    g_uqm.fuel = 40 * FUEL_TANK_SCALE;
+    g_uqm.res_units = 4321;
+    g_uqm.elements[0] = 12;
+    g_uqm.elements[3] = 7;
+    g_uqm.elements[7] = 2;
+    g_uqm.element_mass = 21;
+    g_uqm.bio_mass = 9;
+    SET_GAME_STATE (PORTAL_SPAWNER_ON_SHIP, 1);
+    SET_GAME_STATE (TALKING_PET_ON_SHIP, 1);
+    SET_GAME_STATE (UMGAH_BROADCASTERS_ON_SHIP, 1);
+    SET_GAME_STATE (SUN_DEVICE_ON_SHIP, 1);
+    SET_GAME_STATE (ROSY_SPHERE_ON_SHIP, 1);
+    SET_GAME_STATE (ULTRON_CONDITION, 1);
+    SET_GAME_STATE (ARTIFACT_2_ON_SHIP, 1);
+    if (g_uqm.n_escorts < 2)
+    {
+        esc_set (g_uqm.n_escorts, SPATHI_SHIP, 10, 6);
+        ++g_uqm.n_escorts;
+    }
+}
+
+static int write_scenario (const char *what, const char *save,
+        const char *index)
+{
+    static ph_u8 file[SV_FILE], ix[SV_INDEX];
+
+    if (strcmp (what, "hyper"))
+    {
+        fprintf (stderr, "test_save: no scenario %s\n", what);
+        return 1;
+    }
+    scenario_hyper ();
+    file[0] = 0x00;
+    file[1] = 0xE0;
+    sv_pack (&g_uqm, file + 2 + SV_HDR);
+    sv_header (file + 2, PRG_ID_HYPER, file + 2 + SV_HDR);
+    put_file (save, file, sizeof file);
+    memset (ix, 0, sizeof ix);
+    ix[0] = 0x00;
+    ix[1] = 0xE0;
+    ix[2] = 0x55;
+    ix[3] = 0x49;
+    ix[4] = SV_VERSION;
+    sv_record (ix + 2 + SV_INDEX_HDR, PRG_ID_HYPER);
+    put_file (index, ix, sizeof ix);
+    printf ("test_save: %s: %s (%u bytes), %s\n", what, save,
+            (unsigned) sizeof file, index);
+    return 0;
+}
+
+static int check_file (const char *path)
+{
+    static ph_u8 file[SV_FILE + 1];
+    FILE *f = fopen (path, "rb");
+    size_t n;
+    ph_u8 r;
+
+    if (!f)
+    {
+        perror (path);
+        return 1;
+    }
+    n = fread (file, 1, sizeof file, f);
+    fclose (f);
+    if (n != SV_FILE)
+    {
+        printf ("test_save: %s: %lu bytes, not %d\n", path,
+                (unsigned long) n, SV_FILE);
+        return 1;
+    }
+    r = sv_check (file + 2, file + 2 + SV_HDR);
+    sv_unpack (&g_uqm, file + 2 + SV_HDR);
+    printf ("test_save: %s: %s; %u.%u.%u, program %u, RU %lu, fuel %lu, "
+            "crew %u\n", path, r == SV_OK ? "good" : "BAD",
+            g_uqm.day_index, g_uqm.month_index, g_uqm.year_index,
+            file[2 + SVH_PRG], (unsigned long) g_uqm.res_units,
+            (unsigned long) g_uqm.fuel, g_uqm.crew_enlisted);
+    return r != SV_OK;
+}
+
+int main (int argc, char **argv)
+{
+    if (argc == 3 && !strcmp (argv[1], "--offsets"))
+        return offsets (argv[2]);
+    if (argc == 5 && !strcmp (argv[1], "-w"))
+        return write_scenario (argv[2], argv[3], argv[4]);
+    if (argc == 3 && !strcmp (argv[1], "--check"))
+        return check_file (argv[2]);
+    return fuzz (argc > 1 ? atol (argv[1]) : 1000);
+}

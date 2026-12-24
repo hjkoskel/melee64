@@ -36,6 +36,7 @@ uqm_set_star (ph_u16 cur)
     const star64 *s = &star_table[cur - 1];
 
     g_uqm.star = *s;
+    g_uqm.star_index = s->index;    /* (CurStarDescPtr->Index) */
     g_uqm.star_rainbow = star_rainbow_before ((ph_u16) (cur - 1));
     g_uqm.star_pre[0] = g_uqm.star_name[0] = 0;
 #ifndef STARS64_NO_NAMES

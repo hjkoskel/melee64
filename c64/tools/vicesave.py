@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""vicesave.py - the ship's menu and the saved games on the C64 (make
+vice-save, C64FULLUQMPORT.md Phase 8): the game's D81 (it boots COMM:
+the title) with a saved game in slot 0 (test_save -w hyper: in
+hyperspace next to Sol, with devices, cargo and an escort), in VICE (PAL,
+warp, a 1581 with its true drive).
+
+Program switches are caught at res_switch ($B200, made a loop that jumps
+to itself: a breakpoint would stop VICE in its own monitor, not the
+remote one) and the game read there.  The keys: COMM's comm_script (a
+test's keys, game/main_comm.c), poked as its screens come; in HYPER the
+key M (its kb_scan patched to answer it).
+
+  1. the title: Load Game, slot 0: the game in memory as COMM switches
+     to HYPER is the file's, byte for byte;
+  2. HYPER, M: the ship's menu (COMM); Save Game to slot 1, back: the
+     game unchanged by the menu; the fast loader still on (RS_FAST) and
+     HYPER loaded after the KERNAL's writes (the drive code sent again);
+  3. HYPER, M: Devices, the Portal Spawner: 1000 fuel less, the portal's
+     counter set, back in HYPER;
+  4. the disk after the run: uqmsave.1 is the game of step 2 (its
+     header checked by test_save --check), the slot list has it.
+
+usage: tools/vicesave.py GAME_D81 COMM_LBL HYPER_LBL [SHOT.png]
+(run from c64/)
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import vicecamp as vc                # noqa: E402  (its monitor helpers)
+
+RES_STATE, RES_GAME, RES_SWITCH = vc.RES_STATE, vc.RES_GAME, vc.RES_SWITCH
+SV_HDR, SV_GAME = 8, 2329
+IN_UP, IN_DOWN, IN_FIRE, IN_BACK = 0x01, 0x02, 0x10, 0x20
+K_M = 36
+PORTAL_COUNTER = 526                # data/state64.h (3 bits)
+(RS_FAST,) = vc.offsets(["res_state.fast"])
+(UG_FUEL,) = vc.offsets(["uqm_game.fuel"])
+
+bad = [0]
+
+
+def check(ok, what):
+    if not ok:
+        print("vicesave: FAIL: %s" % what)
+        bad[0] += 1
+
+
+def state(s):
+    r = vc.mem(s, RES_STATE, 96)
+    return r if len(r) == 96 else None
+
+
+def pc(s):
+    import re
+    m = re.search(r"\.;([0-9a-f]{4})", vc.cmd(s, "r"))
+    return int(m.group(1), 16) if m else -1
+
+
+def wait_screen(title, limit=120):
+    """COMM's text screen with a row that has title; the monitor left
+    stopped there"""
+    t0 = time.time()
+    while time.time() - t0 < limit:
+        time.sleep(0.5)
+        s = vc.connect()
+        r = state(s)
+        if r and r[vc.RS_NEXT] == 6:
+            rows = vc.screen_rows(vc.mem(s, 0xC000, 1000))
+            if any(title in ln for ln in rows):
+                return s, rows
+        vc.cmd(s, "x")
+    sys.exit("vicesave: no %r screen" % title)
+
+
+def trap(s):
+    """res_switch a loop: the next switch waits there"""
+    orig = vc.mem(s, RES_SWITCH, 3)
+    vc.poke(s, RES_SWITCH, [0x4C, RES_SWITCH & 255, RES_SWITCH >> 8])
+    return orig
+
+
+def wait_switch(orig, nxt, limit=120):
+    """the switch to nxt caught: the monitor stopped at it, the state
+    read; res_switch made itself again"""
+    t0 = time.time()
+    while time.time() - t0 < limit:
+        time.sleep(0.25)
+        s = vc.connect()
+        if pc(s) in (RES_SWITCH, RES_SWITCH + 1, RES_SWITCH + 2):
+            r = state(s)
+            if r[vc.RS_NEXT] != nxt:
+                sys.exit("vicesave: a switch to %d, not %d"
+                         % (r[vc.RS_NEXT], nxt))
+            g = vc.mem(s, RES_GAME, SV_GAME)
+            vc.poke(s, RES_SWITCH, orig)
+            return s, r, g
+        vc.cmd(s, "x")
+    sys.exit("vicesave: no switch to %d" % nxt)
+
+
+def script(s, lbl, keys):
+    a = vc.label(lbl, "_comm_script")
+    vc.poke(s, a, keys + [0])
+
+
+def menu_from_hyper(hlbl, limit=60):
+    """HYPER flying: its kb_scan answers M; the switch to COMM caught"""
+    t0 = time.time()
+    while time.time() - t0 < limit:
+        time.sleep(1)
+        s = vc.connect()
+        r = state(s)
+        if r and r[vc.RS_NEXT] == 3 and r[vc.RS_GAME_OK] \
+                and pc(s) < 0xB200:
+            break
+        vc.cmd(s, "x")
+    else:
+        sys.exit("vicesave: HYPER does not fly")
+    time.sleep(0)
+    kb = vc.label(hlbl, "_kb_scan")
+    vc.poke(s, kb, [0xA9, K_M, 0xA2, 0x00, 0x60])
+    orig = trap(s)
+    vc.cmd(s, "x")
+    return wait_switch(orig, 6)
+
+
+def diff(a, b):
+    n = [i for i in range(min(len(a), len(b))) if a[i] != b[i]]
+    return "%d bytes differ%s" % (len(n), (" (first at %d)" % n[0])
+                                  if n else "")
+
+
+def main():
+    d81, clbl, hlbl = sys.argv[1:4]
+    shot = os.path.abspath(sys.argv[4] if len(sys.argv) > 4 else "save.png")
+    tmp = tempfile.mkdtemp(prefix="vicesave")
+    img = os.path.abspath("uqm64_sv.d81")
+    shutil.copyfile(d81, img)
+    s0, ix = os.path.join(tmp, "s0.prg"), os.path.join(tmp, "ix.prg")
+    subprocess.run(["./test_save", "-w", "hyper", s0, ix], check=True,
+                   stdout=subprocess.DEVNULL)
+    subprocess.run(["c1541", "-attach", img, "-write", s0, "uqmsave.0",
+                    "-write", ix, "uqmsaves"], check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    file0 = list(open(s0, "rb").read()[2 + SV_HDR:])
+
+    vice = subprocess.Popen(
+        ["x64sc", "-pal", "-default", "-warp", "+sound", "-drive8type",
+         "1581", "-remotemonitor", "-remotemonitoraddress",
+         "ip4://127.0.0.1:%d" % vc.PORT, "-autostart", img],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    t0 = time.time()
+    try:
+        # 1. the title: Load Game, slot 0
+        s, rows = wait_screen("Load Game")
+        print("vicesave: the title after %d s:%s" % (time.time() - t0,
+              "".join("\n    | " + ln for ln in rows if ln)))
+        orig = trap(s)
+        script(s, clbl, [IN_DOWN, IN_FIRE, IN_FIRE])
+        vc.cmd(s, "x")
+        s, r, g = wait_switch(orig, 3)
+        print("vicesave: loaded, to HYPER after %d s: prev %d game_ok %d"
+              ", fast %d; the game against the file: %s"
+              % (time.time() - t0, r[vc.RS_PREV], r[vc.RS_GAME_OK],
+                 r[RS_FAST], diff(g, file0)))
+        check(g == file0, "the loaded game is not the file's")
+        check(r[vc.RS_GAME_OK] == 1 and r[vc.RS_PREV] == 6,
+              "not a game, from COMM")
+        vc.cmd(s, "x")
+
+        # 2. the ship's menu: Save Game, slot 1, back
+        s, r, g1 = menu_from_hyper(hlbl)
+        check(g1[vc.UG_COMM] == 0xFD, "not to the ship's menu")
+        vc.cmd(s, "x")
+        s, rows = wait_screen("Flagship")
+        print("vicesave: the ship's menu:%s" % "".join(
+            "\n    | " + ln for ln in rows if ln))
+        vc.cmd(s, 'screenshot "%s" 2' % (shot[:-4] + "_menu.png"))
+        orig = trap(s)
+        script(s, clbl, [IN_DOWN, IN_DOWN, IN_DOWN, IN_FIRE, IN_DOWN,
+                         IN_FIRE, IN_FIRE, IN_BACK])
+        vc.cmd(s, "x")
+        t1 = time.time()
+        s, r, g2 = wait_switch(orig, 3)
+        print("vicesave: saved, to HYPER after %d s: fast %d; the game "
+              "against the one before the menu: %s"
+              % (time.time() - t1, r[RS_FAST], diff(g2, g1)))
+        check(g2 == g1, "the menu changed the game")
+        check(r[RS_FAST] == 1, "the fast loader off after the writes")
+        vc.cmd(s, "x")
+
+        # 3. the Portal Spawner
+        s, r, g3 = menu_from_hyper(hlbl)
+        vc.cmd(s, "x")
+        s, rows = wait_screen("Flagship")
+        orig = trap(s)
+        script(s, clbl, [IN_FIRE, IN_FIRE])
+        vc.cmd(s, "x")
+        s, r, g4 = wait_switch(orig, 3)
+        f3 = int.from_bytes(bytes(g3[UG_FUEL:UG_FUEL + 4]), "little")
+        f4 = int.from_bytes(bytes(g4[UG_FUEL:UG_FUEL + 4]), "little")
+        st = vc.UG_STATE + PORTAL_COUNTER // 8
+        pcnt = ((g4[st] | g4[st + 1] << 8) >> (PORTAL_COUNTER & 7)) & 7
+        print("vicesave: the Portal Spawner: fuel %d -> %d, the portal's "
+              "counter %d, fast %d" % (f3, f4, pcnt, r[RS_FAST]))
+        check(f4 == f3 - 1000 and pcnt == 1, "no portal")
+        vc.cmd(s, "x")
+        time.sleep(6)
+        s = vc.connect()
+        r = state(s)
+        vc.cmd(s, 'screenshot "%s" 2' % shot)
+        print("vicesave: HYPER after the portal: next %d, pc %04x"
+              % (r[vc.RS_NEXT], pc(s)))
+        check(r[vc.RS_NEXT] == 3, "not flying on")
+        vc.cmd(s, "x")
+    finally:
+        vice.terminate()
+        try:
+            vice.wait(5)
+        except subprocess.TimeoutExpired:
+            vice.kill()
+
+    # 4. the disk
+    s1, ix1 = os.path.join(tmp, "s1.prg"), os.path.join(tmp, "ix1.prg")
+    subprocess.run(["c1541", "-attach", img, "-read", "uqmsave.1", s1,
+                    "-read", "uqmsaves", ix1], check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    body = list(open(s1, "rb").read()[2 + SV_HDR:])
+    print("vicesave: uqmsave.1 against the game saved: %s"
+          % diff(body, g1))
+    check(body == g1, "uqmsave.1 is not the game")
+    out = subprocess.run(["./test_save", "--check", s1],
+                         stdout=subprocess.PIPE,
+                         universal_newlines=True)
+    print("vicesave: %s" % out.stdout.strip())
+    check(out.returncode == 0, "uqmsave.1's header")
+    x = open(ix1, "rb").read()
+    rec = x[2 + 3 + 32:2 + 3 + 64]
+    print("vicesave: slot 1's record: used %d, %d.%d.%d, at %d, %r"
+          % (rec[0], rec[1], rec[2], rec[3] | rec[4] << 8, rec[5],
+             rec[10:32].split(b"\0")[0]))
+    check(rec[0] == 1 and rec[5] == 0, "slot 1's record")
+    print("vicesave: %s (%d s)" % ("FAILED" if bad[0] else
+                                   "all checks passed", time.time() - t0))
+    return 1 if bad[0] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

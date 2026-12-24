@@ -55,7 +55,8 @@ all: test prg prgs
 # --- host ---------------------------------------------------------------
 
 test: viciitest test_physics test_menu test_fuzz test_camp test_starbase \
-      test_sbui game_main_host c64check chkasm uqm-test
+      test_sbui test_save svoff.s test_ship game_main_host c64check chkasm \
+      uqm-test
 	./viciitest
 	./test_physics
 	./test_menu
@@ -63,6 +64,9 @@ test: viciitest test_physics test_menu test_fuzz test_camp test_starbase \
 	./test_camp 400 3000
 	./test_starbase 2000 300
 	./test_sbui
+	./test_save
+	./test_save --offsets svoff.s
+	./test_ship
 	./game_main_host 300
 
 # random battles, every step checked (test_fuzz.c); FUZZ="battles steps
@@ -128,12 +132,30 @@ test_camp: test_camp.c $(SIM_SRC) $(CAMP_SRC) $(GAME_HDR)
 SB_SRC = game/sb64.c game/sis64.c
 test_starbase: test_starbase.c $(SB_SRC) $(GSTATE_SRC) $(GAME_HDR)
 	$(CC) $(C89FLAGS) -o $@ test_starbase.c $(SB_SRC) $(GSTATE_SRC)
+# the saved games (game/save64.c): the host's packing against cc65's
+# layout of uqm_game (svoff.s: tools/svoff.c's offsets, compiled by
+# cc65), round trips, the checks against damage
+test_save: test_save.c game/save64.c $(GSTATE_SRC) $(GAME_HDR) \
+           game/save64.h game/save64f.h
+	$(CC) $(SANFLAGS) -pedantic-errors -Wall -Wextra -o $@ test_save.c \
+	    game/save64.c $(GSTATE_SRC)
+# the devices in their story situations, the roster (game/ship64.c)
+test_ship: test_ship.c game/ship64.c game/sis64.c $(GSTATE_SRC) $(GAME_HDR) \
+           game/ship64.h
+	$(CC) $(SANFLAGS) -pedantic-errors -Wall -Wextra -o $@ test_ship.c \
+	    game/ship64.c game/sis64.c $(GSTATE_SRC)
+svoff.s: tools/svoff.c game/save64f.h $(GAME_HDR)
+	cc65 -t c64 -I. -o $@ tools/svoff.c
 # the starbase's screens (game/sbovl64.c, SB_HOST): scripted keys
-test_sbui: test_sbui.c game/sbovl64.c $(SB_SRC) $(GSTATE_SRC) $(GAME_HDR) \
-           game/commrt64.h game/commshim/comm64.h
+# (and the ship's menu: game/menuovl64.c, its rules and saved games)
+MENU_SRC = game/menuovl64.c game/ship64.c game/save64.c game/ovlui64.c \
+           game/campadd64.c
+MENU_HDR = game/ship64.h game/save64.h game/save64f.h
+test_sbui: test_sbui.c game/sbovl64.c $(MENU_SRC) $(SB_SRC) $(GSTATE_SRC) \
+           $(GAME_HDR) $(MENU_HDR) game/commrt64.h game/commshim/comm64.h
 	$(CC) $(SANFLAGS) -pedantic-errors -Wall -Wextra -DSB_HOST \
 	    -Igame/commshim -Igame -o $@ test_sbui.c game/sbovl64.c \
-	    $(SB_SRC) $(GSTATE_SRC)
+	    $(MENU_SRC) $(SB_SRC) $(GSTATE_SRC)
 
 test_menu: test_menu.c game/menu64.c game/ships64.c game/menu64.h game/ships64.h
 	$(CC) $(C89FLAGS) -o $@ test_menu.c game/menu64.c game/ships64.c
@@ -670,14 +692,20 @@ UQM_PRGS = hyper=hyper.pk hyspr=hyper_spr.prg hyhi=hyper_hi.prg \
 # (and BATTLE: battlec, the campaign's battles, with all 26 ships' files
 # and the campaign overlay, ovlc/: tools/mkd81.sh BATTLE_OVL; COMM, the
 # dialogue, with its scripts' overlays, commovl/, and its text, commtext/)
-uqm64.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg starmap.pk \
+# (the game boots COMM: its title, a new game or a saved one; the
+# checks' copy, uqm64_v.d81, boots HYPER: a new game at once)
+UQM_DISK_DEP = hyper.pk hyper_spr.prg hyper_hi.prg starmap.pk \
            solarsys.pk ssovl/ssfl1 orbit.pk orovl/ssgen1 battlec.pk ovlc \
-           comm.pk commovl/stamp commovl/sb commtext/stamp lander.pk \
-           lndtopo.prg lndsp1.prg lndspr.prg tools/mkd81.sh
-	BATTLE_OVL=ovlc sh tools/mkd81.sh $@ uqmbootp.prg $(UQM_PRGS) \
-	    battle=battlec.pk comm=comm.pk sb=commovl/sb \
+           comm.pk commovl/stamp commovl/sb commovl/mn commtext/stamp \
+           lander.pk lndtopo.prg lndsp1.prg lndspr.prg tools/mkd81.sh
+UQM_DISK = $(UQM_PRGS) \
+	    battle=battlec.pk comm=comm.pk sb=commovl/sb mn=commovl/mn \
 	    $(foreach f,$(wildcard commovl/c??),$(notdir $(f))=$(f)) \
 	    $(foreach f,$(wildcard commtext/t???),$(notdir $(f))=$(f))
+uqm64.d81: uqmbcmp.prg $(UQM_DISK_DEP)
+	BATTLE_OVL=ovlc sh tools/mkd81.sh $@ uqmbcmp.prg $(UQM_DISK)
+uqm64_v.d81: uqmbootp.prg $(UQM_DISK_DEP)
+	BATTLE_OVL=ovlc sh tools/mkd81.sh $@ uqmbootp.prg $(UQM_DISK)
 uqm64: uqm64.d81
 uqm64_t.d81: uqmbsmp.prg starmap_t.pk tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmbsmp.prg starmap=starmap_t.pk
@@ -739,14 +767,14 @@ ssovl_slice/ssfl1: solarsys_slice.prg $(SS_OVL_DEP)
 uqm64_slice.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg \
                  starmap.pk solarsys_slice.pk ssovl_slice/ssfl1 \
                  orbit_trip.pk orovl_trip/ssgen1 battlec.pk ovlc comm.pk \
-                 commovl/stamp commovl/sb commtext/stamp $(LND_TRIP_FILES) \
+                 commovl/stamp commovl/sb commovl/mn commtext/stamp $(LND_TRIP_FILES) \
                  tools/mkd81.sh
 	BATTLE_OVL=ovlc sh tools/mkd81.sh $@ uqmbootp.prg hyper=hyper.pk \
 	    hyspr=hyper_spr.prg hyhi=hyper_hi.prg starmap=starmap.pk \
 	    solarsys=solarsys_slice.pk orbit=orbit_trip.pk \
 	    $(subst ssovl/,ssovl_slice/,$(SS_OVLS)) \
 	    $(subst orovl/,orovl_trip/,$(OR_OVLS)) \
-	    battle=battlec.pk comm=comm.pk sb=commovl/sb $(LND_TRIP_DISK) \
+	    battle=battlec.pk comm=comm.pk sb=commovl/sb mn=commovl/mn $(LND_TRIP_DISK) \
 	    $(foreach f,$(wildcard commovl/c??),$(notdir $(f))=$(f)) \
 	    $(foreach f,$(wildcard commtext/t???),$(notdir $(f))=$(f))
 vice-slice: uqm64_slice.d81 test_starbase
@@ -755,12 +783,18 @@ vice-slice: uqm64_slice.d81 test_starbase
 # a campaign battle (vice-camp): the game's disk; SOLARSYS stopped in its
 # flight, an encounter set up over the monitor (RBF_AUTO: no player),
 # BATTLE, back (tools/vicecamp.py)
-vice-camp: uqm64.d81 test_starbase
-	$(PYTHON) tools/vicecamp.py uqm64.d81 solarsys.lbl
-	$(PYTHON) tools/vicecamp.py --solo uqm64.d81 solarsys.lbl
-	$(PYTHON) tools/vicecamp.py --talk uqm64.d81 solarsys.lbl
-	$(PYTHON) tools/vicecamp.py --starbase uqm64.d81 solarsys.lbl
-	$(PYTHON) tools/vicecamp.py --outfit uqm64.d81 solarsys.lbl
+vice-camp: uqm64_v.d81 test_starbase
+	$(PYTHON) tools/vicecamp.py uqm64_v.d81 solarsys.lbl
+	$(PYTHON) tools/vicecamp.py --solo uqm64_v.d81 solarsys.lbl
+	$(PYTHON) tools/vicecamp.py --talk uqm64_v.d81 solarsys.lbl
+	$(PYTHON) tools/vicecamp.py --starbase uqm64_v.d81 solarsys.lbl
+	$(PYTHON) tools/vicecamp.py --outfit uqm64_v.d81 solarsys.lbl
+
+# the ship's menu and the saved games (vice-save): the game's disk with
+# a saved game (test_save -w), loaded from the title, saved again from
+# HYPER's menu, the Portal Spawner used (tools/vicesave.py)
+vice-save: uqm64.d81 test_save
+	$(PYTHON) tools/vicesave.py uqm64.d81 comm.lbl hyper.lbl save.png
 
 # the flight's and the orbit's checks (vice-solarsys, vice-orbit)
 uqm64_s.d81: uqmbssp.prg solarsys_t.pk solarsys_t.ent.prg ssovl_t/ssfl1 \
@@ -1102,7 +1136,7 @@ commwalk: test_commwalk
 # (commtext/t<id><b>: tools/mktext.py); comm_t (COMM_AUTO): every
 # script by rule, its checksums against the host's (make vice-comm)
 COMM_PRG_SRC = game/main_comm.c game/commglue64.c game/sis64.c game/campcall64.c \
-              game/campadd64.c game/input_c64.c \
+              game/campadd64.c game/input_c64.c game/dsave_c64.s \
               $(filter-out game/gnew64.c,$(GSTATE_SRC)) \
               game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
               game/keys_c64.s game/kbd_c64.s game/rand_c64.s \
@@ -1110,13 +1144,14 @@ COMM_PRG_SRC = game/main_comm.c game/commglue64.c game/sis64.c game/campcall64.c
 COMM_FLAGS  = -DPRG_COMM $(COMM_SHIM) --asm-include-dir game \
               --asm-define NO_BATTLE --asm-define NO_MUSIC \
               --asm-define RESIDENT
-comm.prg: $(COMM_PRG_SRC) $(COMM_HDR) $(GAME_HDR) $(UQM_DATA) prg.cfg
+comm.prg: $(COMM_PRG_SRC) $(COMM_HDR) $(GAME_HDR) $(UQM_DATA) prg.cfg \
+          drive81.bin
 	$(CL65) $(PRG_FLAGS) $(COMM_FLAGS) -Wl -D,__HIMEM__=0x7400 \
 	    -m comm.map -Ln comm.lbl -o $@ $(COMM_PRG_SRC)
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ comm.map 0x7400
 comm_t.prg: $(COMM_PRG_SRC) game/gnew64.c $(COMM_HDR) $(GAME_HDR) \
-            $(UQM_DATA) prg.cfg
+            $(UQM_DATA) prg.cfg drive81.bin
 	$(CL65) $(PRG_FLAGS) $(COMM_FLAGS) -DCOMM_AUTO -Wl -D,__HIMEM__=0x7400 \
 	    -m comm_t.map -Ln comm_t.lbl -o $@ $(COMM_PRG_SRC) game/gnew64.c
 	@rm -f game/*.o *.o
@@ -1132,10 +1167,17 @@ commovl/stamp: comm.prg commtext/stamp commsrc/stamp tools/mkcomm.py \
 	    $(PYTHON) tools/mkcomm.py comm.lbl commtext commovl
 	@touch $@
 # the starbase's overlay (outfit, shipyard): commovl/sb
-SBOVL_SRC = game/sbovl64.c game/sb64.c
-commovl/sb: comm.prg $(SBOVL_SRC) game/sb64.h game/sis64.h $(COMM_HDR) \
+SBOVL_SRC = game/sbovl64.c game/sb64.c game/ovlui64.c
+commovl/sb: comm.prg $(SBOVL_SRC) game/sb64.h game/sis64.h \
+            $(COMM_HDR) \
             tools/mkcomm.py commovl.cfg tools/mksyms.py
 	$(PYTHON) tools/mkcomm.py --sb comm.lbl commovl $(SBOVL_SRC)
+# the ship's menu's (devices, cargo, roster, save and load, the title,
+# the game over): commovl/mn
+MNOVL_SRC = game/menuovl64.c game/ship64.c game/save64.c game/ovlui64.c
+commovl/mn: comm.prg $(MNOVL_SRC) $(MENU_HDR) game/sis64.h $(COMM_HDR) \
+            tools/mkcomm.py commovl.cfg tools/mksyms.py
+	$(PYTHON) tools/mkcomm.py --mn comm.lbl commovl $(MNOVL_SRC)
 commovl_t/stamp: comm_t.prg commtext/stamp commsrc/stamp tools/mkcomm.py \
                  commovl.cfg tools/mksyms.py
 	./test_commwalk --texts $(UQM_DIR)/content | \
@@ -1163,13 +1205,13 @@ font:
 clean:
 	rm -f *.prg.hi *.prg.ent
 	rm -rf $(SAN_DIR) commsrc commtext commovl commovl_t
-	rm -f comm.prg comm.pk comm.map comm.lbl comm_t.prg comm_t.pk comm_t.map comm_t.lbl uqmbcm.prg uqmbcmp.prg uqm64_c.d81
+	rm -f test_save test_ship svoff.s comm.prg comm.pk comm.map comm.lbl comm_t.prg comm_t.pk comm_t.map comm_t.lbl uqmbcm.prg uqmbcmp.prg uqm64_c.d81
 	rm -f res.bin resuqm.bin res.o drive.bin drive81.bin boot.prg bootp.prg melee.prg battle.prg melee.pk battle.pk battlec.prg battlec.pk \
 	      melee.map melee.lbl battle.map battle.lbl battlec.map battlec.lbl melee_t.* battle_t.* \
 	      melee64_switch.d64 vice_switch.png
 	rm -f starmap.prg starmap_t.prg starmap.pk starmap_t.pk starmap.map \
 	      starmap.lbl starmap_t.map starmap_t.lbl uqmboot.prg uqmbootp.prg \
-	      starmap_p.* uqm64.d81 uqm64_t.d81 uqm64_p.d81 test_starmap evport evuqm ev_*.bin \
+	      starmap_p.* uqm64.d81 uqm64_v.d81 uqm64_t.d81 uqm64_p.d81 test_starmap evport evuqm ev_*.bin \
 	      hyper.prg hyper_t.prg hyper.pk hyper_t.pk hyper.map hyper.lbl \
 	      hyper_t.map hyper_t.lbl hyper_t.dbg uqm64_h.d81 uqmbsm.prg uqmbsmp.prg \
 	      test_hyper \

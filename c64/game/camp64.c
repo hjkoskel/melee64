@@ -165,10 +165,13 @@ void camp_run (void)
     r64_print_centered (R64_LOAD_TEXT_ROW, "LOADING", C_GREY);
     g_res.next = g_res.u.camp.back;
     if (g_res.u.camp.over == RB_LOST)
-    {                               /* (to come: the game over) */
-        g_res.game_ok = 0;          /* a new game: nothing to take back */
+    {
+        /* the flagship lost (encount.c: the crew ~0): COMM's game over
+         * (C64FULLUQMPORT.md §7.15), nothing to take back */
+        g_uqm.crew_enlisted = 0xFFFF;
+        g_uqm.comm = COMM_MENU;
         g_res.battle = RES_BATTLE_NONE;
-        g_res.next = PRG_ID_HYPER;
+        g_res.next = PRG_ID_COMM;
     }
     g_res.prev = PRG_ID_BATTLE;
     res_switch ();

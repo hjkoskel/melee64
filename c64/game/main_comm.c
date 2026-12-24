@@ -248,9 +248,22 @@ static ph_u8 auto_play;
 static ph_u16 auto_turn;
 #endif
 
+/* a test's keys (tools/vicesave.py writes them while COMM runs): IN_*
+ * bytes, each pressed once and let go, until a 0 */
+ph_u8 comm_script[24];
+static ph_u8 script_i, script_up;
+
 ph_u8 keys (void)
 {
-    ph_u8 j = (ph_u8) (in_joy (2) | in_keys ()), k = kb_scan ();
+    ph_u8 j, k;
+
+    if (comm_script[script_i])
+    {
+        script_up = (ph_u8) !script_up;
+        return script_up ? 0 : comm_script[script_i++];
+    }
+    j = (ph_u8) (in_joy (2) | in_keys ());
+    k = kb_scan ();
 
     if (k == K_RETURN || k == K_SPACE)
         j |= IN_FIRE;
@@ -790,10 +803,19 @@ static ph_u8 init_communication (ph_u8 which)
 
 /* --- going on ---------------------------------------------------------- */
 
+#ifndef COMM_AUTO
+static void game_over (void);
+#define CHECK_OVER() if (g_uqm.crew_enlisted == 0xFFFF) game_over ()
+#else
+#define CHECK_OVER()
+#endif
+
 /* to the battle; it goes back to g_res.u.camp.back */
 static void to_battle (void)
 {
     res_battle *c = &g_res.u.camp;
+
+    CHECK_OVER ();                  /* (a conversation's end: the Ur-Quan's) */
 
     VIC[0x11] = 0x0B;
     /* battle.c RunAwayAllowed (IN_ENCOUNTER: always here; a test's
@@ -813,6 +835,8 @@ static void to_battle (void)
 static void to_back (void)
 {
     res_battle *c = &g_res.u.camp;
+
+    CHECK_OVER ();
 
     VIC[0x11] = 0x0B;
     c->over = RB_NONE;
@@ -856,24 +880,29 @@ static void time_passage (void)
 }
 
 #ifndef COMM_AUTO                   /* (its check: the scripts alone) */
-/* the starbase's overlay (game/sbovl64.c) into the slot, run */
-static void run_sb (ph_u8 what)
+/* the starbase's overlay "sb" (game/sbovl64.c) or the ship's menu's
+ * "mn" (game/menuovl64.c) into the slot, run: its answer (SBR_*) */
+static ph_u8 run_sb (ph_u8 what)
 {
-    file_name[0] = 's';
-    file_name[1] = 'b';
+    file_name[0] = what >= SB_RUN_MENU ? 'm' : 's';
+    file_name[1] = what >= SB_RUN_MENU ? 'n' : 'b';
     file_name[2] = 0;
     load_packed (COMM_SLOT, COMM_SLOT_END + COMM_MARGIN);
-    cur_script = 0xFE;              /* (the next script loaded again) */
-    ((const sb_ovl *) COMM_SLOT)->run (what);
+    cur_script = 0xFE;              /* (the next script loaded again; the
+                                     * text bank's buffer may hold a
+                                     * saved game) */
+    return ((const sb_ovl *) COMM_SLOT)->run (what);
 }
+
+static void dispatch (ph_u8 r);
 
 /* DoStarBase: talk to the commander, outfit, the shipyard, depart */
 static void starbase_menu (void)
 {
-    static const char *const item[4] =
+    static const char *const item[5] =
     {
         "Starbase Commander", "Outfit Starship", "Shipyard",
-        "Depart StarBase"
+        "Save or Load Game", "Depart StarBase"
     };
     static ph_u8 sel, i, j, done_auto;
     static char ru[12];
@@ -888,11 +917,11 @@ static void starbase_menu (void)
         rule (1);
         for (;;)
         {
-            for (i = 0; i < 4; ++i)
+            for (i = 0; i < 5; ++i)
             {
                 j = (ph_u8) strlen (item[i]);
-                clear_rows ((ph_u8) (8 + 3 * i), (ph_u8) (8 + 3 * i));
-                print ((ph_u8) ((40 - j) / 2), (ph_u8) (8 + 3 * i), item[i],
+                clear_rows ((ph_u8) (7 + 3 * i), (ph_u8) (7 + 3 * i));
+                print ((ph_u8) ((40 - j) / 2), (ph_u8) (7 + 3 * i), item[i],
                         i == sel ? C_YELLOW : C_GREY);
             }
             clear_rows (4, 4);
@@ -905,7 +934,7 @@ static void starbase_menu (void)
             if (auto_play)
             {
                 /* the check: the overlay's rule once, then away */
-                sel = done_auto ? 3 : 1;
+                sel = done_auto ? 4 : 1;
                 done_auto = 1;
                 break;
             }
@@ -915,13 +944,22 @@ static void starbase_menu (void)
             while (!(j & (IN_UP | IN_DOWN | IN_LEFT | IN_RIGHT | IN_FIRE)));
             if (j & IN_FIRE)
                 break;
-            sel = (ph_u8) ((sel + (j & (IN_UP | IN_LEFT) ? 3 : 1)) & 3);
+            sel = (ph_u8) ((sel + (j & (IN_UP | IN_LEFT) ? 4 : 1)) % 5);
         }
         wait_release ();
-        if (sel == 3)
+        if (sel == 4)
         {
             SET_GAME_STATE (STARBASE_VISITED, 0);
             return;
+        }
+        if (sel == 3)
+        {
+            /* (outfit.c's OUTFIT_SAVELOAD: a game loaded, or quit, goes
+             * from here) */
+            j = run_sb (SB_RUN_GAME);
+            if (j != SBR_BACK)
+                dispatch (j);
+            continue;
         }
         if (sel == 0)
         {
@@ -999,6 +1037,101 @@ done:
     to_back ();
 }
 
+#ifndef COMM_AUTO
+/* --- the ship's menu, the end, the title (C64FULLUQMPORT.md §7.12-15) --- */
+
+/* back to the program that called the menu: it goes on as it was */
+static void menu_back (void)
+{
+    VIC[0x11] = 0x0B;
+    g_res.battle = RES_BATTLE_NONE;
+    g_uqm.comm = COMM_MENU;
+    g_res.next = g_res.u.camp.back;
+    g_res.prev = PRG_ID_COMM;
+    res_switch ();
+}
+
+/* a new game: HYPER makes it */
+static void new_game (void)
+{
+    VIC[0x11] = 0x0B;
+    g_res.game_ok = 0;
+    g_res.battle = RES_BATTLE_NONE;
+    g_res.next = PRG_ID_HYPER;
+    g_res.prev = PRG_ID_COMM;
+    res_switch ();
+}
+
+/* a saved game loaded: on in its program, as back from the menu (at the
+ * starbase: its menu, COMM started again: no deeper on the stack when a
+ * game is loaded at the starbase's menu) */
+static void resume (void)
+{
+    res_battle *c = &g_res.u.camp;
+
+    g_res.game_ok = 1;
+    c->n = 0;
+    c->infinite = 0;
+    c->flags = 0;
+    if (c->back == PRG_ID_COMM)
+    {
+        VIC[0x11] = 0x0B;
+        g_uqm.comm = COMM_STARBASE;
+        g_uqm.comm_step = 1;
+        g_res.battle = RES_BATTLE_NONE;
+        g_res.next = PRG_ID_COMM;
+        g_res.prev = PRG_ID_COMM;
+        res_switch ();
+    }
+    menu_back ();
+}
+
+/* a device's effect (devices.c, comm.c RaceCommunication's "fake load"
+ * and the Sun Device's Chmmr): the encounter's conversation, then back
+ * to the flight, which goes on as it was */
+static void device_effect (void)
+{
+    if (g_uqm.crew_enlisted == 0xFFFF)
+        game_over ();
+    if (g_uqm.activity & START_ENCOUNTER)
+    {
+        init_communication (g_uqm.comm);
+        g_uqm.activity &= (ph_u16) ~START_ENCOUNTER;
+        if (g_uqm.crew_enlisted == 0xFFFF)
+            game_over ();
+    }
+    menu_back ();
+}
+
+static void dispatch (ph_u8 r)
+{
+    if (r == SBR_NEW)
+        new_game ();
+    if (r == SBR_LOADED)
+        resume ();
+    if (r == SBR_DEVICE)
+        device_effect ();
+    menu_back ();
+}
+
+/* the flagship lost (starcon.c: the crew ~0): the Kohr-Ah's last words
+ * if they won, the end, the title */
+static void game_over (void)
+{
+    res_battle *c = &g_res.u.camp;
+
+    if (auto_play)
+        new_game ();                /* (a test's: as before, a new game) */
+    if (GET_GAME_STATE (KOHR_AH_KILLED_ALL))
+    {
+        c->n = 0;
+        init_communication (BLACKURQ_CONVERSATION);
+    }
+    g_res.game_ok = 0;
+    dispatch (run_sb (SB_RUN_OVER));
+}
+#endif
+
 #ifdef COMM_AUTO
 /* each script from a new game, the responses by rule */
 static void comm_auto (void)
@@ -1051,24 +1184,19 @@ int main (void)
 #else
     auto_play = (ph_u8) (g_res.u.camp.flags & RBF_AUTO);
 #endif
+#ifndef COMM_AUTO
     if (!g_res.game_ok)
-    {
-        /* no game: HYPER makes one */
-        g_res.next = PRG_ID_HYPER;
-        g_res.prev = PRG_ID_COMM;
-        res_switch ();
-    }
+        dispatch (run_sb (SB_RUN_TITLE));   /* no game: the title */
     if (g_res.prev == PRG_ID_BATTLE && g_res.battle == RES_BATTLE_CAMP)
-    {
-        /* back from a battle of ours (the starbase's Ilwrath) */
-        camp_back ();
-        if (g_res.u.camp.over == RB_LOST)
-        {
-            g_res.game_ok = 0;      /* (to come: the game over) */
-            g_res.next = PRG_ID_HYPER;
-            res_switch ();
-        }
-    }
+        camp_back ();               /* back from a battle of ours (the
+                                     * starbase's Ilwrath) */
+    /* the flagship lost: in a battle (BATTLE comes here), to the
+     * Kohr-Ah's last cleansing (HYPER, SOLARSYS) */
+    if (g_uqm.crew_enlisted == 0xFFFF)
+        game_over ();
+    if (g_uqm.comm == COMM_MENU)
+        dispatch (run_sb (SB_RUN_MENU));
+#endif
     if (g_uqm.comm == COMM_STARBASE)
         visit_starbase ();
     if (g_uqm.comm == COMM_SHIPS)

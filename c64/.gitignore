@@ -42,6 +42,10 @@
 /test_camp
 /test_starbase
 /test_sbui
+/test_save
+/test_ship
+/svoff.s
+/uqm64_v.d81
 /test_commwalk
 # the dialogue scripts, copied from ../uqm (make commwalk)
 /commsrc/

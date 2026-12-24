@@ -11,11 +11,13 @@ load address again in its last two bytes.
 
 usage: test_commwalk --texts CONTENT | mkcomm.py COMM_LBL TEXTDIR OUTDIR
        mkcomm.py --sb COMM_LBL OUTDIR SOURCE.c...
+       mkcomm.py --mn COMM_LBL OUTDIR SOURCE.c...
 (run from c64/)
 
 --sb: the starbase's overlay (game/sbovl64.c, game/commrt64.h sb_ovl):
 the sources compiled and linked the same way, its header sb_run's
-address, packed in place to the file OUTDIR/sb.
+address, packed in place to the file OUTDIR/sb.  --mn: the ship's
+menu's (game/menuovl64.c), menu_run's, OUTDIR/mn.
 """
 import importlib.util
 import os
@@ -72,10 +74,10 @@ def symbols(lbl, obj):
         os.path.join(obj, "syms.s"))
 
 
-def starbase(lbl, out, srcs):
-    """the starbase's overlay: OUT/sb"""
+def starbase(lbl, out, srcs, name="sb", entry="_sb_run"):
+    """the starbase's overlay: OUT/sb (or the ship's menu's: OUT/mn)"""
     os.makedirs(out, exist_ok=True)
-    obj = os.path.join(out, "obj_sb")
+    obj = os.path.join(out, "obj_" + name)
     os.makedirs(obj, exist_ok=True)
     symbols(lbl, obj)
     objs = []
@@ -87,30 +89,33 @@ def starbase(lbl, out, srcs):
         objs.append(o + ".o")
     h = os.path.join(obj, "hdr")
     with open(h + ".s", "w") as f:
-        f.write("; the starbase's overlay header (sb_ovl)\n"
-                "        .import _sb_run\n"
+        f.write("; the %s overlay's header (sb_ovl)\n"
+                "        .import %s\n"
                 "        .segment \"CHDR\"\n"
-                "        .addr _sb_run, 0, 0\n")
+                "        .addr %s, 0, 0\n" % (name, entry, entry))
     run("ca65", "-t", "c64", "-o", h + ".o", h + ".s")
-    b = os.path.join(obj, "sb")
+    b = os.path.join(obj, name)
     run("ld65", "-C", "commovl.cfg", "-D", "__SLOT__=0x%04X" % SLOT,
         "-D", "__SLOTEND__=0x%04X" % SLOT_END, "-m", b + ".map",
         "-o", b + ".bin", h + ".o", *objs, os.path.join(obj, "syms.o"),
         "c64.lib")
     data = open(b + ".bin", "rb").read()
     if SLOT + len(data) > SLOT_END:
-        sys.exit("mkcomm: sb: %d bytes, over the slot's %d"
-                 % (len(data), SLOT_END - SLOT))
+        sys.exit("mkcomm: %s: %d bytes, over the slot's %d"
+                 % (name, len(data), SLOT_END - SLOT))
     f = mt.pack_in_place(data, SLOT, SLOT_END + MARGIN)
-    with open(os.path.join(out, "sb"), "wb") as g:
+    with open(os.path.join(out, name), "wb") as g:
         g.write(f)
-    print("mkcomm: sb: %d of %d bytes, packed %d" % (len(data),
+    print("mkcomm: %s: %d of %d bytes, packed %d" % (name, len(data),
           SLOT_END - SLOT, len(f) - 2))
 
 
 def main():
     if len(sys.argv) >= 4 and sys.argv[1] == "--sb":
         return starbase(sys.argv[2], sys.argv[3], sys.argv[4:])
+    if len(sys.argv) >= 4 and sys.argv[1] == "--mn":
+        return starbase(sys.argv[2], sys.argv[3], sys.argv[4:], "mn",
+                        "_menu_run")
     if len(sys.argv) != 4:
         sys.exit(__doc__)
     lbl, textdir, out = sys.argv[1:]
