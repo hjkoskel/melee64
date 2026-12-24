@@ -91,4 +91,28 @@ ph_u8 comm_choose (void);
 /* the colour map (XFormColorMap) or the talking animation changed */
 void comm_colormap (ph_u8 index);
 
+/* the COMM program's screen ($C000, the lower case set: PETSCII text)
+ * and keys, for its overlays (game/sbovl64.c): comm_keys gives
+ * input64.h's IN_* (the joystick in port 2, the cursor keys, RETURN or
+ * SPACE as fire) and IN_BACK (RUN/STOP) */
+#define IN_BACK 0x20
+void comm_put (ph_u8 x, ph_u8 y, ph_u8 c, ph_u8 col);
+void comm_print (ph_u8 x, ph_u8 y, const char *s, ph_u8 col);
+void comm_clear (ph_u8 y0, ph_u8 y1);
+void comm_rule (ph_u8 y);
+ph_u8 comm_keys (void);
+void comm_wait_release (void);
+
+/* the starbase's overlay (the file "sb" in COMM_SLOT, game/sbovl64.c):
+ * its header's first word, sb_run (what) */
+#define SB_RUN_OUTFIT   1
+#define SB_RUN_SHIPYARD 2
+#define SB_RUN_AUTO     3           /* the check: sb_auto, its CRC in
+                                     * g_res.u.camp.name ('S' 'B' lo hi) */
+#define SB_AUTO_OPS 400
+typedef struct sb_ovl
+{
+    void (*run) (ph_u8 what);
+} sb_ovl;
+
 #endif /* COMMRT64_H */

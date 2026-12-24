@@ -40,6 +40,8 @@
 /test_menu
 /test_fuzz
 /test_camp
+/test_starbase
+/test_sbui
 /test_commwalk
 # the dialogue scripts, copied from ../uqm (make commwalk)
 /commsrc/
@@ -72,6 +74,7 @@
 /ssovl/
 /ssovl_t/
 /ssovl_trip/
+/ssovl_slice/
 /orovl/
 /orovl_t/
 /orovl_trip/

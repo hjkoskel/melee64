@@ -355,7 +355,8 @@ fixed. Everything else belongs to the mode program in RAM.
 The VIC stays in bank 3 ($C000–$FFFF) in every program.
 
 *Phase 5:* COMM is a text-mode program: code and data at $0801–$73FF; the
-script overlay at $7400–$B1DF (packed in place, unpacked to its start);
+script overlay at $7400–$B1DF (packed in place, unpacked to its start;
+from Phase 6 the starbase's overlay `sb` uses the same slot);
 the screen at $C000 with the ROM's mixed-case characters copied to
 $C800; the disk's save area at $C400–$C6FF; the unpacked text bank at
 $E000–$FDFF; `g_comm_out` (the test's result) at $FF40.
@@ -767,6 +768,31 @@ reductions and how it is checked.
 - **Time passing at the base** (`DoTimePassage`) and **the bomb**
   (`InstallBombAtEarth`) are ported from UQM's logic.
 - **Music:** `starbase.mod`, `outfit.mod`, `shipyard.mod`.
+- **As built (Phase 6):**
+  - The starbase is part of COMM, not a program of its own. Its menu is
+    in `game/main_comm.c`, after `VisitStarBase`'s conversations.
+    Outfit and shipyard are an overlay, the file `sb`
+    (`game/sbovl64.c` + `game/sb64.c`, 9.0 KB, 5.1 KB packed). It is
+    loaded into COMM's script slot ($7400–$B1DF), so COMM's own memory
+    did not grow; the next script is loaded again afterwards.
+  - The rules (`game/sb64.c`) are UQM's `outfit.c`/`shipyard.c`
+    without the drawing: full refunds; guns in the front slot or
+    slots 13–15; a crew pod, fuel tank or storage bay can't be sold
+    while its contents wouldn't fit without it; fuel is rounded to
+    whole units and traded a unit at a time; bomb state 3 locks the
+    bomb's ten slots and the landers; a ship is bought with one crew
+    member, and sold with the last one; `CrewTransaction`'s price step
+    at 1,000 crew. The SIS's capacities and `DeltaSISGauges` are shared
+    with the scripts (`game/sis64.c`).
+  - Both screens are in COMM's text mode rather than a bitmap
+    blueprint. Outfit shows the flagship's four rows of slots
+    (modules, drives, jets, landers) as two-letter reverse-video cells
+    with colours, plus a Fuel / Modules / Exit menu. Shipyard lists the
+    flagship and the 12 hangar places. When a ship is sold the hangar
+    list closes up, and a new ship goes at its end.
+  - Not yet: the ships' portraits, the music, save and load from the
+    outfit menu (Phase 8), and the Chmmr taking the flagship to the
+    starbase (bomb state 2, Phase 9).
 
 ### 7.11 Encounters and campaign battles
 
@@ -1513,12 +1539,81 @@ as on the host, and encounters lead to dialogue, then battle):**
 - **Not done:** portraits, animations and the oscilloscope; the races'
   music; the conversation summary and replay; ORBIT's other encounters
   (the zap to hyperspace, the last battle); the starbase's menu
-  (Phase 6).
+  (Phase 6: done).
 
-The **first vertical slice** is phases 0–2 + 3 (Sol only) + 5 (Starbase
-only) + 6: start a game, fly in Sol, dock at the starbase, talk to the
-commander, outfit the ship, go to hyperspace. It tests the resident
-block, the fast loader and the main mode switches early.
+**Phase 6 status (2026-12-24, done, branch `uqm64-phase0`; the exit
+criterion met: `make vice-slice` plays new game → Sol → starbase →
+outfit → hyperspace → another star → back on the game's disk):**
+
+- **Done:**
+  - **The starbase menu** (`DoStarBase`) in COMM, after the visit's
+    conversations: Starbase Commander (the Starbase script), Outfit
+    Starship, Shipyard, Depart StarBase (`STARBASE_VISITED` 0). It
+    shows the RU.
+  - **Time passage** (`DoTimePassage`, 14 days, the screen dark for a
+    moment) before the commander's talk about the Moon base or the
+    bomb. **`InstallBombAtEarth`** (bomb state 2 with no starbase): the
+    time passes, bomb state 3, back into the system.
+  - **Outfit and shipyard**: the overlay `sb` and the rules in
+    `game/sb64.c` (§7.10 as built). RUN/STOP goes back a step.
+  - `game/sis64.c`: the SIS's counts and capacities, `DeltaSISGauges`,
+    ship prices, captains' names, shared by COMM, the scripts, the
+    walker and the overlay.
+- **Checks:**
+  - `test_starbase` (host): 2,000 random games, 300 random operations
+    each (307,849 in all). After every operation it checks the
+    invariants (slot rules, capacities, crew and fuel bounds, the
+    hangar) and that RU plus the worth of what was bought stayed the
+    same (except at UQM's own exceptions: the crew price step, an
+    escort's first crew member). Two planted bugs (a refund one RU
+    off; the crew pod check removed) were both caught.
+  - `test_sbui` (host, under the sanitizers): the overlay's screens
+    built for the host (`SB_HOST`), with scripted keys through outfit
+    (a module bought and one sold, the drives, the landers, fuel
+    refused when full) and shipyard (a ship bought, crewed, then
+    dismissed until sold; the flagship's crew). It checks the game
+    state and the screen.
+  - `make vice-camp --outfit` (`tools/vicecamp.py`): Earth's orbit with
+    the starbase allied → the menu → the overlay's check
+    (`SB_RUN_AUTO`: a fixed flagship and 400 operations by a fixed
+    generator) → Depart → SOLARSYS. The C64's CRC of the result
+    matches `./test_starbase --auto 400` (`9b0a`). The screens were
+    read off the C64 and shot.
+  - **`make vice-slice`** (`tools/viceslice.py`, the exit criterion):
+    `uqm64_slice.d81` is the game's disk with SOLARSYS flying by itself
+    (`SS_TRIP TRIP_SLICE`) and ORBIT not waiting (`OR_TRIP`, COMM with
+    no player). The route: a new game, into Sol, the starbase (its menu
+    and the overlay's check, CRC matched), out of Sol, hyperspace by the
+    autopilot to Sol's neighbour (1806, 1507), into its system and out,
+    the autopilot back to Sol, into Sol. That takes 69 s with warp off
+    from Sol to the neighbour, and the fuel goes 57.00 → 56.23 → 55.46.
+    Hyperspace encounters are switched off for this run (the tool takes
+    `HYPERSPACE_ENCOUNTER_EVENT` out of the queue): the battles belong
+    to `vice-camp`.
+- **Found by the checks:**
+  - A new game's Earthling cruiser filled the first hangar place
+    (`test_sbui`'s first script assumed an empty hangar).
+  - With the slice's encounters left on, the flagship met Slylandro
+    probes just outside Sol. With the CPU playing both sides it won
+    one battle and lost the next, and losing starts a new game.
+  - Any thrust in a system turns the autopilot off (`ss64.c`, as in
+    UQM): the pilot sets it only on the way out. The flagship turns
+    while it flies, so its facing never exactly met the outward
+    direction; anything within 3 of 16 steps now counts.
+  - The COMM_AUTO build (`vice-comm`) has no `auto_play`: the menu is
+    left out of it.
+- **Memory:** COMM 4,688 bytes free below $7400 (the menu and the
+  overlay loader: 996 bytes); the overlay uses 8,995 of the slot's
+  15,840. HYPER 307, SOLARSYS 17, ORBIT 2,672, `battlec` 384, as
+  before; the slice's SOLARSYS has 71 bytes free. The game's D81 has
+  262 files, 459 blocks free.
+- **Not done:** listed under §7.10 as built.
+
+The **first vertical slice** (phases 0–2, 3 for Sol, 5 for the
+starbase, and 6) is done, as `make vice-slice`: start a game, fly in
+Sol, dock at the starbase, outfit the ship, go to hyperspace, visit
+another star and come back. It exercises the resident block, the fast
+loader and the main mode switches.
 
 ## 12. Risks and open questions
 

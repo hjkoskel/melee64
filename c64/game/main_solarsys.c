@@ -224,7 +224,7 @@ main (void)
 #endif
     ss_enter ();
 #ifdef SS_TRIP
-    ss_trip_init ();                /* (ENTCODE: before ssr_init) */
+    back |= ss_trip_init ();        /* (ENTCODE: before ssr_init) */
 #endif
     ssr_init ();
     last = frame_count;

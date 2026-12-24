@@ -353,7 +353,7 @@ static void fuzz (void)
      * the scripts count on it, druugec.c) */
     g_uqm.crew_enlisted = 0;
     g_uqm.fuel = 0;
-    comm_delta_sis ((SIZE) (rand () % 600), (SIZE) (rand () % 30000), 0);
+    sis_delta ((SIZE) (rand () % 600), (SIZE) (rand () % 30000), 0);
     g_uqm.n_escorts = 0;
     for (i = (unsigned) (rand () % (MAX_BUILT_SHIPS + 1)); i; --i)
         (void) comm_activate ((ph_u8) (rand () % NUM_AVAILABLE_RACES), 1);

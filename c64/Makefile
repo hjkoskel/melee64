@@ -54,13 +54,15 @@ all: test prg prgs
 
 # --- host ---------------------------------------------------------------
 
-test: viciitest test_physics test_menu test_fuzz test_camp game_main_host \
-      c64check chkasm uqm-test
+test: viciitest test_physics test_menu test_fuzz test_camp test_starbase \
+      test_sbui game_main_host c64check chkasm uqm-test
 	./viciitest
 	./test_physics
 	./test_menu
 	./test_fuzz 2000 3000
 	./test_camp 400 3000
+	./test_starbase 2000 300
+	./test_sbui
 	./game_main_host 300
 
 # random battles, every step checked (test_fuzz.c); FUZZ="battles steps
@@ -122,6 +124,16 @@ test_fuzz: test_fuzz.c $(SIM_SRC) $(GAME_HDR)
 CAMP_SRC  = game/camp64.c game/campovl64.c game/gstate64.c
 test_camp: test_camp.c $(SIM_SRC) $(CAMP_SRC) $(GAME_HDR)
 	$(CC) $(C89FLAGS) -o $@ test_camp.c $(SIM_SRC) $(CAMP_SRC)
+# the starbase's rules (game/sb64.c): random games and operations
+SB_SRC = game/sb64.c game/sis64.c
+test_starbase: test_starbase.c $(SB_SRC) $(GSTATE_SRC) $(GAME_HDR)
+	$(CC) $(C89FLAGS) -o $@ test_starbase.c $(SB_SRC) $(GSTATE_SRC)
+# the starbase's screens (game/sbovl64.c, SB_HOST): scripted keys
+test_sbui: test_sbui.c game/sbovl64.c $(SB_SRC) $(GSTATE_SRC) $(GAME_HDR) \
+           game/commrt64.h game/commshim/comm64.h
+	$(CC) $(SANFLAGS) -pedantic-errors -Wall -Wextra -DSB_HOST \
+	    -Igame/commshim -Igame -o $@ test_sbui.c game/sbovl64.c \
+	    $(SB_SRC) $(GSTATE_SRC)
 
 test_menu: test_menu.c game/menu64.c game/ships64.c game/menu64.h game/ships64.h
 	$(CC) $(C89FLAGS) -o $@ test_menu.c game/menu64.c game/ships64.c
@@ -595,9 +607,9 @@ UQM_PRGS = hyper=hyper.pk hyspr=hyper_spr.prg hyhi=hyper_hi.prg \
 # dialogue, with its scripts' overlays, commovl/, and its text, commtext/)
 uqm64.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg starmap.pk \
            solarsys.pk ssovl/ssfl1 orbit.pk orovl/ssgen1 battlec.pk ovlc \
-           comm.pk commovl/stamp commtext/stamp tools/mkd81.sh
+           comm.pk commovl/stamp commovl/sb commtext/stamp tools/mkd81.sh
 	BATTLE_OVL=ovlc sh tools/mkd81.sh $@ uqmbootp.prg $(UQM_PRGS) \
-	    battle=battlec.pk comm=comm.pk \
+	    battle=battlec.pk comm=comm.pk sb=commovl/sb \
 	    $(foreach f,$(wildcard commovl/c??),$(notdir $(f))=$(f)) \
 	    $(foreach f,$(wildcard commtext/t???),$(notdir $(f))=$(f))
 uqm64: uqm64.d81
@@ -638,14 +650,46 @@ uqm64_trip.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg \
 vice-trip: uqm64_trip.d81
 	sh tools/vicetrip.sh uqm64_trip.d81
 
+# the vertical slice (vice-slice, Phase 6's exit): the game's disk with
+# SOLARSYS flying by itself (SS_TRIP TRIP_SLICE) and ORBIT not waiting
+# (OR_TRIP, COMM with no player): a new game, Sol, the starbase (its
+# menu: the outfit's and the shipyard's check), out of Sol, hyperspace
+# by the autopilot to Sol's neighbour, into it, out, back to Sol
+# (tools/viceslice.py)
+solarsys_slice.prg: $(SOLARSYS_SRC) game/sstrip64.c $(GAME_HDR) $(SS_DATA) \
+                    prg.cfg
+	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN -DSS_TRIP -DTRIP_SLICE \
+	    $(SS_ASFLAGS) $(SS_IOFLAGS) \
+	    -m solarsys_slice.map -Ln solarsys_slice.lbl -o $@ \
+	    $(filter-out $(SS_CAMP),$(SOLARSYS_SRC)) game/sstrip64.c
+	@rm -f game/*.o *.o
+	@$(PYTHON) tools/prginfo.py $@ solarsys_slice.map $(RES_BASE)
+ssovl_slice/ssfl1: solarsys_slice.prg $(SS_OVL_DEP)
+	sh tools/mkssovl.sh solarsys_slice.lbl ssovl_slice ssfl 0xC800 0x300 $(SS_FLAGS)
+uqm64_slice.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg \
+                 starmap.pk solarsys_slice.pk ssovl_slice/ssfl1 \
+                 orbit_trip.pk orovl_trip/ssgen1 battlec.pk ovlc comm.pk \
+                 commovl/stamp commovl/sb commtext/stamp tools/mkd81.sh
+	BATTLE_OVL=ovlc sh tools/mkd81.sh $@ uqmbootp.prg hyper=hyper.pk \
+	    hyspr=hyper_spr.prg hyhi=hyper_hi.prg starmap=starmap.pk \
+	    solarsys=solarsys_slice.pk orbit=orbit_trip.pk \
+	    $(subst ssovl/,ssovl_slice/,$(SS_OVLS)) \
+	    $(subst orovl/,orovl_trip/,$(OR_OVLS)) \
+	    battle=battlec.pk comm=comm.pk sb=commovl/sb \
+	    $(foreach f,$(wildcard commovl/c??),$(notdir $(f))=$(f)) \
+	    $(foreach f,$(wildcard commtext/t???),$(notdir $(f))=$(f))
+vice-slice: uqm64_slice.d81 test_starbase
+	$(PYTHON) tools/viceslice.py uqm64_slice.d81 slice.png
+
 # a campaign battle (vice-camp): the game's disk; SOLARSYS stopped in its
 # flight, an encounter set up over the monitor (RBF_AUTO: no player),
 # BATTLE, back (tools/vicecamp.py)
-vice-camp: uqm64.d81
+vice-camp: uqm64.d81 test_starbase
 	$(PYTHON) tools/vicecamp.py uqm64.d81 solarsys.lbl
 	$(PYTHON) tools/vicecamp.py --solo uqm64.d81 solarsys.lbl
 	$(PYTHON) tools/vicecamp.py --talk uqm64.d81 solarsys.lbl
 	$(PYTHON) tools/vicecamp.py --starbase uqm64.d81 solarsys.lbl
+	$(PYTHON) tools/vicecamp.py --outfit uqm64.d81 solarsys.lbl
 
 # the flight's and the orbit's checks (vice-solarsys, vice-orbit)
 uqm64_s.d81: uqmbssp.prg solarsys_t.pk solarsys_t.ent.prg ssovl_t/ssfl1 \
@@ -895,10 +939,10 @@ commsrc/scripts.a: commsrc/stamp $(COMM_HDR) game/gstate64.h data/state64.h
 	    -fsanitize=address,undefined -fno-sanitize-recover=undefined \
 	    -I../game/commshim -I.. -c */*.c
 	ar rcs $@ commsrc/*.o
-test_commwalk: tools/commwalk.c game/commglue64.c $(GSTATE_SRC) \
+test_commwalk: tools/commwalk.c game/commglue64.c game/sis64.c $(GSTATE_SRC) \
                commsrc/scripts.a $(COMM_HDR) $(GAME_HDR)
 	$(CC) $(SANFLAGS) -pedantic-errors -Wall -Wextra $(COMM_SHIM) -o $@ \
-	    tools/commwalk.c game/commglue64.c $(GSTATE_SRC) commsrc/scripts.a
+	    tools/commwalk.c game/commglue64.c game/sis64.c $(GSTATE_SRC) commsrc/scripts.a
 commwalk: test_commwalk
 	ASAN_OPTIONS=detect_leaks=0 ./test_commwalk $(UQM_DIR)/content \
 	    $(COMMWALK_N)
@@ -907,7 +951,7 @@ commwalk: test_commwalk
 # (commovl/c<id>: tools/mkcomm.py), the alien's words in banks
 # (commtext/t<id><b>: tools/mktext.py); comm_t (COMM_AUTO): every
 # script by rule, its checksums against the host's (make vice-comm)
-COMM_PRG_SRC = game/main_comm.c game/commglue64.c game/campcall64.c \
+COMM_PRG_SRC = game/main_comm.c game/commglue64.c game/sis64.c game/campcall64.c \
               game/campadd64.c game/input_c64.c \
               $(filter-out game/gnew64.c,$(GSTATE_SRC)) \
               game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
@@ -937,6 +981,11 @@ commovl/stamp: comm.prg commtext/stamp commsrc/stamp tools/mkcomm.py \
 	./test_commwalk --texts $(UQM_DIR)/content | \
 	    $(PYTHON) tools/mkcomm.py comm.lbl commtext commovl
 	@touch $@
+# the starbase's overlay (outfit, shipyard): commovl/sb
+SBOVL_SRC = game/sbovl64.c game/sb64.c
+commovl/sb: comm.prg $(SBOVL_SRC) game/sb64.h game/sis64.h $(COMM_HDR) \
+            tools/mkcomm.py commovl.cfg tools/mksyms.py
+	$(PYTHON) tools/mkcomm.py --sb comm.lbl commovl $(SBOVL_SRC)
 commovl_t/stamp: comm_t.prg commtext/stamp commsrc/stamp tools/mkcomm.py \
                  commovl.cfg tools/mksyms.py
 	./test_commwalk --texts $(UQM_DIR)/content | \
@@ -974,8 +1023,9 @@ clean:
 	      test_hyper \
 	      ev_*.uqm ev_*.port ev_now.txt evscen.h evtest.prg evtest.map \
 	      evtest.lbl
-	rm -rf ovl_switch
-	rm -f viciitest test_physics test_menu test_fuzz test_camp test_commwalk game_main_host test_pipeline \
+	rm -rf ovl_switch ssovl_slice
+	rm -f solarsys_slice.prg solarsys_slice.pk solarsys_slice.map solarsys_slice.lbl uqm64_slice.d81
+	rm -f viciitest test_physics test_menu test_fuzz test_camp test_starbase test_sbui test_commwalk game_main_host test_pipeline \
 	      vicshow vicdump melee64.prg melee64p.prg melee64_*p.prg melee64_perf.prg melee64.map melee64.lbl \
 	      melee64_perf.map melee64_perf.lbl \
 	      melee64_fps.prg melee64_fps.map melee64_fps.lbl \

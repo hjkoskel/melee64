@@ -25,6 +25,7 @@
  *  that was said in g_comm_out; 'C' 'M' at its end.
  */
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "commrt64.h"
@@ -48,6 +49,14 @@ void __fastcall__ comm_unpack (void *dst, const void *src);  /* unpk */
 
 #define K_RETURN 1
 #define K_SPACE  60
+
+/* the screen and the keys: also the overlays' (game/commrt64.h) */
+#define put comm_put
+#define print comm_print
+#define clear_rows comm_clear
+#define rule comm_rule
+#define keys comm_keys
+#define wait_release comm_wait_release
 
 #define VIC ((volatile ph_u8 *) 0xD000)
 #define CIA2_PRA (*(volatile ph_u8 *) 0xDD00)
@@ -173,7 +182,7 @@ static ph_u8 scr_code (ph_u8 c)
     return c;
 }
 
-static void put (ph_u8 x, ph_u8 y, ph_u8 c, ph_u8 col)
+void put (ph_u8 x, ph_u8 y, ph_u8 c, ph_u8 col)
 {
     ph_u16 o = (ph_u16) y * 40 + x;
 
@@ -181,18 +190,18 @@ static void put (ph_u8 x, ph_u8 y, ph_u8 c, ph_u8 col)
     COL[o] = col;
 }
 
-static void print (ph_u8 x, ph_u8 y, const char *s, ph_u8 col)
+void print (ph_u8 x, ph_u8 y, const char *s, ph_u8 col)
 {
     while (*s)
         put (x++, y, (ph_u8) *s++, col);
 }
 
-static void clear_rows (ph_u8 y0, ph_u8 y1)
+void clear_rows (ph_u8 y0, ph_u8 y1)
 {
     memset (SCR + (ph_u16) y0 * 40, ' ', (ph_u16) (y1 - y0 + 1) * 40);
 }
 
-static void rule (ph_u8 y)
+void rule (ph_u8 y)
 {
     memset (SCR + (ph_u16) y * 40, 0x40, 40);   /* the line character */
     memset (COL + (ph_u16) y * 40, C_GREY, 40);
@@ -239,16 +248,18 @@ static ph_u8 auto_play;
 static ph_u16 auto_turn;
 #endif
 
-static ph_u8 keys (void)
+ph_u8 keys (void)
 {
     ph_u8 j = (ph_u8) (in_joy (2) | in_keys ()), k = kb_scan ();
 
     if (k == K_RETURN || k == K_SPACE)
         j |= IN_FIRE;
+    if (in_stop ())
+        j |= IN_BACK;
     return j;
 }
 
-static void wait_release (void)
+void wait_release (void)
 {
     while (keys ())
         ;
@@ -832,8 +843,98 @@ static void race_communication (void)
     to_back ();
 }
 
-/* starbase.c VisitStarBase: its conversations (the menu: Phase 6).
- * g_uqm.comm_step: 0 the start, 1 back from the Ilwrath's battle */
+/* starbase.c VisitStarBase: its conversations, its menu (the outfit
+ * and the shipyard: the overlay "sb").  g_uqm.comm_step: 0 the start,
+ * 1 back from the Ilwrath's battle */
+/* DoTimePassage: two weeks, the screen dark a moment */
+static void time_passage (void)
+{
+    VIC[0x11] = 0x0B;
+    MoveGameClockDays (14);         /* LOST_DAYS */
+    SleepThread (ONE_SECOND);
+    VIC[0x11] = 0x1B;
+}
+
+#ifndef COMM_AUTO                   /* (its check: the scripts alone) */
+/* the starbase's overlay (game/sbovl64.c) into the slot, run */
+static void run_sb (ph_u8 what)
+{
+    file_name[0] = 's';
+    file_name[1] = 'b';
+    file_name[2] = 0;
+    load_packed (COMM_SLOT, COMM_SLOT_END + COMM_MARGIN);
+    cur_script = 0xFE;              /* (the next script loaded again) */
+    ((const sb_ovl *) COMM_SLOT)->run (what);
+}
+
+/* DoStarBase: talk to the commander, outfit, the shipyard, depart */
+static void starbase_menu (void)
+{
+    static const char *const item[4] =
+    {
+        "Starbase Commander", "Outfit Starship", "Shipyard",
+        "Depart StarBase"
+    };
+    static ph_u8 sel, i, j, done_auto;
+    static char ru[12];
+
+    sel = 0;
+    done_auto = 0;
+    for (;;)
+    {
+        VIC[0x11] = 0x0B;
+        clear_rows (0, 24);
+        print (16, 0, "Starbase", C_YELLOW);
+        rule (1);
+        for (;;)
+        {
+            for (i = 0; i < 4; ++i)
+            {
+                j = (ph_u8) strlen (item[i]);
+                clear_rows ((ph_u8) (8 + 3 * i), (ph_u8) (8 + 3 * i));
+                print ((ph_u8) ((40 - j) / 2), (ph_u8) (8 + 3 * i), item[i],
+                        i == sel ? C_YELLOW : C_GREY);
+            }
+            clear_rows (4, 4);
+            ru[0] = 'R';
+            ru[1] = 'U';
+            ru[2] = ' ';
+            ultoa (g_uqm.res_units, ru + 3, 10);
+            print ((ph_u8) ((40 - strlen (ru)) / 2), 4, ru, C_LTGREY);
+            VIC[0x11] = 0x1B;
+            if (auto_play)
+            {
+                /* the check: the overlay's rule once, then away */
+                sel = done_auto ? 3 : 1;
+                done_auto = 1;
+                break;
+            }
+            wait_release ();
+            do
+                j = keys ();
+            while (!(j & (IN_UP | IN_DOWN | IN_LEFT | IN_RIGHT | IN_FIRE)));
+            if (j & IN_FIRE)
+                break;
+            sel = (ph_u8) ((sel + (j & (IN_UP | IN_LEFT) ? 3 : 1)) & 3);
+        }
+        wait_release ();
+        if (sel == 3)
+        {
+            SET_GAME_STATE (STARBASE_VISITED, 0);
+            return;
+        }
+        if (sel == 0)
+        {
+            init_communication (COMMANDER_CONVERSATION);
+            SET_GAME_STATE (GLOBAL_FLAGS_AND_DATA, 0xFF);
+        }
+        else
+            run_sb (auto_play ? SB_RUN_AUTO
+                    : sel == 1 ? SB_RUN_OUTFIT : SB_RUN_SHIPYARD);
+    }
+}
+#endif
+
 static void visit_starbase (void)
 {
     res_battle *c = &g_res.u.camp;
@@ -841,7 +942,16 @@ static void visit_starbase (void)
     if (g_uqm.comm_step == 0)
     {
         if (GET_GAME_STATE (CHMMR_BOMB_STATE) == 2)
+        {
+            if (!GET_GAME_STATE (STARBASE_AVAILABLE))
+            {
+                /* starcon.c: InstallBombAtEarth */
+                time_passage ();
+                SET_GAME_STATE (CHMMR_BOMB_STATE, 3);
+                goto done;
+            }
             SET_GAME_STATE (GLOBAL_FLAGS_AND_DATA, 0xFF);
+        }
         if (!GET_GAME_STATE (STARBASE_AVAILABLE))
         {
             c->n = 0;
@@ -870,10 +980,15 @@ static void visit_starbase (void)
     if (GET_GAME_STATE (MOONBASE_ON_SHIP)
             || GET_GAME_STATE (CHMMR_BOMB_STATE) == 2)
     {
+        /* the starbase available at last, or the bomb installed: the
+         * commander at once, two weeks later */
+        time_passage ();
         init_communication (COMMANDER_CONVERSATION);
         SET_GAME_STATE (GLOBAL_FLAGS_AND_DATA, 0xFF);
     }
-    /* (the starbase's menu: to come) */
+#ifndef COMM_AUTO
+    starbase_menu ();
+#endif
 done:
     /* CleanupAfterStarBase (ORBIT's, as it gets back: out into the
      * system) */

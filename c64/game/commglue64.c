@@ -10,6 +10,7 @@
 
 #include <stdarg.h>
 #include "commrt64.h"
+#include "sis64.h"
 
 #define FLEET64_CREW
 #undef FLEET64_DATA_H
@@ -30,12 +31,6 @@ const char comm_commander_name[] = "Zelnick";
 const ph_u8 comm_element_worth[NUM_ELEMENT_CATEGORIES] =
 {
     1, 2, 3, 4, 5, 6, 8, 25
-};
-/* RACE_SHIP_COST / 100 (races.h: all whole hundreds) */
-static const ph_u8 ship_cost[NUM_AVAILABLE_RACES] =
-{
-    16, 30, 11, 23, 20, 5, 18, 16, 10, 22, 12, 23, 36, 17, 10, 21, 44,
-    7, 30, 6, 13, 30, 23
 };
 
 ph_u8 comm_n_resp;
@@ -249,21 +244,6 @@ void comm_no_hail (LOCDATA *loc)
 
 /* --- the escorts (build.c) ------------------------------------------- */
 
-/* NameCaptain on the escorts: a name no escort of the race has */
-static ph_u8 name_captain (ph_u8 race)
-{
-    ph_u8 name, j;
-
-    do
-    {
-        name = (ph_u8) (((ph_u8) TFB_Random () & 15) + NAME_OFFSET);
-        for (j = 0; j < g_uqm.n_escorts; ++j)
-            if (ESC_RACE (j) == race && ESC_NAME (j) == name)
-                break;
-    } while (j < g_uqm.n_escorts);
-    return name;
-}
-
 COUNT comm_activate (ph_u8 which_ship, ph_i16 state)
 {
     ph_u8 i, j, name;
@@ -276,7 +256,7 @@ COUNT comm_activate (ph_u8 which_ship, ph_i16 state)
         case ESCORT_WORTH:
             total = 0;
             for (i = 0; i < g_uqm.n_escorts; ++i)
-                total += ship_cost[ESC_RACE (i)] * 100u;
+                total += sis_ship_cost[ESC_RACE (i)] * 100u;
             return total;
         case ESCORTING_FLAGSHIP:
             for (i = 0; i < g_uqm.n_escorts; ++i)
@@ -300,7 +280,7 @@ COUNT comm_activate (ph_u8 which_ship, ph_i16 state)
              * first, even when there is no room) */
             for (i = 0; i < (ph_u8) state; ++i)
             {
-                name = name_captain (which_ship);
+                name = esc_name_captain (which_ship);
                 if (g_uqm.n_escorts >= MAX_BUILT_SHIPS)
                     break;
                 esc_set (g_uqm.n_escorts, which_ship,
@@ -326,56 +306,6 @@ void SetEscortCrewComplement (COUNT which_ship, COUNT crew_level,
 }
 
 /* --- the SIS (sis.c) ------------------------------------------------- */
-
-static ph_u8 count_modules (ph_u8 type)
-{
-    ph_u8 i, n = 0;
-
-    for (i = 0; i < NUM_MODULE_SLOTS; ++i)
-        if (g_uqm.module_slots[i] == type)
-            ++n;
-    return n;
-}
-
-void comm_delta_sis (SIZE crew, SIZE fuel, SIZE ru)
-{
-    ph_u32 cap;
-
-    if (crew != 0 && crew != UNDEFINED_DELTA)
-    {
-        if (crew < 0 && g_uqm.crew_enlisted <= (COUNT) -crew)
-            g_uqm.crew_enlisted = 0;
-        else
-        {
-            g_uqm.crew_enlisted += crew;
-            cap = (ph_u32) count_modules (CREW_POD) * CREW_POD_CAPACITY;
-            if (g_uqm.crew_enlisted > cap)
-                g_uqm.crew_enlisted = (ph_u16) cap;
-        }
-    }
-    if (fuel != 0 && fuel != UNDEFINED_DELTA)
-    {
-        if (fuel < 0 && g_uqm.fuel <= (ph_u32) (ph_u16) -fuel)
-            g_uqm.fuel = 0;
-        else
-        {
-            g_uqm.fuel += fuel;
-            cap = FUEL_RESERVE
-                    + (ph_u32) count_modules (FUEL_TANK) * FUEL_TANK_CAPACITY
-                    + (ph_u32) count_modules (HIGHEFF_FUELSYS)
-                    * HEFUEL_TANK_CAPACITY;
-            if (g_uqm.fuel > cap)
-                g_uqm.fuel = cap;
-        }
-    }
-    if (ru != 0 && ru != UNDEFINED_DELTA)
-    {
-        if (ru < 0 && g_uqm.res_units <= (ph_u32) (ph_u16) -ru)
-            g_uqm.res_units = 0;
-        else
-            g_uqm.res_units += ru;
-    }
-}
 
 void comm_sis_get (SIS_STATE *s)
 {

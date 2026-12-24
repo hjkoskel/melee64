@@ -187,6 +187,9 @@ to_comm (ph_u8 conv)
     bm_off ();
     grp_park ();
     g_uqm.in_orbit = orb_at;
+#ifdef OR_TRIP
+    g_res.u.camp.flags |= RBF_AUTO; /* (the trip: COMM with no player) */
+#endif
     camp_call (PRG_ID_ORBIT, conv);
 }
 #endif

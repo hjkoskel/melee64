@@ -10,7 +10,12 @@ place: the file c<id> loads to end at COMM_SLOT_END + COMM_MARGIN, its
 load address again in its last two bytes.
 
 usage: test_commwalk --texts CONTENT | mkcomm.py COMM_LBL TEXTDIR OUTDIR
+       mkcomm.py --sb COMM_LBL OUTDIR SOURCE.c...
 (run from c64/)
+
+--sb: the starbase's overlay (game/sbovl64.c, game/commrt64.h sb_ovl):
+the sources compiled and linked the same way, its header sb_run's
+address, packed in place to the file OUTDIR/sb.
 """
 import importlib.util
 import os
@@ -60,17 +65,59 @@ def sources():
     return out
 
 
+def symbols(lbl, obj):
+    run(sys.executable, os.path.join(HERE, "mksyms.py"), lbl,
+        os.path.join(obj, "syms.s"))
+    run("ca65", "-t", "c64", "-o", os.path.join(obj, "syms.o"),
+        os.path.join(obj, "syms.s"))
+
+
+def starbase(lbl, out, srcs):
+    """the starbase's overlay: OUT/sb"""
+    os.makedirs(out, exist_ok=True)
+    obj = os.path.join(out, "obj_sb")
+    os.makedirs(obj, exist_ok=True)
+    symbols(lbl, obj)
+    objs = []
+    for c in srcs:
+        o = os.path.join(obj, os.path.splitext(os.path.basename(c))[0])
+        run("cc65", "-t", "c64", "-Ors", "-Cl", "-I", "game/commshim",
+            "-I", ".", "-I", "game", "-o", o + ".s", c)
+        run("ca65", "-t", "c64", "-o", o + ".o", o + ".s")
+        objs.append(o + ".o")
+    h = os.path.join(obj, "hdr")
+    with open(h + ".s", "w") as f:
+        f.write("; the starbase's overlay header (sb_ovl)\n"
+                "        .import _sb_run\n"
+                "        .segment \"CHDR\"\n"
+                "        .addr _sb_run, 0, 0\n")
+    run("ca65", "-t", "c64", "-o", h + ".o", h + ".s")
+    b = os.path.join(obj, "sb")
+    run("ld65", "-C", "commovl.cfg", "-D", "__SLOT__=0x%04X" % SLOT,
+        "-D", "__SLOTEND__=0x%04X" % SLOT_END, "-m", b + ".map",
+        "-o", b + ".bin", h + ".o", *objs, os.path.join(obj, "syms.o"),
+        "c64.lib")
+    data = open(b + ".bin", "rb").read()
+    if SLOT + len(data) > SLOT_END:
+        sys.exit("mkcomm: sb: %d bytes, over the slot's %d"
+                 % (len(data), SLOT_END - SLOT))
+    f = mt.pack_in_place(data, SLOT, SLOT_END + MARGIN)
+    with open(os.path.join(out, "sb"), "wb") as g:
+        g.write(f)
+    print("mkcomm: sb: %d of %d bytes, packed %d" % (len(data),
+          SLOT_END - SLOT, len(f) - 2))
+
+
 def main():
+    if len(sys.argv) >= 4 and sys.argv[1] == "--sb":
+        return starbase(sys.argv[2], sys.argv[3], sys.argv[4:])
     if len(sys.argv) != 4:
         sys.exit(__doc__)
     lbl, textdir, out = sys.argv[1:]
     os.makedirs(out, exist_ok=True)
     obj = os.path.join(out, "obj")
     os.makedirs(obj, exist_ok=True)
-    run(sys.executable, os.path.join(HERE, "mksyms.py"), lbl,
-        os.path.join(obj, "syms.s"))
-    run("ca65", "-t", "c64", "-o", os.path.join(obj, "syms.o"),
-        os.path.join(obj, "syms.s"))
+    symbols(lbl, obj)
     src = sources()
     total = 0
     for line in sys.stdin:

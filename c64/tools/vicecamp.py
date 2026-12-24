@@ -52,7 +52,7 @@ RES_SWITCH = 0xB200
 STUB = 0xFFC0                       # SOLARSYS's TOPRAM, free past $FFBF
 
 
-def watch_comm(shot, done, limit=120):
+def watch_comm(shot, done, limit=120, titles=()):
     """COMM's text screen ($C000) as it runs, until done(res_state): the
     alien's lines seen (rows 2-15; the responses are picked at once); a
     shot (SHOT_comm.png, if shot) of the first screen with three lines"""
@@ -83,6 +83,12 @@ def watch_comm(shot, done, limit=120):
             cmd(s, "x")
             continue
         rows = screen_rows(mem(s, 0xC000, 1000))
+        for t in titles:
+            # a screen by its title (row 0): a shot of it, once
+            if rows[0].strip() == t and t not in watch_comm.shots:
+                f = re.sub(r"\.png$", "", shot) + "_%s.png" % t.split()[0]
+                cmd(s, 'screenshot "%s" 2' % f)
+                watch_comm.shots[t] = rows
         for ln in rows[2:16]:
             if ln and ln not in seen:
                 seen.append(ln)
@@ -93,6 +99,9 @@ def watch_comm(shot, done, limit=120):
     print("vicecamp: COMM's lines: %d%s" % (len(seen), "".join(
         "\n    | " + ln for ln in seen[:14])))
     return seen
+
+
+watch_comm.shots = {}
 
 
 def screen_rows(b):
@@ -136,9 +145,11 @@ def offsets(fields):
      "res_state.battle", "uqm_game.n_escorts", "uqm_game.escort_race",
      "uqm_game.escort_crew", "uqm_game.res_units", "uqm_game.crew_enlisted",
      "uqm_game.fuel", "uqm_game.module_slots", "uqm_game.comm"])
-(UG_ACTIVITY, UG_IP_X, UG_IP_PLANET, UG_IN_ORBIT) = offsets(
+(UG_ACTIVITY, UG_IP_X, UG_IP_PLANET, UG_IN_ORBIT, UG_STATE) = offsets(
     ["uqm_game.activity", "uqm_game.ip_x", "uqm_game.ip_planet",
-     "uqm_game.in_orbit"])
+     "uqm_game.in_orbit", "uqm_game.state"])
+(RB_NAME,) = offsets(["res_battle.name"])
+STARBASE_AVAILABLE = 485            # data/state64.h (a bit)
 START_ENCOUNTER = 0x0400
 (RB_BACK, RB_FLAGS, RB_OVER, RB_KILLED) = offsets(
     ["res_battle.back", "res_battle.flags", "res_battle.over",
@@ -254,7 +265,7 @@ def after(lbl, addr):
     return best
 
 
-def starbase_route(s, at, lbl, shot):
+def starbase_route(s, at, lbl, shot, outfit=False):
     """--starbase: into Earth's orbit as SOLARSYS goes (ss_save, the
     world in g_uqm.in_orbit), ORBIT (Sol's generator: the starbase),
     COMM (the commander, no player: RBF_AUTO | RBF_TALK), back out of
@@ -262,6 +273,11 @@ def starbase_route(s, at, lbl, shot):
     g = RES_GAME
     ss_save = label(lbl, "_ss_save")
     bm_off = label(lbl, "_bm_off")
+    if outfit:
+        # the starbase allied (STARBASE_AVAILABLE): its menu, the check
+        a = g + UG_STATE + (STARBASE_AVAILABLE >> 3)
+        poke(s, a, [mem(s, a, 1)[0] | 1 << (STARBASE_AVAILABLE & 7)])
+        poke(s, RES_STATE + RS_U + RB_NAME, [0, 0, 0, 0])
     poke(s, RES_STATE + RS_U + RB_FLAGS, [6])
     poke(s, RES_STATE + RS_BATTLE, [0])
     poke(s, RES_STATE + RS_NEXT, [5, 4])
@@ -276,9 +292,32 @@ def starbase_route(s, at, lbl, shot):
     cmd(s, "x")
     t1 = time.time()
     seen = watch_comm(shot, lambda r: r[RS_NEXT] == 4 and r[RS_PREV] == 5
-                      and r[RS_GAME_OK], limit=300)
+                      and r[RS_GAME_OK], limit=300,
+                      titles=("Starbase", "Outfit Starship", "Shipyard"))
     s = connect()
     r = mem(s, RES_STATE, 96)
+    bad = 0
+    if outfit:
+        # the overlay's sb_auto against the host's
+        nm = r[RS_U + RB_NAME:RS_U + RB_NAME + 4]
+        host = subprocess.run(["./test_starbase", "--auto", "400"],
+                              stdout=subprocess.PIPE,
+                              universal_newlines=True).stdout
+        hc = int(re.search(r"crc ([0-9a-f]{4})", host).group(1), 16)
+        cc = nm[2] | nm[3] << 8
+        print("vicecamp: sb_auto: C64 %s %04x, host %04x (%s)"
+              % ("".join(map(chr, nm[:2])), cc, hc, host.strip()))
+        if nm[:2] != [ord("S"), ord("B")] or cc != hc:
+            print("vicecamp: FAIL: the starbase's rules differ")
+            bad += 1
+        for t in ("Starbase", "Outfit Starship", "Shipyard"):
+            rows = watch_comm.shots.get(t)
+            if not rows:
+                print("vicecamp: FAIL: no %s screen seen" % t)
+                bad += 1
+                continue
+            print("vicecamp: the %s screen:%s" % (t, "".join(
+                "\n    | " + ln for ln in rows if ln)))
     act = mem(s, g + UG_ACTIVITY, 2)
     orb = mem(s, g + UG_IN_ORBIT, 1)
     cmd(s, "x")
@@ -286,8 +325,7 @@ def starbase_route(s, at, lbl, shot):
           " activity %04x, in_orbit %d" % (time.time() - t1, r[RS_NEXT],
                                            r[RS_PREV], r[RS_BATTLE],
                                            act[0] | act[1] << 8, orb[0]))
-    bad = 0
-    for ok, what in ((len(seen) >= 3, "no conversation seen"),
+    for ok, what in ((outfit or len(seen) >= 3, "no conversation seen"),
                      (r[RS_NEXT] == 4 and r[RS_PREV] == 5,
                       "not back in SOLARSYS from ORBIT"),
                      (r[RS_BATTLE] == 0, "the hand-over not taken"),
@@ -323,8 +361,11 @@ def main():
     comm = "--comm" in args or talk
     if "--comm" in args:
         args.remove("--comm")
-    starbase = "--starbase" in args
-    if starbase:
+    outfit = "--outfit" in args
+    if outfit:
+        args.remove("--outfit")
+    starbase = "--starbase" in args or outfit
+    if "--starbase" in args:
         args.remove("--starbase")
     d81, lbl = args[0], args[1]
     shot = os.path.abspath(args[2] if len(args) > 2 else "camp.png")
@@ -371,7 +412,7 @@ def main():
 
         g = RES_GAME
         if starbase:
-            return starbase_route(s, at, lbl, shot)
+            return starbase_route(s, at, lbl, shot, outfit)
 
         # the game: 2 escorts more (a Spathi, an Arilou), the flagship's
         # build, 60 crew

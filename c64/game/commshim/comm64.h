@@ -386,8 +386,8 @@ extern BOOLEAN comm_instant_victory;
 #define LockMutex(m) ((void) 0)
 #define UnlockMutex(m) ((void) 0)
 #define UNDEFINED_DELTA 0x7FFF
-#define DeltaSISGauges(c, f, r) comm_delta_sis ((c), (f), (r))
-void comm_delta_sis (SIZE crew, SIZE fuel, SIZE ru);
+#define DeltaSISGauges(c, f, r) sis_delta ((c), (f), (r))
+void sis_delta (ph_i16 crew, ph_i16 fuel, ph_i16 ru);   /* game/sis64.c */
 #define DrawLanders() ((void) 0)
 #define DrawCargoStrings(a, b) ((void) 0)
 
