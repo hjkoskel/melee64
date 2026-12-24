@@ -41,7 +41,7 @@ RS_PREV   = 4                       ; offsetof (res_state, prev)
 RS_SWITCHES = 5                     ; offsetof (res_state, switches)
 RS_SW_TIME = 6                      ; offsetof (res_state, sw_time)
 RS_FAST   = 43                      ; offsetof (res_state, fast)
-PRG_ID_COUNT = 6                    ; res64.h
+PRG_ID_COUNT = 7                    ; res64.h
 .ifndef RES_PRGS                    ; the programs named here: MELEE64's
 RES_PRGS = PRG_ID_COUNT             ; res.bin has its 2 (melee, battle),
 .endif                              ; UQM64's resuqm.bin all
@@ -527,6 +527,7 @@ name_2: .byte "starmap"
 name_3: .byte "hyper"
 name_4: .byte "solarsys"
 name_5: .byte "orbit"
+name_6: .byte "comm"
 .endif
 name_end:
 .if RES_PRGS = 2
@@ -535,9 +536,12 @@ name_hi:  .byte >name_0, >name_1
 name_len: .byte name_1 - name_0, name_end - name_1
 .elseif RES_PRGS = PRG_ID_COUNT
 name_lo:  .byte <name_0, <name_1, <name_2, <name_3, <name_4, <name_5
+          .byte <name_6
 name_hi:  .byte >name_0, >name_1, >name_2, >name_3, >name_4, >name_5
+          .byte >name_6
 name_len: .byte name_1 - name_0, name_2 - name_1, name_3 - name_2
-          .byte name_4 - name_3, name_5 - name_4, name_end - name_5
+          .byte name_4 - name_3, name_5 - name_4, name_6 - name_5
+          .byte name_end - name_6
 .else
 .error "RES_PRGS: 2 or PRG_ID_COUNT"
 .endif

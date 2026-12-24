@@ -37,36 +37,6 @@ static const ph_u8 g_race_cost[NUM_RACES] =
 
 #define RUN_AWAY_FUEL_COST (5 * FUEL_TANK_SCALE)
 
-/* InitEncounter: the enemy's ships, attack or converse */
-static ph_u8 meet (void)
-{
-    res_battle *c = &g_res.u.camp;
-    ph_u8 i, t, j;
-
-    if (c->flags & RBF_AUTO)
-        return 1;                   /* (a test: no player) */
-    r64_text_mode ();
-    r64_print_centered (2, "ENCOUNTER", C_WHITE);
-    for (i = 0; i < c->n; ++i)
-    {
-        t = RACE_TYPE (c->race[i]);
-        r64_print (12, (ph_u8) (4 + i), r64_short_names[t], C_LTRED);
-        r64_print_num (23, (ph_u8) (4 + i), c->crew[i] ? c->crew[i]
-                : b64_ship_get (t)->max_crew, 3, C_GREY);
-    }
-    if (c->infinite)
-        r64_print_centered ((ph_u8) (5 + i), "AND MORE, WITHOUT END", C_LTRED);
-    r64_print_centered (21, "FIRE: ATTACK   DOWN: CONVERSE", C_YELLOW);
-    while ((in_joy (1) | in_joy (2)) & (IN_FIRE | IN_DOWN))
-        ;
-    while (!((j = (ph_u8) (in_joy (1) | in_joy (2))) & (IN_FIRE | IN_DOWN)))
-        ;
-    while ((in_joy (1) | in_joy (2)) & (IN_FIRE | IN_DOWN))
-        ;
-    r64_clear ();
-    return (ph_u8) (j & IN_FIRE ? 1 : 0);
-}
-
 static void setup (b64_battle *b, ph_u16 seed)
 {
     res_battle *c = &g_res.u.camp;
@@ -189,7 +159,7 @@ static void end (int result)
 #ifdef __CC65__
 #pragma rodata-name (push, "RHDR")
 #endif
-const camp_ovl_ops camp_ovl = { meet, setup, end };
+const camp_ovl_ops camp_ovl = { setup, end };
 #ifdef __CC65__
 #pragma rodata-name (pop)
 #endif

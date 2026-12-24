@@ -49,12 +49,14 @@ case "$SHOT" in /*) ;; *) SHOT="$(pwd)/$SHOT" ;; esac
 printf 'screenshot "%s" 2\nx\n' "$SHOT" | timeout 5 nc -q 1 127.0.0.1 $PORT >/dev/null 2>&1
 sleep 1
 
+[ -n "$OUT" ] || { echo "vicetrip: HYPER did not log its start"; printf "%s\n" "$R"; exit 1; }
+[ -n "$TRIP_DEBUG" ] && printf "%s\n" "$OUT"
 python3 - "$OUT" <<'PY'
 import re, sys
 b = []
 for m in re.finditer(r">C:[0-9a-f]{4}((?:  ?[0-9a-f]{2})+)", sys.argv[1]):
     b += [int(x, 16) for x in m.group(1).split()]
-names = ["melee", "battle", "starmap", "hyper", "solarsys", "orbit"]
+names = ["melee", "battle", "starmap", "hyper", "solarsys", "orbit", "comm"]
 n = b[5]
 print("vicetrip: %d switches since the boot, the last %s -> %s"
       % (n, names[b[4]], names[b[3]]))
@@ -62,6 +64,8 @@ for k in range(min(n, 8)):
     o = 11 + 4 * k
     a = b[o] | b[o + 1] << 8
     t = b[o + 2] | b[o + 3] << 8
+    if not a and not t:
+        continue                    # (not finished: not on this disk)
     c = (0xFFFF - t) * 65536 + (0xFFFF - a)
     print("vicetrip: switch %d: %.2f s" % (k + 1, c / 985248.0))
 print("vicetrip: the trip went HYPER -> SOLARSYS -> ORBIT -> SOLARSYS -> HYPER"

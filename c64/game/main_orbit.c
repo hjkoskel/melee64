@@ -29,6 +29,7 @@
 #endif
 
 #include "game/res64.h"
+#include "game/campcall64.h"
 #include "game/gstate64.h"
 #include "game/orbit64.h"
 #include "game/grp64.h"
@@ -176,6 +177,20 @@ scan_menu (sys_desc *world)
 }
 #endif
 
+#ifndef OR_RCHK
+static ph_u8 orb_at;                /* g_uqm.in_orbit as it came */
+
+/* to COMM (camp_call), to come back into this orbit */
+static void
+to_comm (ph_u8 conv)
+{
+    bm_off ();
+    grp_park ();
+    g_uqm.in_orbit = orb_at;
+    camp_call (PRG_ID_ORBIT, conv);
+}
+#endif
+
 int
 main (void)
 {
@@ -204,21 +219,52 @@ main (void)
         g_res.prev = PRG_ID_ORBIT;
         res_switch ();
     }
+    orb_at = g_uqm.in_orbit;
     world = orb_load ();
+    if (g_res.battle == RES_BATTLE_CAMP && g_uqm.comm == COMM_STARBASE)
+    {
+        /* back from the starbase: CleanupAfterStarBase, out into the
+         * system (not the orbit again) */
+        camp_back ();
+        SET_GAME_STATE (GLOBAL_FLAGS_AND_DATA, 0);
+        g_uqm.activity &= (ph_u16) ~START_ENCOUNTER;
+        grp_park ();
+        g_res.next = PRG_ID_SOLARSYS;
+        g_res.prev = PRG_ID_ORBIT;
+        res_switch ();
+    }
     orbr_init ((ph_u8) (planetIndex (world) + 1));
     sys_side_hook = side_generate;  /* (LoadPlanet: the scan nodes) */
 
-    sys_enter_orbit (world);
-    while (g_sys.comm != SYS_NO_COMM)
+    if (g_res.battle == RES_BATTLE_CAMP)
     {
-        /* the conversation: its program is to come */
-        orbr_message ("CONVERSATION", "(to come)", 0);
-        wait_fire ();
-        npc_reinit ();              /* (as if its ships were destroyed) */
+        /* back from a conversation (COMM, maybe a battle): the
+         * generator goes on where it asked for it, with the ships
+         * left */
+        sys_orbit_again (world);
+        g_sys.resume = g_uqm.comm_resume;
+        camp_to_npcs ();
         sys_comm_over (world);
+    }
+    else
+        sys_enter_orbit (world);
+    if (g_sys.comm != SYS_NO_COMM)
+    {
+        /* InitCommunication: the COMM program, back here (in this
+         * orbit, the system's groups kept) */
+        camp_from_npcs ();
+        g_uqm.comm_resume = g_sys.resume;
+        to_comm ((ph_u8) g_sys.comm);
     }
     if (g_uqm.activity & START_ENCOUNTER)
     {
+        if (GET_GAME_STATE (GLOBAL_FLAGS_AND_DATA) == 0xFF)
+        {
+            /* the starbase (starcon.c: VisitStarBase) */
+            g_res.u.camp.n = 0;
+            g_res.u.camp.infinite = 0;
+            to_comm (COMM_STARBASE);
+        }
         /* a battle: its program is to come */
         orbr_message ("ENCOUNTER", "(to come)", 0);
         wait_fire ();

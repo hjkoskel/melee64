@@ -15,9 +15,10 @@
  * g_res.u.camp.n to 0 first), race, crew (0: its race's), its captain
  * (NameCaptain: TFB_Random, none of its race's twice) */
 void camp_add (ph_u8 race, ph_u8 crew);     /* (campadd64.c) */
-/* to BATTLE (RunAwayAllowed's flag), back to program back: never
- * returns */
-void camp_call (ph_u8 back);
+/* to COMM, the conversation conv (a CONVERSATION, COMM_SHIPS: the
+ * ships' race's, COMM_STARBASE), and after it, if they fight, to BATTLE
+ * (RunAwayAllowed's flag); then back to program back: never returns */
+void camp_call (ph_u8 back, ph_u8 conv);
 /* 1: back from BATTLE (g_res.u.camp: the ships' crews, 0 destroyed,
  * over, killed), and THRADDASH_BODY_COUNT updated (UninitEncounter);
  * 0: not from a battle */

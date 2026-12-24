@@ -354,6 +354,12 @@ fixed. Everything else belongs to the mode program in RAM.
 
 The VIC stays in bank 3 ($C000–$FFFF) in every program.
 
+*Phase 5:* COMM is a text-mode program: code and data at $0801–$73FF; the
+script overlay at $7400–$B1DF (packed in place, unpacked to its start);
+the screen at $C000 with the ROM's mixed-case characters copied to
+$C800; the disk's save area at $C400–$C6FF; the unpacked text bank at
+$E000–$FDFF; `g_comm_out` (the test's result) at $FF40.
+
 **BATTLE must make room for the resident block.** The block takes about
 3 KB at the top of the program area, where MELEE64's BSS ends today
 ($BE34, with 459 bytes free). The room comes from:
@@ -731,6 +737,16 @@ reductions and how it is checked.
     which phrases are reached, and runs under the sanitizers.
   - `chkdata` checks every bank: each phrase unpacks to UQM's text after
     the C64 mapping of characters.
+- *As built (Phase 5):*
+  - The screen is text only for now: the race's name, the alien's
+    window (rows 2–15, word-wrapped and paged with a `>`), the responses
+    (rows 17–24). The player's chosen line is echoed in grey above the
+    alien's reply. Portraits, animations and music are still to come.
+  - The text is packed per bank with the existing packer (no dictionary
+    or Huffman): 51% (§11, Phase 5 status). A bank is unpacked into
+    $E000 (7,680 bytes), not $D000.
+  - A script and its index and player text fit in one 15,840-byte
+    overlay (the Starbase's is 14,924), so no script was split.
 
 ### 7.10 Starbase
 
@@ -1417,6 +1433,88 @@ over, `test_fuzz` covers the flagship's builds):**
   carried); the IP planet in the arena (`BATTLE_PLANET`); the Sa-Matra
   (Phase 9).
 
+**Phase 5 status (2026-12-24, done, branch `uqm64-phase0`; the exit
+criteria met: every script passes `commwalk`, every race talks in VICE
+as on the host, and encounters lead to dialogue, then battle):**
+
+- **Done:**
+  - **The scripts:** all 27 of UQM's `comm/*/*c.c`, copied from `uqm/`
+    and lightly edited by `tools/mkcommsrc.sh` (`commsrc/`, not in
+    git), compiled unchanged otherwise against the shim
+    `game/commshim/comm64.h` (UQM's names: `NPCPhrase`, `Response`,
+    `construct_response`, `GET/SET_GAME_STATE`, `NPCNumber`,
+    `AddEscortShips`, ...). The runtime shared by the C64 and the host
+    is `game/commglue64.c` (~3.2 KB on the C64).
+  - **`tools/mkcomm.py`:** each script compiled by cc65 and linked as an
+    overlay (`commovl.cfg`, the slot $7400–$B1DF) against COMM's
+    symbols, with its phrase index and the player's text, packed in
+    place: the files `c00`–`c26` (97 KB packed in all).
+  - **`tools/mktext.py`:** the alien's text in banks of up to 7,680
+    bytes (`t<script><bank>`, 81 files), mapped to PETSCII and packed
+    (503 KB → 258 KB).
+  - **The COMM program** (`game/main_comm.c`): the screen (§7.9), the
+    encounter screen ("You have encountered:" with the fleet, Converse
+    or Attack: UQM's `InitEncounter`), and `InitCommunication`'s logic
+    (the race's script, `BATTLE_SEGUE`, the battle or not). It covers
+    `RaceCommunication` (the ships that came with the hand-over, the
+    Chmmr, the Slylandro in a system) and the starbase's visit
+    (`VisitStarBase`: the commander; the Ilwrath that answers the probe,
+    with its battle and the return to COMM).
+  - **The hand-over:** `camp_call (back, conversation)` from HYPER (its
+    encounters, and the Arilou's world in QuasiSpace), SOLARSYS (an IP
+    group met) and ORBIT (a world's conversation, and the starbase).
+    COMM goes to BATTLE when there is a fight, and BATTLE back to the
+    caller. ORBIT keeps its world and the system's groups over the
+    conversation, then resumes the generator where it asked
+    (`sys_orbit_again`, `g_uqm.comm_resume`). After the starbase it
+    goes out into the system (`CleanupAfterStarBase`).
+  - A new game starts with the starbase not yet available, as UQM's
+    does (HYPER had made it available as a stand-in since Phase 2).
+  - The game state gained the SIS's landers, elements, bio data and
+    module costs the scripts read, and `g_uqm.comm`/`comm_step`/
+    `comm_resume`. The captain's name has 5 bits. The group pool is
+    now 832 bytes.
+- **Checks:**
+  - `make commwalk` (`tools/commwalk.c`): every script on the host,
+    under the sanitizers, with fuzzed game state and random responses.
+    It checks phrase ranges, response counts, constructed lengths and
+    turn limits: 2,000 walks a script, 0 errors, 3,191 of 3,451
+    phrases reached.
+  - `make vice-comm` (`tools/vicecomm.py`): a test build of COMM
+    (`COMM_AUTO`) plays every script from a new game, the responses
+    picked by rule, three passes each. A CRC of everything said and
+    offered matches the host's for all 27.
+  - `make vice-camp`, two new routes. `--talk`: SOLARSYS → COMM (the
+    Ilwrath talk, the responses by rule) → BATTLE → SOLARSYS. Its lines
+    are read off COMM's screen. `--starbase`: Earth's orbit → ORBIT →
+    COMM (Commander Hayes's first conversation) → ORBIT → SOLARSYS
+    (outside the orbit, `START_ENCOUNTER` cleared). Both run with no
+    player (`RBF_AUTO`, `RBF_TALK`).
+  - `test_orbit` and `vice-orbit` now take every world's conversation
+    the ORBIT → COMM → ORBIT way (the orbit loaded again, the ships
+    handed back). 19 conversations are reached, and the checksums
+    (`86dc`) did not change.
+- **Found by the checks:**
+  - The Druuge's fuel loop never ended in the walker when the fuzzed
+    fuel was over the capacity: the fuzz keeps within the modules.
+  - `NPCNumber` overflowed its buffer (ASan); the Starbase's date check
+    read index -1 with a month of 0.
+  - `vicecamp.py` had `uqm_game`'s offsets as numbers, which moved: it
+    now asks cc65 for them (`offsetof`). The `ovlc` rule left its
+    directory older than its files, so the D81 was rebuilt every time.
+  - ORBIT cleared its world (`in_orbit`) on loading and had not parked
+    the groups: the way back from COMM would have gone to HYPER.
+  - $D018's bit 0 reads back as 1 (COMM's $02 is $03).
+  - The trip test met a Slylandro probe as soon as it was back in
+    HYPER (UQM's 100% before the starbase), and switched to COMM.
+- **Memory:** COMM 5,684 bytes free below $7400; HYPER 307, SOLARSYS 17,
+  ORBIT 2,672, `battlec` 384 (`campovl64.c`'s encounter screen went to
+  COMM).
+- **Not done:** portraits, animations and the oscilloscope; the races'
+  music; the conversation summary and replay; ORBIT's other encounters
+  (the zap to hyperspace, the last battle); the starbase's menu
+  (Phase 6).
+
 The **first vertical slice** is phases 0–2 + 3 (Sol only) + 5 (Starbase
 only) + 6: start a game, fly in Sol, dock at the starbase, talk to the
 commander, outfit the ship, go to hyperspace. It tests the resident
@@ -1437,12 +1535,21 @@ block, the fast loader and the main mode switches early.
    went to an overlay ("camp", race slot 0, loaded before and after the
    battle); UQM64's BATTLE (`battlec`) has 372 bytes free, SuperMelee's
    2,100. SOLARSYS (19 bytes) and HYPER (311) are now as tight: Phase 5's
-   hooks there must come with savings.
+   hooks there must come with savings. *Phase 5:* the hand-over to COMM
+   cost little, because BATTLE's encounter screen moved to COMM: SOLARSYS
+   17 bytes free, HYPER 307, ORBIT 2,672, `battlec` 384, COMM 5,684
+   (below its overlay at $7400). The next SOLARSYS hook needs savings
+   first.
 2. **Dialogue size.**
    - 563 KB of text is the biggest content. If per-phrase compression
      misses 50%, the text needs another disk side, or rarely heard
      phrases may be shortened (listed in §10).
    - If a script is over 8 KB, split it (§7.9).
+   *Phase 5:* the alien text (503 KB as the C64's text) packs to 258 KB
+   (51%) with the existing packer, in 81 bank files. With the 27 script
+   overlays (97 KB packed) it all fits on the game's D81 (262 files,
+   483 blocks free), so no second image is needed yet. No script needed
+   splitting (§7.9).
 3. **Disk swapping.** Six sides is a lot for a 1541 player. Mitigations:
    - two-drive support;
    - battle ship files copied onto the comm sides;

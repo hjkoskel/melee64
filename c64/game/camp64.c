@@ -158,13 +158,10 @@ void camp_run (void)
         g_game_step_limit = RBF_AUTO_STEPS;
     }
     g_camp = 1;
-    camp_load ();                   /* (meet, camp_setup) */
-    if (CAMP_OVL->meet ())
-    {
-        i = game_battle (&m, 0);
-        camp_load ();
-        CAMP_OVL->end (i);
-    }
+    camp_load ();                   /* (camp_setup) */
+    i = game_battle (&m, 0);
+    camp_load ();
+    CAMP_OVL->end (i);
     r64_print_centered (R64_LOAD_TEXT_ROW, "LOADING", C_GREY);
     g_res.next = g_res.u.camp.back;
     if (g_res.u.camp.over == RB_LOST)

@@ -31,9 +31,7 @@ void camp_take (ph_u8 cur);
 /* the overlay (campovl64.c): the set-up but the first ships, the end */
 typedef struct camp_ovl_ops
 {
-    /* the encounter screen (UQM InitEncounter): 1 attack, 0 converse
-     * (to come, Phase 5: no battle) */
-    ph_u8 (*meet) (void);
+    /* (the encounter screen, UQM's InitEncounter: COMM's, main_comm.c) */
     void (*setup) (b64_battle *b, ph_u16 seed);
     void (*end) (int result);
 } camp_ovl_ops;

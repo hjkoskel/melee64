@@ -48,7 +48,8 @@
 #define PRG_ID_HYPER   3
 #define PRG_ID_SOLARSYS 4
 #define PRG_ID_ORBIT   5
-#define PRG_ID_COUNT   6
+#define PRG_ID_COMM    6            /* a conversation (main_comm.c)    */
+#define PRG_ID_COUNT   7
 
 #define RES_LOG_N  8
 #define RES_TEST_DONE 0xAA
@@ -76,9 +77,12 @@ typedef struct res_battle
 /* res_battle.flags */
 #define RBF_RUN     1               /* running away allowed (UQM
                                      * RunAwayAllowed)                 */
-#define RBF_AUTO    2               /* a test (tools/vicecamp.sh): no
+#define RBF_AUTO    2               /* a test (tools/vicecamp.py): no
                                      * player, the CPU on both sides,
-                                     * RBF_AUTO_STEPS steps at most    */
+                                     * RBF_AUTO_STEPS steps at most;
+                                     * COMM attacks at once            */
+#define RBF_TALK    4               /* (with RBF_AUTO) COMM converses,
+                                     * the responses by rule           */
 #define RBF_AUTO_STEPS 6000
 /* res_battle.over */
 #define RB_NONE     0               /* not fought yet                  */

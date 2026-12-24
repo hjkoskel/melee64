@@ -254,15 +254,15 @@ main (void)
         ev = ss_step (inp);
         if (ev & SE_MEET)
         {
-            /* an encounter: its ships to the battle (to come, Phase 5:
-             * the conversation first), then this system again (the
-             * trip: none, the flight goes on) */
+            /* an encounter: its ships to COMM, the conversation, maybe
+             * the battle, then this system again (the trip: none, the
+             * flight goes on) */
 #ifndef SS_TRIP
             if (ss_meet ())
             {
                 camp_from_npcs ();
                 bm_off ();
-                camp_call (PRG_ID_SOLARSYS);
+                camp_call (PRG_ID_SOLARSYS, COMM_SHIPS);
             }
 #endif
             ss_encounter_end ();

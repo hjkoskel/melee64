@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""mkcomm.py - the dialogue scripts' overlays for the COMM program
+(C64FULLUQMPORT.md section 7.9, game/main_comm.c): each script of
+`test_commwalk --texts` (its id and name) compiled with cc65 from
+commsrc/ (tools/mkcommsrc.sh) and linked (commovl.cfg) for COMM_SLOT
+against the program's labels, then its phrase index and player part
+(tools/mktext.py's x<id>, p<id>) after it, the header's pointers to
+them filled in (game/commrt64.h comm_ovl), and all packed to unpack in
+place: the file c<id> loads to end at COMM_SLOT_END + COMM_MARGIN, its
+load address again in its last two bytes.
+
+usage: test_commwalk --texts CONTENT | mkcomm.py COMM_LBL TEXTDIR OUTDIR
+(run from c64/)
+"""
+import importlib.util
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location(
+    "mktext", os.path.join(HERE, "mktext.py"))
+mt = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mt)
+pk = mt.pk
+
+SLOT = mt.define("COMM_SLOT")
+SLOT_END = mt.define("COMM_SLOT_END")
+MARGIN = mt.define("COMM_MARGIN")
+
+
+# cc65's warnings let through: the speech's branches tools/mkcommsrc.sh
+# turned off (if (0): subtitles only)
+ALLOWED = ("Warning: Unreachable code",)
+
+
+def run(*a):
+    r = subprocess.run(a, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       universal_newlines=True)
+    left = [l for l in r.stdout.splitlines()
+            if l.strip() and not any(w in l for w in ALLOWED)]
+    if r.returncode or left:
+        sys.stderr.write(r.stdout)
+        sys.exit("mkcomm: %s failed" % a[0])
+
+
+def sources():
+    """each init_<name>_comm's file in commsrc/"""
+    out = {}
+    for d in sorted(os.listdir("commsrc")):
+        p = os.path.join("commsrc", d)
+        if not os.path.isdir(p):
+            continue
+        for f in sorted(os.listdir(p)):
+            if f.endswith(".c"):
+                s = open(os.path.join(p, f)).read()
+                for m in re.finditer(r"^(init_\w+_comm)\s*\(", s, re.M):
+                    out[m.group(1)] = os.path.join(p, f)
+    return out
+
+
+def main():
+    if len(sys.argv) != 4:
+        sys.exit(__doc__)
+    lbl, textdir, out = sys.argv[1:]
+    os.makedirs(out, exist_ok=True)
+    obj = os.path.join(out, "obj")
+    os.makedirs(obj, exist_ok=True)
+    run(sys.executable, os.path.join(HERE, "mksyms.py"), lbl,
+        os.path.join(obj, "syms.s"))
+    run("ca65", "-t", "c64", "-o", os.path.join(obj, "syms.o"),
+        os.path.join(obj, "syms.s"))
+    src = sources()
+    total = 0
+    for line in sys.stdin:
+        sid, name, _ = line.split()
+        sid = int(sid)
+        init = "init_%s_comm" % name
+        c = src[init]
+        o = os.path.join(obj, "s%02d" % sid)
+        run("cc65", "-t", "c64", "-Ors", "-Cl", "-I", "game/commshim",
+            "-I", ".", "-I", os.path.dirname(c), "-o", o + ".s", c)
+        run("ca65", "-t", "c64", "-o", o + ".o", o + ".s")
+        with open(o + "h.s", "w") as f:
+            f.write("; %s's overlay header (comm_ovl)\n"
+                    "        .import _%s\n"
+                    "        .segment \"CHDR\"\n"
+                    "        .addr _%s, 0, 0\n" % (name, init, init))
+        run("ca65", "-t", "c64", "-o", o + "h.o", o + "h.s")
+        run("ld65", "-C", "commovl.cfg", "-D", "__SLOT__=0x%04X" % SLOT,
+            "-D", "__SLOTEND__=0x%04X" % SLOT_END, "-m", o + ".map",
+            "-o", o + ".bin", o + "h.o", o + ".o",
+            os.path.join(obj, "syms.o"), "c64.lib")
+        code = bytearray(open(o + ".bin", "rb").read())
+        index = open(os.path.join(textdir, "x%02d" % sid), "rb").read()
+        player = open(os.path.join(textdir, "p%02d" % sid), "rb").read()
+        ia = SLOT + len(code)
+        pa = ia + len(index)
+        code[2:4] = bytes((ia & 255, ia >> 8))
+        code[4:6] = bytes((pa & 255, pa >> 8))
+        data = bytes(code) + index + player
+        if SLOT + len(data) > SLOT_END:
+            sys.exit("mkcomm: %s: %d bytes, over the slot's %d"
+                     % (name, len(data), SLOT_END - SLOT))
+        f = mt.pack_in_place(data, SLOT, SLOT_END + MARGIN)
+        with open(os.path.join(out, "c%02d" % sid), "wb") as g:
+            g.write(f)
+        total += len(f) - 2
+        print("%2d %-12s code %5d index %4d player %4d: %5d of %d bytes, "
+              "packed %5d" % (sid, name, len(code), len(index), len(player),
+                              len(data), SLOT_END - SLOT, len(f) - 2))
+    print("mkcomm: %d bytes packed" % total)
+
+
+if __name__ == "__main__":
+    main()

@@ -169,6 +169,7 @@ ovl: battle.prg $(OVL_DEP)
 # the campaign's BATTLE's (UQM64): with the campaign overlay "camp"
 ovlc: battlec.prg $(OVL_DEP)
 	sh tools/mkovl.sh battlec.lbl ovlc
+	@touch $@                   # (a directory: its files rewritten)
 
 # the game, then per ship its sprites (S<nn>) and race code (R<nn>A/B)
 # the release program packed (tools/pack.py: 151 -> 89 blocks, so it
@@ -476,7 +477,7 @@ ssovl_t/ssfl1: solarsys_t.prg $(SS_OVL_DEP)
 OR_SRC      = game/orbit64.c game/orbr64.c game/side64.c game/ipdraw64.c game/ip64.c \
               $(SYS_SRC)
 ORBIT_SRC   = game/main_orbit.c $(OR_SRC) game/physics64.c game/bitmap64.c \
-              game/input_c64.c \
+              game/input_c64.c game/campcall64.c game/campsys64.c \
               $(filter-out game/gnew64.c,$(GSTATE_SRC)) \
               game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
               game/keys_c64.s game/kbd_c64.s game/bm_c64.s game/rand_c64.s \
@@ -574,6 +575,10 @@ uqmbss.prg: game/boot_c64.s resuqm.bin drive81.bin boot.cfg tools/aslink.sh
 	$(ASLINK) boot.cfg $@ game/boot_c64.s -D FIRST_PRG=4 -D DRIVE=1581 -D UQM=1
 uqmbor.prg: game/boot_c64.s resuqm.bin drive81.bin boot.cfg tools/aslink.sh
 	$(ASLINK) boot.cfg $@ game/boot_c64.s -D FIRST_PRG=5 -D DRIVE=1581 -D UQM=1
+uqmbcm.prg: game/boot_c64.s resuqm.bin drive81.bin boot.cfg tools/aslink.sh
+	$(ASLINK) boot.cfg $@ game/boot_c64.s -D FIRST_PRG=6 -D DRIVE=1581 -D UQM=1
+uqmbcmp.prg: uqmbcm.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
+	$(PYTHON) tools/pack.py uqmbcm.prg $@
 uqmbssp.prg: uqmbss.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
 	$(PYTHON) tools/pack.py uqmbss.prg $@
 uqmborp.prg: uqmbor.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
@@ -586,12 +591,15 @@ UQM_PRGS = hyper=hyper.pk hyspr=hyper_spr.prg hyhi=hyper_hi.prg \
            starmap=starmap.pk solarsys=solarsys.pk orbit=orbit.pk \
            $(SS_OVLS) $(OR_OVLS)
 # (and BATTLE: battlec, the campaign's battles, with all 26 ships' files
-# and the campaign overlay, ovlc/: tools/mkd81.sh BATTLE_OVL)
+# and the campaign overlay, ovlc/: tools/mkd81.sh BATTLE_OVL; COMM, the
+# dialogue, with its scripts' overlays, commovl/, and its text, commtext/)
 uqm64.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg starmap.pk \
            solarsys.pk ssovl/ssfl1 orbit.pk orovl/ssgen1 battlec.pk ovlc \
-           tools/mkd81.sh
+           comm.pk commovl/stamp commtext/stamp tools/mkd81.sh
 	BATTLE_OVL=ovlc sh tools/mkd81.sh $@ uqmbootp.prg $(UQM_PRGS) \
-	    battle=battlec.pk
+	    battle=battlec.pk comm=comm.pk \
+	    $(foreach f,$(wildcard commovl/c??),$(notdir $(f))=$(f)) \
+	    $(foreach f,$(wildcard commtext/t???),$(notdir $(f))=$(f))
 uqm64: uqm64.d81
 uqm64_t.d81: uqmbsmp.prg starmap_t.pk tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmbsmp.prg starmap=starmap_t.pk
@@ -636,6 +644,8 @@ vice-trip: uqm64_trip.d81
 vice-camp: uqm64.d81
 	$(PYTHON) tools/vicecamp.py uqm64.d81 solarsys.lbl
 	$(PYTHON) tools/vicecamp.py --solo uqm64.d81 solarsys.lbl
+	$(PYTHON) tools/vicecamp.py --talk uqm64.d81 solarsys.lbl
+	$(PYTHON) tools/vicecamp.py --starbase uqm64.d81 solarsys.lbl
 
 # the flight's and the orbit's checks (vice-solarsys, vice-orbit)
 uqm64_s.d81: uqmbssp.prg solarsys_t.pk solarsys_t.ent.prg ssovl_t/ssfl1 \
@@ -646,6 +656,19 @@ uqm64_s.d81: uqmbssp.prg solarsys_t.pk solarsys_t.ent.prg ssovl_t/ssfl1 \
 uqm64_o.d81: uqmborp.prg orbit_t.pk orovl_t/ssgen1 tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmborp.prg orbit=orbit_t.pk \
 	    $(subst orovl/,orovl_t/,$(OR_OVLS))
+
+# the dialogue's check (make vice-comm): COMM_AUTO's program, its
+# overlays and the text
+uqm64_c.d81: uqmbcmp.prg comm_t.pk commovl_t/stamp commtext/stamp \
+             tools/mkd81.sh
+	sh tools/mkd81.sh $@ uqmbcmp.prg comm=comm_t.pk \
+	    $(foreach f,$(wildcard commovl_t/c??),$(notdir $(f))=$(f)) \
+	    $(foreach f,$(wildcard commtext/t???),$(notdir $(f))=$(f))
+
+# C64: each dialogue script by rule (COMM_AUTO), against the host's
+vice-comm: uqm64_c.d81 test_commwalk
+	$(PYTHON) tools/vicecomm.py uqm64_c.d81 comm_t.lbl ./test_commwalk \
+	    $(UQM_DIR)/content
 
 run-uqm64: uqm64.d81
 	x64sc -pal -drive8type 1581 -autostart uqm64.d81
@@ -828,6 +851,7 @@ SSTEST_C    = game/ip64.c game/ipdraw64.c game/bitmap64.c game/stars64.c \
 SSTEST_SRC  = test_solarsys.c game/sstest64.c game/ss64.c game/ipgrp64.c game/ssr64.c \
               game/grpinit64.c $(SSTEST_C)
 ORTEST_SRC  = test_orbit.c game/ortest64.c game/orbit64.c game/orbr64.c game/side64.c \
+              game/campsys64.c game/campcall64.c \
               $(SSTEST_C)
 test_solarsys: $(SSTEST_SRC) $(GAME_HDR) $(SS_DATA)
 	$(CC) $(C89FLAGS) -DSS_NO_EVENTS -o $@ $(SSTEST_SRC)
@@ -849,6 +873,76 @@ uqm-test: evexpect test_starmap test_hyper test_solarsys test_orbit \
 	./test_solarsys | tail -1
 	./test_orbit | tail -1
 
+# --- the dialogue (Phase 5, C64FULLUQMPORT.md section 7.9) ---------------
+#
+#   make commwalk       host: each of UQM's 27 dialogue scripts (copied
+#                       from ../uqm into commsrc/ by tools/mkcommsrc.sh,
+#                       built against game/commshim) walked with fuzzed
+#                       games and random responses on the C64's runtime
+#                       (game/commglue64.c), under the sanitizers:
+#                       every phrase in its text, every talk ends
+COMM_HDR    = game/commrt64.h game/commshim/comm64.h
+COMM_SHIM   = -Igame/commshim -I.
+COMMWALK_N  = 2000
+commsrc/stamp: tools/mkcommsrc.sh
+	rm -rf commsrc
+	sh tools/mkcommsrc.sh $(UQM_DIR)/src/uqm/comm commsrc
+	@touch $@
+# (the scripts are UQM's C99; built in commsrc/, one object each)
+commsrc/scripts.a: commsrc/stamp $(COMM_HDR) game/gstate64.h data/state64.h
+	rm -f commsrc/*.o $@
+	cd commsrc && $(CC) -std=gnu99 -w -g -O1 \
+	    -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+	    -I../game/commshim -I.. -c */*.c
+	ar rcs $@ commsrc/*.o
+test_commwalk: tools/commwalk.c game/commglue64.c $(GSTATE_SRC) \
+               commsrc/scripts.a $(COMM_HDR) $(GAME_HDR)
+	$(CC) $(SANFLAGS) -pedantic-errors -Wall -Wextra $(COMM_SHIM) -o $@ \
+	    tools/commwalk.c game/commglue64.c $(GSTATE_SRC) commsrc/scripts.a
+commwalk: test_commwalk
+	ASAN_OPTIONS=detect_leaks=0 ./test_commwalk $(UQM_DIR)/content \
+	    $(COMMWALK_N)
+
+# the COMM program (game/main_comm.c): text mode, the script an overlay
+# (commovl/c<id>: tools/mkcomm.py), the alien's words in banks
+# (commtext/t<id><b>: tools/mktext.py); comm_t (COMM_AUTO): every
+# script by rule, its checksums against the host's (make vice-comm)
+COMM_PRG_SRC = game/main_comm.c game/commglue64.c game/campcall64.c \
+              game/campadd64.c game/input_c64.c \
+              $(filter-out game/gnew64.c,$(GSTATE_SRC)) \
+              game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
+              game/keys_c64.s game/kbd_c64.s game/rand_c64.s \
+              game/disk_c64.s game/sqrt_c64.s game/unpk_c64.s
+COMM_FLAGS  = -DPRG_COMM $(COMM_SHIM) --asm-include-dir game \
+              --asm-define NO_BATTLE --asm-define NO_MUSIC \
+              --asm-define RESIDENT
+comm.prg: $(COMM_PRG_SRC) $(COMM_HDR) $(GAME_HDR) $(UQM_DATA) prg.cfg
+	$(CL65) $(PRG_FLAGS) $(COMM_FLAGS) -Wl -D,__HIMEM__=0x7400 \
+	    -m comm.map -Ln comm.lbl -o $@ $(COMM_PRG_SRC)
+	@rm -f game/*.o *.o
+	@$(PYTHON) tools/prginfo.py $@ comm.map 0x7400
+comm_t.prg: $(COMM_PRG_SRC) game/gnew64.c $(COMM_HDR) $(GAME_HDR) \
+            $(UQM_DATA) prg.cfg
+	$(CL65) $(PRG_FLAGS) $(COMM_FLAGS) -DCOMM_AUTO -Wl -D,__HIMEM__=0x7400 \
+	    -m comm_t.map -Ln comm_t.lbl -o $@ $(COMM_PRG_SRC) game/gnew64.c
+	@rm -f game/*.o *.o
+	@$(PYTHON) tools/prginfo.py $@ comm_t.map 0x7400
+# the text (from ../uqm; slow: some 45 s)
+commtext/stamp: tools/mktext.py tools/pack.py game/commrt64.h | test_commwalk
+	rm -rf commtext
+	./test_commwalk --texts $(UQM_DIR)/content | $(PYTHON) tools/mktext.py commtext
+	@touch $@
+commovl/stamp: comm.prg commtext/stamp commsrc/stamp tools/mkcomm.py \
+               commovl.cfg tools/mksyms.py
+	./test_commwalk --texts $(UQM_DIR)/content | \
+	    $(PYTHON) tools/mkcomm.py comm.lbl commtext commovl
+	@touch $@
+commovl_t/stamp: comm_t.prg commtext/stamp commsrc/stamp tools/mkcomm.py \
+                 commovl.cfg tools/mksyms.py
+	./test_commwalk --texts $(UQM_DIR)/content | \
+	    $(PYTHON) tools/mkcomm.py comm_t.lbl commtext commovl_t
+	@touch $@
+
 uqm-data:
 	$(PYTHON) tools/mkstate.py $(UQM_DIR) data/state64.h --check
 	$(PYTHON) tools/mkstars.py $(UQM_DIR) data/stars64.h
@@ -867,7 +961,8 @@ font:
 
 clean:
 	rm -f *.prg.hi *.prg.ent
-	rm -rf $(SAN_DIR)
+	rm -rf $(SAN_DIR) commsrc commtext commovl commovl_t
+	rm -f comm.prg comm.pk comm.map comm.lbl comm_t.prg comm_t.pk comm_t.map comm_t.lbl uqmbcm.prg uqmbcmp.prg uqm64_c.d81
 	rm -f res.bin resuqm.bin res.o drive.bin drive81.bin boot.prg bootp.prg melee.prg battle.prg melee.pk battle.pk battlec.prg battlec.pk \
 	      melee.map melee.lbl battle.map battle.lbl battlec.map battlec.lbl melee_t.* battle_t.* \
 	      melee64_switch.d64 vice_switch.png
@@ -880,7 +975,7 @@ clean:
 	      ev_*.uqm ev_*.port ev_now.txt evscen.h evtest.prg evtest.map \
 	      evtest.lbl
 	rm -rf ovl_switch
-	rm -f viciitest test_physics test_menu test_fuzz test_camp game_main_host test_pipeline \
+	rm -f viciitest test_physics test_menu test_fuzz test_camp test_commwalk game_main_host test_pipeline \
 	      vicshow vicdump melee64.prg melee64p.prg melee64_*p.prg melee64_perf.prg melee64.map melee64.lbl \
 	      melee64_perf.map melee64_perf.lbl \
 	      melee64_fps.prg melee64_fps.map melee64_fps.lbl \
@@ -895,7 +990,7 @@ clean:
 .PHONY: all test prg prgs ovl d64 vice-switch vice-switch-kernal run vice-test vice-bench vice-fps vice-rchk vice-race vice-race-rchk gfx font music digi pics clean c64check \
         fuzz chkasm chkdata sanitize vice-pack uqm64 run-uqm64 evcheck evexpect \
         vice-ev vice-starmap vice-starmap-prof vice-hyper vice-hyper-speed \
-        vice-hyper-prof         uqm-test uqm-data
+        vice-hyper-prof         uqm-test uqm-data commwalk vice-comm
 
 # music (melee64port.md section 10): tools/mod2sid.py
 music:

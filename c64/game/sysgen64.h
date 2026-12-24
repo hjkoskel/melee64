@@ -159,6 +159,10 @@ void sys_moons (sys_desc *planet);
  * when it is over, sys_comm_over */
 void sys_enter_orbit (sys_desc *world);
 void sys_comm_over (sys_desc *world);
+/* back in orbit after the conversation (the COMM program): all of
+ * sys_enter_orbit but the generator's orbital (); then g_sys.resume and
+ * the ships left, and sys_comm_over */
+void sys_orbit_again (sys_desc *world);
 
 /* --- what the generators use ------------------------------------------- */
 

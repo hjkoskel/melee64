@@ -349,4 +349,5 @@ def main():
                       100.0 * os.path.getsize(dst) / len(prg)))
 
 
-main()
+if __name__ == "__main__":
+    main()

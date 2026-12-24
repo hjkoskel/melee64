@@ -21,6 +21,14 @@
 #pragma rodata-name ("ENTDATA")
 #endif
 
+/* GLOBAL (ModuleCost) as a new game has them (InitGameStructures:
+ * cost / MODULE_COST_SCALE); the others 0, not for sale yet */
+static const ph_u8 module_cost[20] =
+{
+    10, 10, 10, 40, 15, 10, 0, 40, 0, 40, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0
+};
+
 /* InitGroupInfo (TRUE): the group pool's random header, empty (its 4
  * bytes 0, game/grp64.h), no star; the defined file's byte 0 (offset
  * 0 is the random file's) */
@@ -72,6 +80,8 @@ uqm_new_game (void)
     g_uqm.activity = IN_INTERPLANETARY | START_INTERPLANETARY;
     g_uqm.crew_cost = 3;
     g_uqm.fuel_cost = 20;
+    g_uqm.landers = 1;
+    memcpy (g_uqm.module_cost, module_cost, sizeof module_cost);
     ActivateStarShip (HUMAN_SHIP, SET_ALLIED);
     g_uqm.log_x = UNIVERSE_TO_LOGX (1752);      /* SOL_X, SOL_Y */
     g_uqm.log_y = UNIVERSE_TO_LOGY (1450);

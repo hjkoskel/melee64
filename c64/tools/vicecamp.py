@@ -28,7 +28,14 @@ or equal (CrewEnlisted + 1 is the crew).
 --strong: no escorts against 3 Ilwrath of full crew (most often a loss:
 for now a new game, HYPER to SOLARSYS, the result not taken).
 
-usage: tools/vicecamp.py [--solo|--strong] D81 SOLARSYS_LBL [SHOT.png]
+--comm: the hand-over goes to COMM, as SOLARSYS's camp_call makes it
+(g_uqm.comm COMM_SHIPS): COMM, a test's (RBF_AUTO), attacks at once and
+goes to BATTLE.  --talk: COMM converses with the Ilwrath first (RBF_TALK:
+the responses by rule; they stay hostile), then the battle.  A shot of
+COMM's screen is taken as it talks (SHOT_comm.png).
+
+usage: tools/vicecamp.py [--solo|--strong] [--comm|--talk] D81
+                         SOLARSYS_LBL [SHOT.png]
 (run from c64/)
 """
 import os
@@ -42,12 +49,100 @@ PORT = int(os.environ.get("CAMP_PORT", "6512"))
 RES_STATE = 0xB680
 RES_GAME = 0xB6E0
 RES_SWITCH = 0xB200
-# offsets (cc65's layout: game/res64.h, game/gstate64.h)
-RS_NEXT, RS_PREV, RS_U, RS_GAME_OK, RS_BATTLE = 3, 4, 45, 93, 94
-RB_BACK, RB_FLAGS, RB_OVER, RB_KILLED = 44, 45, 46, 47
-UG_N_ESCORTS, UG_ESC_RACE, UG_ESC_CREW, UG_RES_UNITS = 2304, 2305, 2317, 2329
-UG_CREW, UG_FUEL, UG_MODULES = 788, 790, 844
 STUB = 0xFFC0                       # SOLARSYS's TOPRAM, free past $FFBF
+
+
+def watch_comm(shot, done, limit=120):
+    """COMM's text screen ($C000) as it runs, until done(res_state): the
+    alien's lines seen (rows 2-15; the responses are picked at once); a
+    shot (SHOT_comm.png, if shot) of the first screen with three lines"""
+    seen, shot_c, t2, slow = [], None, time.time(), False
+    while time.time() - t2 < limit:
+        time.sleep(0.25)
+        s = connect()
+        r = mem(s, RES_STATE, 96)
+        if len(r) == 96 and done(r):
+            if slow:
+                cmd(s, "warp on")
+            cmd(s, "x")
+            break
+        # COMM (started, its loading included) at the C64's pace: the
+        # pages seen
+        if (len(r) == 96 and r[RS_NEXT] == 6) != slow:
+            slow = not slow
+            cmd(s, "warp %s" % ("off" if slow else "on"))
+        d018 = mem(s, 0xD018, 1)           # (bit 0 reads 1)
+        d011 = mem(s, 0xD011, 1)
+        if os.environ.get("CAMP_DEBUG") and len(r) == 96:
+            pc = re.search(r"\.;([0-9a-f]{4})", cmd(s, "r"))
+            print("vicecamp: %5.1f s: next %d prev %d d018 %s d011 %s pc %s"
+                  % (time.time() - t2, r[RS_NEXT], r[RS_PREV], d018, d011,
+                     pc.group(1) if pc else "?"))
+        if not d018 or d018[0] & 0xFE != 0x02 or not d011 \
+                or d011[0] & 0x30 != 0x10:  # (not COMM's text screen)
+            cmd(s, "x")
+            continue
+        rows = screen_rows(mem(s, 0xC000, 1000))
+        for ln in rows[2:16]:
+            if ln and ln not in seen:
+                seen.append(ln)
+        if shot and shot_c is None and sum(1 for ln in rows[2:16] if ln) >= 3:
+            shot_c = re.sub(r"\.png$", "", shot) + "_comm.png"
+            cmd(s, 'screenshot "%s" 2' % shot_c)
+        cmd(s, "x")
+    print("vicecamp: COMM's lines: %d%s" % (len(seen), "".join(
+        "\n    | " + ln for ln in seen[:14])))
+    return seen
+
+
+def screen_rows(b):
+    """the 25 rows of a text screen's codes (the mixed-case set), as
+    text (blanks stripped)"""
+    out = []
+    for y in range(25):
+        t = ""
+        for c in b[y * 40:y * 40 + 40]:
+            c &= 0x7F
+            t += chr(c + 96) if 1 <= c <= 26 else chr(c) if 32 <= c < 64 \
+                else chr(c) if 65 <= c <= 90 else "@" if c == 0 else "?"
+        out.append(t.rstrip())
+    return out
+
+
+def offsets(fields):
+    """cc65's offsetof of each "struct.field" (game/res64.h,
+    game/gstate64.h): compiled, not copied (a layout's change moves
+    them)"""
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        c = os.path.join(d, "off.c")
+        with open(c, "w") as f:
+            f.write('#include <stddef.h>\n#include "game/gstate64.h"\n'
+                    '#include "game/res64.h"\nconst unsigned o[] = {\n')
+            for fl in fields:
+                t, m = fl.split(".")
+                f.write("offsetof (%s, %s),\n" % (t, m))
+            f.write("0 };\n")
+        subprocess.run(["cc65", "-t", "c64", "-I.", "-o",
+                        os.path.join(d, "off.s"), c], check=True)
+        words = re.findall(r"\.word\s+\$([0-9A-Fa-f]+)",
+                           open(os.path.join(d, "off.s")).read())
+    return [int(w, 16) for w in words[:len(fields)]]
+
+
+(RS_NEXT, RS_PREV, RS_U, RS_GAME_OK, RS_BATTLE, UG_N_ESCORTS, UG_ESC_RACE,
+ UG_ESC_CREW, UG_RES_UNITS, UG_CREW, UG_FUEL, UG_MODULES, UG_COMM) = offsets(
+    ["res_state.next", "res_state.prev", "res_state.u", "res_state.game_ok",
+     "res_state.battle", "uqm_game.n_escorts", "uqm_game.escort_race",
+     "uqm_game.escort_crew", "uqm_game.res_units", "uqm_game.crew_enlisted",
+     "uqm_game.fuel", "uqm_game.module_slots", "uqm_game.comm"])
+(UG_ACTIVITY, UG_IP_X, UG_IP_PLANET, UG_IN_ORBIT) = offsets(
+    ["uqm_game.activity", "uqm_game.ip_x", "uqm_game.ip_planet",
+     "uqm_game.in_orbit"])
+START_ENCOUNTER = 0x0400
+(RB_BACK, RB_FLAGS, RB_OVER, RB_KILLED) = offsets(
+    ["res_battle.back", "res_battle.flags", "res_battle.over",
+     "res_battle.killed"])
 
 ILWRATH = 14
 SHIP_COST_ILWRATH = 1000
@@ -159,6 +254,61 @@ def after(lbl, addr):
     return best
 
 
+def starbase_route(s, at, lbl, shot):
+    """--starbase: into Earth's orbit as SOLARSYS goes (ss_save, the
+    world in g_uqm.in_orbit), ORBIT (Sol's generator: the starbase),
+    COMM (the commander, no player: RBF_AUTO | RBF_TALK), back out of
+    ORBIT into SOLARSYS"""
+    g = RES_GAME
+    ss_save = label(lbl, "_ss_save")
+    bm_off = label(lbl, "_bm_off")
+    poke(s, RES_STATE + RS_U + RB_FLAGS, [6])
+    poke(s, RES_STATE + RS_BATTLE, [0])
+    poke(s, RES_STATE + RS_NEXT, [5, 4])
+    ip_pl, in_or = g + UG_IP_PLANET, g + UG_IN_ORBIT
+    stub = [0x20, ss_save & 255, ss_save >> 8,
+            0xA9, 3, 0x8D, ip_pl & 255, ip_pl >> 8,       # Earth
+            0xA9, 2, 0x8D, in_or & 255, in_or >> 8,       # its moon 1
+            0x20, bm_off & 255, bm_off >> 8,
+            0x4C, RES_SWITCH & 255, RES_SWITCH >> 8]
+    poke(s, STUB, stub)
+    poke(s, at, [0x20, STUB & 255, STUB >> 8])
+    cmd(s, "x")
+    t1 = time.time()
+    seen = watch_comm(shot, lambda r: r[RS_NEXT] == 4 and r[RS_PREV] == 5
+                      and r[RS_GAME_OK], limit=300)
+    s = connect()
+    r = mem(s, RES_STATE, 96)
+    act = mem(s, g + UG_ACTIVITY, 2)
+    orb = mem(s, g + UG_IN_ORBIT, 1)
+    cmd(s, "x")
+    print("vicecamp: back in %d s (warp): next %d prev %d battle %d,"
+          " activity %04x, in_orbit %d" % (time.time() - t1, r[RS_NEXT],
+                                           r[RS_PREV], r[RS_BATTLE],
+                                           act[0] | act[1] << 8, orb[0]))
+    bad = 0
+    for ok, what in ((len(seen) >= 3, "no conversation seen"),
+                     (r[RS_NEXT] == 4 and r[RS_PREV] == 5,
+                      "not back in SOLARSYS from ORBIT"),
+                     (r[RS_BATTLE] == 0, "the hand-over not taken"),
+                     (not (act[0] | act[1] << 8) & START_ENCOUNTER,
+                      "START_ENCOUNTER left"),
+                     (orb[0] == 0, "still in orbit")):
+        if not ok:
+            print("vicecamp: FAIL: " + what)
+            bad += 1
+    # SOLARSYS flies on (its main loop reached again): a shot
+    time.sleep(8)
+    s = connect()
+    pc = re.search(r"\.;([0-9a-f]{4})", cmd(s, "r"))
+    pc = int(pc.group(1), 16) if pc else 0
+    cmd(s, 'screenshot "%s" 2' % shot)
+    cmd(s, "x")
+    print("vicecamp: SOLARSYS after 8 s: pc %04x" % pc)
+    print("vicecamp: %s" % ("FAILED" if bad else "all checks passed"))
+    return bad
+
+
 def main():
     args = sys.argv[1:]
     strong = "--strong" in args
@@ -167,6 +317,15 @@ def main():
     solo = "--solo" in args or strong
     if "--solo" in args:
         args.remove("--solo")
+    talk = "--talk" in args
+    if talk:
+        args.remove("--talk")
+    comm = "--comm" in args or talk
+    if "--comm" in args:
+        args.remove("--comm")
+    starbase = "--starbase" in args
+    if starbase:
+        args.remove("--starbase")
     d81, lbl = args[0], args[1]
     shot = os.path.abspath(args[2] if len(args) > 2 else "camp.png")
     main_lo = label(lbl, "_main")
@@ -181,6 +340,7 @@ def main():
          "ip4://127.0.0.1:%d" % PORT, "-autostart", d81],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     bad = 0
+    talk_bad = 0
     try:
         # SOLARSYS (4) started by HYPER (3), its game made
         t0 = time.time()
@@ -209,9 +369,12 @@ def main():
         print("vicecamp: SOLARSYS flying after %d s (warp)"
               % (time.time() - t0))
 
+        g = RES_GAME
+        if starbase:
+            return starbase_route(s, at, lbl, shot)
+
         # the game: 2 escorts more (a Spathi, an Arilou), the flagship's
         # build, 60 crew
-        g = RES_GAME
         poke(s, g + UG_N_ESCORTS, [0 if solo else 3])
         poke(s, g + UG_ESC_RACE + 1, [6, 0])
         poke(s, g + UG_ESC_CREW + 1, [30, 6])
@@ -233,10 +396,16 @@ def main():
         en_crew = [0, 0, 0] if strong else [5, 5] if solo else [0, 0, 5]
         camp = [n_en, 0] + [ILWRATH] * n_en + [0] * (14 - n_en) + en_crew \
             + [0] * (14 - n_en) + [5, 6, 7][:n_en] + [0] * (14 - n_en) \
-            + [4, 2, 0xEE, 0xEE]
+            + [4, 6 if talk else 2, 0xEE, 0xEE]
         poke(s, u, camp)
-        poke(s, RES_STATE + RS_BATTLE, [2])
-        poke(s, RES_STATE + RS_NEXT, [1, 4])
+        if comm:
+            # camp_call (PRG_ID_SOLARSYS, COMM_SHIPS): to COMM
+            poke(s, g + UG_COMM, [0xFF])
+            poke(s, RES_STATE + RS_BATTLE, [0])
+            poke(s, RES_STATE + RS_NEXT, [6, 4])
+        else:
+            poke(s, RES_STATE + RS_BATTLE, [2])
+            poke(s, RES_STATE + RS_NEXT, [1, 4])
         # main_solarsys.c's meeting: ss_keep, bm_off, then the switch
         poke(s, STUB, [0x20, ss_keep & 255, ss_keep >> 8,
                        0x20, bm_off & 255, bm_off >> 8,
@@ -246,6 +415,12 @@ def main():
         t1 = time.time()
         shot_mid = re.sub(r"\.png$", "", shot) + "_mid.png"
         mid = False
+        if comm:
+            seen = watch_comm(shot if talk else None,
+                              lambda r: r[RS_NEXT] != 6)
+            if talk and len(seen) < 3:
+                print("vicecamp: FAIL: no conversation seen")
+                talk_bad = 1
 
         # back in SOLARSYS (prev BATTLE, 1), which took the result
         last = None
@@ -315,7 +490,7 @@ def main():
             check(n_esc <= (0 if solo else 3), "the escorts")
             for i in range(n_esc):
                 check(esc[n_esc + i] & 0x3F, "an escort left with no crew")
-        bad = global_bad[0]
+        bad = global_bad[0] + talk_bad
 
         # SOLARSYS flies on: a screenshot after a while
         time.sleep(5)

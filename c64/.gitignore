@@ -24,6 +24,11 @@
 # tools/raceprof.sh's in ovl_rprof/); they are on the d64
 /ovl/
 /ovlc/
+# the dialogue's script overlays and text (make commovl/stamp,
+# commtext/stamp; on uqm64.d81)
+/commovl/
+/commovl_t/
+/commtext/
 /ovl_*/
 # the benchmarks' disks (vice-bench, vice-fps, vice-rchk, vice-race,
 # tools/raceprof.sh)
@@ -35,6 +40,9 @@
 /test_menu
 /test_fuzz
 /test_camp
+/test_commwalk
+# the dialogue scripts, copied from ../uqm (make commwalk)
+/commsrc/
 /test_pipeline
 /game_main_host
 /vicshow

@@ -110,8 +110,9 @@ sys_load_planet (void)
         sys_side_hook (orb_world);
 }
 
+/* sys_enter_orbit but the generator */
 void
-sys_enter_orbit (sys_desc *world)
+sys_orbit_again (sys_desc *world)
 {
     orb_world = world;
     memset (&g_sys.info, 0, sizeof g_sys.info);
@@ -124,6 +125,12 @@ sys_enter_orbit (sys_desc *world)
     g_sys.comm = SYS_NO_COMM;
     g_sys.resume = 0;
     g_sys.shown = g_sys.shown_index = 0;
+}
+
+void
+sys_enter_orbit (sys_desc *world)
+{
+    sys_orbit_again (world);
     g_sys.gen->orbital (world);
 }
 

@@ -197,7 +197,8 @@ typedef struct enc64
 
 /* the battle groups' pool (game/grp64.h): what the shared state has
  * room for (gstate64.c checks it on the C64) */
-#define GRP_POOL 896
+#define GRP_POOL 832                /* (syscheck's peak: 700; 896 until
+                                     * the SIS's cargo came, Phase 5)   */
 
 /* --- the shared state ---------------------------------------------- */
 
@@ -293,19 +294,39 @@ typedef struct uqm_game
     ph_u8 escort_race[MAX_BUILT_SHIPS];
     ph_u8 escort_crew[MAX_BUILT_SHIPS];
     ph_u32 res_units;
+
+    /* the SIS's cargo and the modules' prices (UQM's SIS_STATE and
+     * GLOBAL; the dialogue scripts change them, game/commshim) */
+    ph_u8 landers;                  /* GLOBAL_SIS (NumLanders)          */
+    ph_u16 elements[8];             /* GLOBAL_SIS (ElementAmounts)      */
+    ph_u16 element_mass;            /* GLOBAL_SIS (TotalElementMass)    */
+    ph_u16 bio_mass;                /* GLOBAL_SIS (TotalBioMass)        */
+    ph_u8 module_cost[20];          /* GLOBAL (ModuleCost): NUM_MODULES */
+
+    /* the conversation the COMM program is to hold (main_comm.c; its
+     * ships in g_res.u.camp, the program to go back to camp.back) */
+    ph_u8 comm;                     /* a CONVERSATION, or COMM_*       */
+    ph_u8 comm_step;                /* a visit's part (COMM_STARBASE)  */
+    ph_u8 comm_resume;              /* ORBIT's g_sys.resume, kept      */
 } uqm_game;
+
+#define COMM_SHIPS    0xFF          /* the first ship's race's
+                                     * (RaceCommunication)             */
+#define COMM_STARBASE 0xFE          /* VisitStarBase                   */
 
 /* escort i: its race (a *_SHIP index, 0..22: 5 bits), its crew_level
  * (at most MAX_CREW_SIZE 42: 6 bits) and its captains_name_index (less
- * NAME_OFFSET: 4 bits, the race byte's top 3 and the crew byte's top
- * one); esc_set writes all three */
+ * NAME_OFFSET: 5 bits, the race byte's top 3 and the crew byte's top
+ * two; 0..15 the race's names, 16 Fwiffo, spathic.c); esc_set writes
+ * all three */
 #define ESC_RACE(i) ((ph_u8) (g_uqm.escort_race[i] & 0x1F))
 #define ESC_CREW(i) ((ph_u8) (g_uqm.escort_crew[i] & 0x3F))
 #define ESC_NAME(i) ((ph_u8) ((g_uqm.escort_race[i] >> 5 \
-        | (g_uqm.escort_crew[i] & 0x80) >> 4) + 5))     /* + NAME_OFFSET */
+        | (g_uqm.escort_crew[i] & 0x80) >> 4 \
+        | (g_uqm.escort_crew[i] & 0x40) >> 2) + 5))     /* + NAME_OFFSET */
 void esc_set (ph_u8 i, ph_u8 race, ph_u8 crew, ph_u8 name);
 #define esc_set_crew(i, c) (g_uqm.escort_crew[i] = (ph_u8) \
-        ((g_uqm.escort_crew[i] & 0x80) | (c)))
+        ((g_uqm.escort_crew[i] & 0xC0) | (c)))
 
 #ifdef __CC65__
 #include "res64.h"

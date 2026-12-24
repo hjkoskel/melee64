@@ -16,17 +16,14 @@
 
 #define THRADDASH_BODY_THRESHOLD 25 /* globdata.h */
 
-void camp_call (ph_u8 back)
+/* (the battle's flags and its result: COMM's, main_comm.c to_battle) */
+void camp_call (ph_u8 back, ph_u8 conv)
 {
+    g_uqm.comm = conv;
     C.back = back;
-    /* battle.c RunAwayAllowed (IN_ENCOUNTER: always here) */
-    C.flags = 0;
-    if (GET_GS1 (STARBASE_AVAILABLE) && !GET_GS1 (BOMB_CARRIER))
-        C.flags = RBF_RUN;
-    C.over = RB_NONE;
-    C.killed = 0;
-    g_res.battle = RES_BATTLE_CAMP;
-    g_res.next = PRG_ID_BATTLE;
+    C.flags &= RBF_AUTO | RBF_TALK;     /* (a test's only: no player) */
+    g_res.battle = RES_BATTLE_NONE;     /* (COMM's, after the talk) */
+    g_res.next = PRG_ID_COMM;
     g_res.prev = back;
 #ifdef __CC65__
     res_switch ();

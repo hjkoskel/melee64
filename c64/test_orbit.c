@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "game/ortest64.h"
+#include "game/res64.h"
 #include "game/orbr64.h"
 #include "game/bitmap64.h"
 
@@ -90,6 +91,8 @@ marked (ph_u8 n, ph_u16 star, ph_u16 sum)
     if (ppm_dir)
         write_ppm (n);
 }
+
+res_state g_res;                   /* (the C64's resident state) */
 
 int
 main (int argc, char **argv)

@@ -91,7 +91,8 @@ esc_set (ph_u8 i, ph_u8 race, ph_u8 crew, ph_u8 name)
 {
     name = (ph_u8) (name - 5);          /* NAME_OFFSET */
     g_uqm.escort_race[i] = (ph_u8) (race | name << 5);
-    g_uqm.escort_crew[i] = (ph_u8) (crew | (name & 8) << 4);
+    g_uqm.escort_crew[i] = (ph_u8) (crew | (name & 8) << 4
+            | (name & 16) << 2);
 }
 
 ph_i16
