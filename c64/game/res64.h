@@ -49,7 +49,8 @@
 #define PRG_ID_SOLARSYS 4
 #define PRG_ID_ORBIT   5
 #define PRG_ID_COMM    6            /* a conversation (main_comm.c)    */
-#define PRG_ID_COUNT   7
+#define PRG_ID_LANDER  7            /* the lander (main_lander.c)      */
+#define PRG_ID_COUNT   8
 
 #define RES_LOG_N  8
 #define RES_TEST_DONE 0xAA

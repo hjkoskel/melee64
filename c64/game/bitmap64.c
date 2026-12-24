@@ -121,7 +121,9 @@ bm_plot (ph_i16 x, ph_i16 y)
             + ((ph_u8) y & 7)] |= bit[(ph_u8) x & 7];
 }
 
-#if !defined (__CC65__) || defined (PRG_SOLARSYS)  /* (the IP groups') */
+/* (the IP groups'; ORBIT's landing spot) */
+#if !defined (__CC65__) || defined (PRG_SOLARSYS) \
+        || (defined (PRG_ORBIT) && !defined (OR_RCHK))
 #ifdef __CC65__
 #pragma static-locals (push, on)
 #endif

@@ -319,6 +319,8 @@ UNIVERSE_TO_LOGY (ph_i16 uy)
 ph_u32 __fastcall__ tfb_step (ph_u32 s);
 #endif
 
+/* (RAND_FAST, LANDER's: rand_c64.s's, without the C's 32-bit copies) */
+#ifndef RAND_FAST
 ph_u32
 TFB_Random (void)
 {
@@ -347,3 +349,4 @@ TFB_Random (void)
 #endif
     return s;
 }
+#endif

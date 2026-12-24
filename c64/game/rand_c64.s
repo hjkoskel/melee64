@@ -15,8 +15,29 @@
 ;  RAND_HI (HYPER): all of it in HICODE, with gstate64.c ($E000: the
 ;  program has no room below the resident block).
 ;
+;  RAND_FAST (LANDER: the surface's dither, a step per 4 cells): for
+;  s < 2^31, without the division (about 300 cycles, not 3,700):
+;
+;      P = A * s; hi = P >> 31, u = (P & M) + hi    (M = 2^31 - 1)
+;      r = u, k = hi; or, if u >= M, r = u - M, k = hi + 1
+;
+;  r is A * s mod M and k = P / M.  Schrage's t is r when s / Q = k,
+;  r - M (< 0: UQM's t - M as unsigned, r + 2) when s / Q = k + 1; the
+;  second exactly when r + R * (k + 1) >= M (the first leaves r at
+;  most M - R * (k + 1) - A), so only for r >= M - R * 16808
+;  (k < 16808) is R * (k + 1) made.  Its zero page: cc65's ptr1 ..
+;  tmp3 (LANDER's interrupts use none of them).  A * s from a table of
+;  b * A (b 0 .. 255, 3 bytes each: 768 bytes) that tfb_init makes; it
+;  must run before the first step.  And TFB_Random itself (gstate64.c's:
+;  g_uqm.seed stepped), without the C's 32-bit copies.
+;
+;  void tfb_init (void);  (RAND_FAST)
+;
         .importzp sreg
         .export _tfb_step
+.ifdef RAND_FAST
+        .export _TFB_Random, _tfb_init
+.endif
 
 Q  = 127773
 RA = 16807
@@ -35,11 +56,245 @@ m1:     .res 2                      ; mul16: m1 * m2 -> prod
 m2:     .res 2
 prod:   .res 4
 p1:     .res 4                      ; A * (s % Q)
+.ifdef RAND_FAST
+mtl:    .res 256                    ; b * A: low, middle, high bytes
+mtm:    .res 256
+mth:    .res 256
+.endif
 
 .ifndef RAND_HI
         .code
 .endif
+
+.ifdef RAND_FAST
+        .importzp ptr1, tmp1
+        .assert tmp1 = ptr1 + 8, error, "rand_c64.s: cc65's zero page moved"
+FP = ptr1                           ; P, 6 bytes; then r
+FA = ptr1 + 6                       ; s's bytes; then hi, k + 1
+LIM = 2147483647 - RR * 16808       ; r below it: t >= 0
+
+; the table: b * A for b = 0 .. 255
+_tfb_init:
+        lda #0
+        sta FP
+        sta FP+1
+        sta FP+2
+        tax
+@t:     lda FP
+        sta mtl,x
+        lda FP+1
+        sta mtm,x
+        lda FP+2
+        sta mth,x
+        clc
+        lda FP
+        adc #<RA
+        sta FP
+        lda FP+1
+        adc #>RA
+        sta FP+1
+        bcc :+
+        inc FP+2
+:       inx
+        bne @t
+        rts
+
+RES_GAME = $B6E0                    ; g_uqm (game/res64.h)
+UG_SEED  = 863                      ; its seed (gstate64.h)
+SEED     = RES_GAME + UG_SEED
+
+_TFB_Random:
+        lda SEED+2
+        sta sreg
+        lda SEED+3
+        sta sreg+1
+        lda SEED
+        ldx SEED+1
+        jsr _tfb_step
+        sta SEED
+        stx SEED+1
+        ldy sreg
+        sty SEED+2
+        ldy sreg+1
+        sty SEED+3
+        rts
+
 _tfb_step:
+        ldy sreg+1
+        bpl @fast
+        jmp slow                    ; s >= 2^31: Schrage's, below
+@fast:  sta FA                      ; P = s * A: each byte's b * A
+        stx FA+1                    ; from the table, a byte on
+        lda sreg
+        sta FA+2
+        sty FA+3
+        ldx FA
+        lda mtl,x
+        sta FP
+        lda mtm,x
+        sta FP+1
+        lda mth,x
+        sta FP+2
+        ldx FA+1
+        clc
+        lda FP+1
+        adc mtl,x
+        sta FP+1
+        lda FP+2
+        adc mtm,x
+        sta FP+2
+        lda mth,x
+        adc #0
+        sta FP+3
+        ldx FA+2
+        clc
+        lda FP+2
+        adc mtl,x
+        sta FP+2
+        lda FP+3
+        adc mtm,x
+        sta FP+3
+        lda mth,x
+        adc #0
+        sta FP+4
+        ldx FA+3
+        clc
+        lda FP+3
+        adc mtl,x
+        sta FP+3
+        lda FP+4
+        adc mtm,x
+        sta FP+4
+        lda mth,x
+        adc #0
+        sta FP+5
+        ; hi = P >> 31 (15 bits) into FA
+        lda FP+3
+        asl a
+        lda FP+4
+        rol a
+        sta FA
+        lda FP+5
+        rol a
+        sta FA+1
+        ; u = (P & M) + hi
+        lda FP+3
+        and #$7F
+        sta FP+3
+        clc
+        lda FP
+        adc FA
+        sta FP
+        lda FP+1
+        adc FA+1
+        sta FP+1
+        lda FP+2
+        adc #0
+        sta FP+2
+        lda FP+3
+        adc #0
+        sta FP+3
+        ldx #1                      ; k + 1 = hi + 1 ...
+        tay
+        bmi @fold                   ; u >= M: bit 31, or all ones
+        cmp #$7F
+        bne @k
+        lda FP+2
+        and FP+1
+        and FP
+        cmp #$FF
+        bne @k
+@fold:  inc FP                      ; r = u - M = (u + 1) & M
+        bne :+
+        inc FP+1
+        bne :+
+        inc FP+2
+        bne :+
+        inc FP+3
+:       lda FP+3
+        and #$7F
+        sta FP+3
+        ldx #2                      ; ... + 1 more
+@k:     txa
+        clc
+        adc FA
+        sta FA
+        bcc :+
+        inc FA+1
+:       ; r >= LIM?
+        lda FP+3
+        cmp #<(LIM >> 24)
+        bcc @plain
+        bne @check
+        lda FP+2
+        cmp #<(LIM >> 16)
+        bcc @plain
+        bne @check
+        lda FP+1
+        cmp #<(LIM >> 8)
+        bcc @plain
+        bne @check
+        lda FP
+        cmp #<LIM
+        bcc @plain
+@check: lda FA                      ; r + R * (k + 1) >= M?
+        sta m1
+        lda FA+1
+        sta m1+1
+        lda #<RR
+        sta m2
+        lda #>RR
+        sta m2+1
+        jsr mul16
+        clc
+        lda prod
+        adc FP
+        sta prod
+        lda prod+1
+        adc FP+1
+        sta prod+1
+        lda prod+2
+        adc FP+2
+        sta prod+2
+        lda prod+3
+        adc FP+3
+        bmi @plus2
+        cmp #$7F
+        bne @plain
+        lda prod+2
+        and prod+1
+        and prod
+        cmp #$FF
+        bne @plain
+@plus2: clc                         ; t < 0: r + 2
+        lda FP
+        adc #2
+        sta FP
+        bcc @out
+        inc FP+1
+        bne @out
+        inc FP+2
+        bne @out
+        inc FP+3
+        jmp @out
+@plain: lda FP                      ; t = r; 0: 1
+        ora FP+1
+        ora FP+2
+        ora FP+3
+        bne @out
+        lda #1
+        sta FP
+@out:   lda FP+2
+        sta sreg
+        lda FP+3
+        sta sreg+1
+        lda FP
+        ldx FP+1
+        rts
+slow:
+.else
+_tfb_step:
+.endif
         sta dlo
         stx dlo+1
         lda sreg

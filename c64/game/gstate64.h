@@ -308,6 +308,13 @@ typedef struct uqm_game
     ph_u8 comm;                     /* a CONVERSATION, or COMM_*       */
     ph_u8 comm_step;                /* a visit's part (COMM_STARBASE)  */
     ph_u8 comm_resume;              /* ORBIT's g_sys.resume, kept      */
+
+    /* the nodes the lander took (PutPlanetInfo's ScanRetrieveMask) on
+     * the world last landed on, its ids (cur_star: 0, none): one world
+     * only (C64FULLUQMPORT.md §10) */
+    ph_u16 taken_star;
+    ph_u8 taken_planet, taken_orbit;
+    ph_u32 taken[3];                /* NUM_SCAN_TYPES                  */
 } uqm_game;
 
 #define COMM_SHIPS    0xFF          /* the first ship's race's

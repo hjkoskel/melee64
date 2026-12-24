@@ -20,6 +20,7 @@ ph_u8 side_x[SIDE_MAX];
 ph_u8 side_y[SIDE_MAX];
 ph_u8 side_type[SIDE_MAX];
 ph_u8 side_size[SIDE_MAX];
+ph_u8 side_amt[SIDE_MAX];
 
 /* callGenerateForScanType */
 static ph_u8
@@ -61,10 +62,12 @@ side_generate (sys_desc *world)
             side_y[k] = si->CurPt_y;
             side_type[k] = 0;
             side_size[k] = 0;
+            side_amt[k] = 0;
             if (scan == MINERAL_SCAN)
             {
                 side_type[k] = (ph_u8) si->CurType;
                 side_size[k] = (ph_u8) si->CurDensity;     /* LOBYTE */
+                side_amt[k] = (ph_u8) (si->CurDensity >> 8);
             }
             else if (scan == BIOLOGICAL_SCAN)
             {
@@ -78,7 +81,7 @@ side_generate (sys_desc *world)
                     side_y[k] = (ph_u8) ((ph_u8) (r >> 8)
                             % (MAP_HEIGHT - (8 << 1)) + 8);
                 }
-                (void) TFB_Random ();       /* (its frame) */
+                side_amt[k] = (ph_u8) TFB_Random ();    /* its frame */
             }
         }
     }

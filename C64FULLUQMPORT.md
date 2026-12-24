@@ -9,8 +9,9 @@ loaded from disk, and host-versus-VICE checks that prove bit-exactness.
 Each game mode is a **separate program** loaded from disk when the game
 switches to it; the modes share source code, not RAM (§5).
 
-**Status (2026-12-22): phases 0–2 done** (§11): the mode programs and
-the resident block, the galaxy data and STARMAP, and HYPER.
+**Status (2026-12-24): phases 0–7 done** (§11): the mode programs and
+the resident block, the galaxy data and STARMAP, HYPER, the solar system,
+campaign battles, dialogue, the starbase and the lander.
 Section numbers (§) refer to this file; "M§n" refers to section n of
 `melee64port.md`.
 
@@ -675,6 +676,47 @@ reductions and how it is checked.
 - **Check:** host-versus-VICE checksums of a scripted landing on a fixed
   seed. The surface itself is checked by render hash between host and
   VICE (both use the C64's integer generator).
+- **As built (Phase 7):**
+  - **ORBIT's Land** (`game/main_orbit.c`): a cross on the scan map
+    picks the spot (joystick; fire lands, RUN/STOP goes back). UQM's
+    refusals come first, each shown as "NO LANDING" with its reason: a
+    shielded world, a gas giant, too little fuel (`SurfaceGravity`
+    × 2, at most 3 units), no lander, no crew. Then the fuel is paid
+    and the world is handed to LANDER at $E000 (`lnd_ho`: the world's
+    ids and seed, tectonics, weather, temperature, the spot, the bays'
+    room, the nodes and the ones taken before). Back from the surface,
+    ORBIT's scan menu goes on.
+  - **The rules** (`game/lander64.c`) are UQM's `lander.c` without the
+    drawing. Its random numbers are drawn in UQM's order, so a landing
+    plays the same on the host and the C64: the creatures' behaviours,
+    shots and stunning, picking up deposits and creatures (canisters),
+    quakes, lightning and lava spots by tectonics, weather and
+    temperature, crew losses, the hold's 50, the take-off and the
+    explosion. On return the crew, minerals and bio go into the game
+    state; the starbase buys the minerals in UQM's own commander
+    script (`SellMinerals`), and the bio is for the Melnorme.
+  - **The surface:** `game/topo64.c` is UQM's `gentopo.c`
+    (`DeltaTopography`, `MakeCrater`, `DitherMap`, `ValidateMap`) in
+    integers. It makes the map a row at a time, so the elevations are
+    never held whole. On the C64 it is the overlay `lndtopo` ($E900,
+    its work under the I/O), with the rows' work in
+    `game/topo_c64.s`. The faults are kept as page-aligned fields with
+    each line's step in 8 bits (q, r and g, checked against UQM's DDA
+    on all 484 × 484 lines). `TFB_Random` has a fast path
+    (`rand_c64.s` `RAND_FAST`, a 768-byte table of b × 16807 and UQM's
+    quirk kept). A world's map took 95.6 s in C; now it takes 9.9 s
+    (a cratered world, 200 faults) to 10.6 s (500 faults).
+  - **The screen** (`game/lnddraw64.c`, `game/lnd_c64.s`): multicolour
+    characters, each 2 × 2 of the map's cells (121 × 38 characters for
+    the world), in three elevation colours that `tools/mklander.py`
+    fits to UQM's colour tables (YUV, in order of brightness). The
+    playfield scrolls both ways in hardware and double-buffers; an FLD
+    split holds the panel still. The lander, the creatures, the shots
+    and the disasters are sprites (`lndsp1` under the I/O, `lndspr`);
+    lava spots and the nodes are characters.
+  - **Not yet:** energy nodes are not picked up (those are the special
+    worlds' devices and artifacts, Phase 9); sounds; UQM's
+    `TopoScale4x` look. §10 lists the differences.
 
 ### 7.9 Dialogue (comm)
 
@@ -962,6 +1004,14 @@ Scripted tests and testers use it to reach late-game states.
 | Ambient hyperspace pictures | dot patterns | CPU |
 | Kohr-Ah gas ring and other race effects | as reduced in MELEE64 (M§11.4) | element budget |
 | Setup menu, netplay, add-ons, 3DO voice/video | dropped | — |
+| Surface elevations past ±128 | the C64's integer sums saturate: 34 of 3,269 worlds differ in some cells (by 22 at most, only where UQM's value is beyond ±96) | integers (`topocheck`) |
+| The surface drawn by `TopoScale4x` | 3 elevation colours, 2 × 2 cells to a character | CPU, RAM |
+| Lander collisions by pixel masks | masks for the sprites; boxes for lava spots, creatures too big for a sprite (drawn halved) and the nodes | sprites |
+| The nodes in the element list | the mineral and energy nodes stay outside it (no random numbers are drawn for them, so the order is unchanged) | element budget |
+| UQM's element pool | at most 96 on the surface; a disaster that finds none is left out (as UQM's `AllocElement` failing) | RAM |
+| The nodes taken, kept for every world | kept for the world landed on last only: another world's nodes come back | RAM (Phase 8 may keep more with the save) |
+| Back from the surface | ORBIT makes the world again (its encounter left out) and shows the report again | separate programs |
+| The lander's sounds; UQM's take-off key | none; RETURN takes off | — |
 
 Everything that changes **gameplay** is ported exactly: physics, battle
 rules, system and node generation, events, prices, fuel use, encounter
@@ -1609,6 +1659,85 @@ outfit → hyperspace → another star → back on the game's disk):**
   262 files, 459 blocks free.
 - **Not done:** listed under §7.10 as built.
 
+**Phase 7 status (2026-12-24, done, branch `uqm64-phase0`; the exit
+criterion met: a landing on every world type plays on the host and, the
+same step by step, on the C64; collecting, stunning and the hazards
+included):**
+
+- **Done:**
+  - **The LANDER program** (`game/main_lander.c`) and ORBIT's Land
+    (§7.8 as built). A landing goes ORBIT → LANDER → ORBIT. The cargo
+    goes into `g_uqm.elements` and `bio_mass`, which the starbase
+    script's `SellMinerals` reads through the comm shim (not yet played
+    through from a landing to a sale).
+  - **The rules** (`game/lander64.c`), **the surface's generator**
+    (`game/topo64.c`, `game/topo_c64.s`, the overlay `lndtopo`) and
+    **the screen** (`game/lnddraw64.c`, `game/lnd_c64.s`, the sprite
+    files `lndsp1` and `lndspr` made by `tools/mklander.py`).
+  - `game/lndauto64.c`: a player for the checks. It steers to the
+    nearest node it can take, shoots the creatures on its way, and
+    leaves when the hold is full, nothing is left or the crew is low.
+- **Checks:**
+  - `test_lander` (host): a landing on the first world of each of the
+    50 types that can be landed on, played by `lndauto64.c`. Every step
+    checks the crew, the hold, the bio, the element pool and the nodes
+    (each taken once, its cargo counted once), and the end checks the
+    cargo in the bays. 0 failures.
+  - `make topo-check` (`tools/topocheck`): the generator against UQM's
+    own `gentopo.c` built on the host, on 3,269 worlds of the 50 types.
+    34 worlds differ in 1,100 cells, by 22 at most, all where UQM's
+    value is beyond ±96 (§10). The craters' spans need 1,982 bytes at
+    most (2,048 kept).
+  - **`make vice-lander`** (`tools/vicelander.py`): the check build
+    (`lander_t`, `LND_RCHK`) lands on a world handed over by
+    `test_lander -o` and plays it with the same player. The steps, the
+    map's sum, the crew, the minerals, the bio, the final checksum and
+    every 32nd step's checksum must equal the host's.
+    **`make vice-lander-all`** (`tools/vicelandall.sh`) does this for
+    the first world of each of the 50 types, about 10 s a world with
+    warp: all 50 match. Among them, a cratered world (type 16): 1,049
+    steps, the hold full with 50 of minerals and 42 bio, the crew down
+    to 10. Another world has lava spots, quakes and lightning
+    (type 42): 736 steps, the crew down to 3.
+  - `make vice-rand`: the C64's `TFB_Random`, both builds (the
+    division and `RAND_FAST`), CRC 046e as the host's, with seeds at
+    the quirk's edge added.
+  - `make vice-trip`: HYPER → SOLARSYS → ORBIT → LANDER → ORBIT →
+    SOLARSYS → HYPER (LANDER's trip build plays 20 seconds); the
+    switches take 7–12 s. `make vice-slice` passes as before, and so
+    do `make test` and `make chkasm` (257 constants).
+- **Speed:** the map took 95.6 s in C. The rows' work in assembler
+  (the faults, the craters, the dither, the validation, the characters)
+  and a fast `TFB_Random` brought it to 19.8 s. With the faults in
+  page-aligned fields, 8-bit line steps and the faults made in
+  assembler too, it is 9.9 s (a cratered world) to 10.6 s (500
+  faults). A landing still
+  waits about 25 s in all: the switch 7 s, the overlay 2.4 s, the map
+  about 10 s, the two sprite files 4.8 s. Each file costs about 2.4 s
+  whatever its size, in the 1581's open and seek; that is the loader
+  work of Phase 10.
+- **Found by the checks:**
+  - The C64 hung on the first frame: it waited for a buffer flip before
+    the raster interrupt was on.
+  - The hand-over's magic was written as cc65 character constants,
+    which are PETSCII.
+  - Collisions differed from the host's: the masks were read from
+    sprite frames under the I/O, with the I/O in.
+  - The map's sum was taken after the nodes had changed the map.
+  - The trip met an encounter in HYPER after the landing; the check
+    now waits for HYPER's own entry in the switch log.
+  - The Moon was greenish and the lander invisible on it: the colour
+    fit now works in YUV, keeps the levels in order of brightness, and
+    the lander is white.
+  - Grey dots and a row of the VIC's idle byte under the playfield: the
+    split sets the colours black once, in the border of the
+    playfield's last line.
+- **Memory:** LANDER 2,712 bytes free below $B200 (the check build
+  1,398); `lndtopo` 4,755 of its 5,882; ORBIT 504 (Land and the spot's
+  cross cost 2,168), its check build 375. HYPER, SOLARSYS, COMM and
+  `battlec` are as before.
+- **Not done:** listed under §7.8 as built.
+
 The **first vertical slice** (phases 0–2, 3 for Sol, 5 for the
 starbase, and 6) is done, as `make vice-slice`: start a game, fly in
 Sol, dock at the starbase, outfit the ship, go to hyperspace, visit
@@ -1634,7 +1763,8 @@ loader and the main mode switches.
    cost little, because BATTLE's encounter screen moved to COMM: SOLARSYS
    17 bytes free, HYPER 307, ORBIT 2,672, `battlec` 384, COMM 5,684
    (below its overlay at $7400). The next SOLARSYS hook needs savings
-   first.
+   first. *Phase 7:* ORBIT's Land cost 2,168 bytes (504 free); LANDER
+   has 2,712.
 2. **Dialogue size.**
    - 563 KB of text is the biggest content. If per-phrase compression
      misses 50%, the text needs another disk side, or rarely heard

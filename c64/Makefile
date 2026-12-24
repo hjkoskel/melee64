@@ -516,6 +516,70 @@ orbit_t.prg: $(ORBIT_SRC) game/ortest64.c $(GAME_HDR) $(SS_DATA) prg.cfg
 orovl_t/ssgen1: orbit_t.prg $(SS_OVL_DEP)
 	sh tools/mkssovl.sh orbit_t.lbl orovl_t ssgen 0xC400 0xC00 $(OR_FLAGS)
 
+# LANDER (C64FULLUQMPORT.md §7.8): the lander on the surface of the world
+# ORBIT dispatched it to.  The map's generator is the overlay lndtopo
+# ($E900, lndovl.cfg: run once at the start, its work below it); the
+# sprites the files lndsp1 (for $D000, under the I/O: loaded to $E000
+# and moved) and lndspr ($E000)
+LND_PRG_SRC = game/main_lander.c game/lander64.c game/lnddraw64.c \
+              game/physics64.c game/input_c64.c game/gstate64.c \
+              game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
+              game/lnd_c64.s game/keys_c64.s game/kbd_c64.s \
+              game/rand_c64.s game/phys_c64.s game/disk_c64.s \
+              game/sqrt_c64.s
+LND_HDR     = $(LANDER_DEP) game/topo64.h data/plan64.h
+LND_FLAGS   = -DPRG_LANDER -DPH_C -DLNDSPR_AT=0xD000 -DRAND_FAST \
+              --asm-define RAND_FAST --asm-define NO_BATTLE --asm-define NO_MUSIC \
+              --asm-define RESIDENT
+
+lander.prg: $(LND_PRG_SRC) $(LND_HDR) $(GAME_HDR) prg.cfg
+	$(CL65) $(PRG_FLAGS) $(LND_FLAGS) -m lander.map -Ln lander.lbl \
+	    -o $@ $(LND_PRG_SRC)
+	@rm -f game/*.o *.o
+	@$(PYTHON) tools/prginfo.py $@ lander.map $(RES_BASE)
+# the check (LND_RCHK: game/lndauto64.c plays the hand-over lndho)
+lander_t.prg: $(LND_PRG_SRC) game/lndauto64.c $(LND_HDR) $(GAME_HDR) prg.cfg
+	$(CL65) $(PRG_FLAGS) $(LND_FLAGS) -DLND_RCHK -m lander_t.map \
+	    -Ln lander_t.lbl -o $@ $(LND_PRG_SRC) game/lndauto64.c
+	@rm -f game/*.o *.o
+	@$(PYTHON) tools/prginfo.py $@ lander_t.map $(RES_BASE)
+# the trip's (LND_TRIP: game/lndauto64.c plays, then ORBIT; vice-trip)
+lander_trip.prg: $(LND_PRG_SRC) game/lndauto64.c $(LND_HDR) $(GAME_HDR) \
+                 prg.cfg
+	$(CL65) $(PRG_FLAGS) $(LND_FLAGS) -DLND_TRIP -m lander_trip.map \
+	    -Ln lander_trip.lbl -o $@ $(LND_PRG_SRC) game/lndauto64.c
+	@rm -f game/*.o *.o
+	@$(PYTHON) tools/prginfo.py $@ lander_trip.map $(RES_BASE)
+# the overlay, linked against a program's labels: $(1) the program
+define lnd_ovl
+	mkdir -p $(1)ovl
+	$(PYTHON) tools/mksyms.py $(1).lbl $(1)ovl/syms.s _topo_generate
+	ca65 -t c64 -o $(1)ovl/syms.o $(1)ovl/syms.s
+	ca65 -t c64 -o $(1)ovl/hdr.o game/lndovl_c64.s
+	cc65 -t c64 -Ors -I. -DPRG_LANDER -o $(1)ovl/topo.s game/topo64.c
+	ca65 -t c64 -o $(1)ovl/topo.o $(1)ovl/topo.s
+	ca65 -t c64 -o $(1)ovl/topoa.o game/topo_c64.s
+	ld65 -C lndovl.cfg -m $(1)ovl/topo.map -o $@ $(1)ovl/hdr.o \
+	    $(1)ovl/topo.o $(1)ovl/topoa.o $(1)ovl/syms.o c64.lib
+	@ls -l $@
+endef
+lndtopo.prg: lander.prg game/topo64.c game/topo64.h game/topo_c64.s \
+             game/lndovl_c64.s \
+             lndovl.cfg data/plan64.h
+	$(call lnd_ovl,lander)
+lndtopo_t.prg: lander_t.prg game/topo64.c game/topo64.h game/topo_c64.s \
+               game/lndovl_c64.s lndovl.cfg data/plan64.h
+	$(call lnd_ovl,lander_t)
+lndtopo_trip.prg: lander_trip.prg game/topo64.c game/topo64.h game/topo_c64.s \
+                  game/lndovl_c64.s lndovl.cfg data/plan64.h
+	$(call lnd_ovl,lander_trip)
+lndsp1.prg: data/lndspr.bin
+	$(PYTHON) -c "d = open('data/lndspr.bin', 'rb').read(); \
+	    open('$@', 'wb').write(bytes([0, 0xE0]) + d[:4096])"
+lndspr.prg: data/lndspr.bin
+	$(PYTHON) -c "d = open('data/lndspr.bin', 'rb').read(); \
+	    open('$@', 'wb').write(bytes([0, 0xE0]) + d[4096:])"
+
 # HYPER (C64FULLUQMPORT.md §7.3, §7.4): hyperspace and QuasiSpace.  The
 # physics in C (PH_C): math_c64.s would bring MELEE's battle with it
 #
@@ -601,13 +665,15 @@ SS_OVLS  = $(foreach g,1 2 3 4 5 6,ssfl$(g)=ssovl/ssfl$(g))
 OR_OVLS  = $(foreach g,1 2 3 4 5 6,ssgen$(g)=orovl/ssgen$(g))
 UQM_PRGS = hyper=hyper.pk hyspr=hyper_spr.prg hyhi=hyper_hi.prg \
            starmap=starmap.pk solarsys=solarsys.pk orbit=orbit.pk \
-           $(SS_OVLS) $(OR_OVLS)
+           $(SS_OVLS) $(OR_OVLS) lander=lander.pk lndtopo=lndtopo.prg \
+           lndsp1=lndsp1.prg lndspr=lndspr.prg
 # (and BATTLE: battlec, the campaign's battles, with all 26 ships' files
 # and the campaign overlay, ovlc/: tools/mkd81.sh BATTLE_OVL; COMM, the
 # dialogue, with its scripts' overlays, commovl/, and its text, commtext/)
 uqm64.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg starmap.pk \
            solarsys.pk ssovl/ssfl1 orbit.pk orovl/ssgen1 battlec.pk ovlc \
-           comm.pk commovl/stamp commovl/sb commtext/stamp tools/mkd81.sh
+           comm.pk commovl/stamp commovl/sb commtext/stamp lander.pk \
+           lndtopo.prg lndsp1.prg lndspr.prg tools/mkd81.sh
 	BATTLE_OVL=ovlc sh tools/mkd81.sh $@ uqmbootp.prg $(UQM_PRGS) \
 	    battle=battlec.pk comm=comm.pk sb=commovl/sb \
 	    $(foreach f,$(wildcard commovl/c??),$(notdir $(f))=$(f)) \
@@ -640,13 +706,17 @@ orbit_trip.prg: $(ORBIT_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg
 	@$(PYTHON) tools/prginfo.py $@ orbit_trip.map $(RES_BASE)
 orovl_trip/ssgen1: orbit_trip.prg $(SS_OVL_DEP)
 	sh tools/mkssovl.sh orbit_trip.lbl orovl_trip ssgen 0xC400 0xC00 $(OR_FLAGS)
+# (ORBIT's trip build lands: LANDER's plays)
+LND_TRIP_FILES = lander_trip.pk lndtopo_trip.prg lndsp1.prg lndspr.prg
+LND_TRIP_DISK = lander=lander_trip.pk lndtopo=lndtopo_trip.prg \
+                lndsp1=lndsp1.prg lndspr=lndspr.prg
 uqm64_trip.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg \
                 solarsys_trip.pk ssovl_trip/ssfl1 orbit_trip.pk \
-                orovl_trip/ssgen1 tools/mkd81.sh
+                orovl_trip/ssgen1 $(LND_TRIP_FILES) tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmbootp.prg hyper=hyper.pk hyspr=hyper_spr.prg \
 	    hyhi=hyper_hi.prg solarsys=solarsys_trip.pk orbit=orbit_trip.pk \
 	    $(subst ssovl/,ssovl_trip/,$(SS_OVLS)) \
-	    $(subst orovl/,orovl_trip/,$(OR_OVLS))
+	    $(subst orovl/,orovl_trip/,$(OR_OVLS)) $(LND_TRIP_DISK)
 vice-trip: uqm64_trip.d81
 	sh tools/vicetrip.sh uqm64_trip.d81
 
@@ -669,13 +739,14 @@ ssovl_slice/ssfl1: solarsys_slice.prg $(SS_OVL_DEP)
 uqm64_slice.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg \
                  starmap.pk solarsys_slice.pk ssovl_slice/ssfl1 \
                  orbit_trip.pk orovl_trip/ssgen1 battlec.pk ovlc comm.pk \
-                 commovl/stamp commovl/sb commtext/stamp tools/mkd81.sh
+                 commovl/stamp commovl/sb commtext/stamp $(LND_TRIP_FILES) \
+                 tools/mkd81.sh
 	BATTLE_OVL=ovlc sh tools/mkd81.sh $@ uqmbootp.prg hyper=hyper.pk \
 	    hyspr=hyper_spr.prg hyhi=hyper_hi.prg starmap=starmap.pk \
 	    solarsys=solarsys_slice.pk orbit=orbit_trip.pk \
 	    $(subst ssovl/,ssovl_slice/,$(SS_OVLS)) \
 	    $(subst orovl/,orovl_trip/,$(OR_OVLS)) \
-	    battle=battlec.pk comm=comm.pk sb=commovl/sb \
+	    battle=battlec.pk comm=comm.pk sb=commovl/sb $(LND_TRIP_DISK) \
 	    $(foreach f,$(wildcard commovl/c??),$(notdir $(f))=$(f)) \
 	    $(foreach f,$(wildcard commtext/t???),$(notdir $(f))=$(f))
 vice-slice: uqm64_slice.d81 test_starbase
@@ -697,6 +768,31 @@ uqm64_s.d81: uqmbssp.prg solarsys_t.pk solarsys_t.ent.prg ssovl_t/ssfl1 \
 	sh tools/mkd81.sh $@ uqmbssp.prg solarsys=solarsys_t.pk \
 	    ssent=solarsys_t.ent.prg \
 	    $(subst ssovl/,ssovl_t/,$(SS_OVLS))
+# the lander's check disk: its boot starts LANDER (PRG_ID_LANDER), the
+# check's (LND_RCHK), with the hand-over of a world from test_lander
+LND_WORLD = 14 1 2
+uqmbld.prg: game/boot_c64.s resuqm.bin drive81.bin boot.cfg tools/aslink.sh
+	$(ASLINK) boot.cfg $@ game/boot_c64.s -D FIRST_PRG=7 -D DRIVE=1581 -D UQM=1
+uqmbldp.prg: uqmbld.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
+	$(PYTHON) tools/pack.py uqmbld.prg $@
+# (made each time: the world LND_WORLD's, make vice-lander LND_WORLD=...)
+.PHONY: lndho.prg
+lndho.prg: test_lander
+	./test_lander -w $(LND_WORLD) -o $@ > /dev/null
+uqm64_l.d81: uqmbldp.prg lander_t.pk lndtopo_t.prg lndsp1.prg lndspr.prg \
+             lndho.prg tools/mkd81.sh
+	sh tools/mkd81.sh $@ uqmbldp.prg lander=lander_t.pk \
+	    lndtopo=lndtopo_t.prg lndsp1=lndsp1.prg lndspr=lndspr.prg \
+	    lndho=lndho.prg
+vice-lander: uqm64_l.d81 test_lander
+	$(PYTHON) tools/vicelander.py uqm64_l.d81 lander_t.lbl ./test_lander \
+	    $(LND_WORLD) SHOT_lander.png
+
+# every world type's landing (tools/vicelandall.sh: the check disk made
+# again for each world)
+vice-lander-all: test_lander
+	PYTHON=$(PYTHON) sh tools/vicelandall.sh
+
 uqm64_o.d81: uqmborp.prg orbit_t.pk orovl_t/ssgen1 tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmborp.prg orbit=orbit_t.pk \
 	    $(subst orovl/,orovl_t/,$(OR_OVLS))
@@ -797,6 +893,55 @@ syscheck: sysuqm sysport $(EV_BINS)
 	@sort -n -k 6 sys_pool.txt | tail -1
 	@echo "syscheck: the port's solar systems and IP groups are UQM's ($(words $(SYS_RUNS)) states x 2)"
 
+# the map oracle (tools/topocheck/topocheck.c): every world landed on,
+# its elevation map by game/topo64.c and by UQM's own code, cell by cell
+TOPO_DIR     = tools/topocheck
+TOPO_PORT_SRC = $(TOPO_DIR)/topocheck.c $(EV_DIR)/evrun.c $(EV_DIR)/evport.c \
+               $(GSTATE_SRC) $(SYS_SRC) game/physics64.c game/stars64.c \
+               game/ss64.c game/ipgrp64.c game/grpinit64.c game/ip64.c \
+               game/ipdraw64.c game/bitmap64.c game/side64.c game/topo64.c
+TOPO_RENAME  = -DTFB_Random=uqm_random -DTFB_SeedRandom=uqm_seed_random
+# plangen.c's generating functions (plangen.c needs the graphics)
+topo_plangen.c: $(UQM_DIR)/src/uqm/planets/plangen.c
+	{ for f in DitherMap MakeCrater ValidateMap; do \
+	    echo 'static void'; sed -n "/^$$f (/,/^}/p" $<; done; } > $@
+topouqm.o: $(TOPO_DIR)/topouqm.c topo_plangen.c
+	$(CC) -w -O2 $(TOPO_RENAME) -I$(EV_DIR)/stub -I$(UQM_DIR)/src \
+	    -I$(UQM_DIR)/src/uqm -I. -c -o $@ $<
+TOPO_UQM_LIB = $(UQM_DIR)/src/uqm/planets/gentopo.c \
+               $(UQM_DIR)/src/libs/math/random.c $(UQM_DIR)/src/uqm/plandata.c
+TOPO_UQM_FLAGS = -w -O2 $(TOPO_RENAME) -I$(EV_DIR)/stub -I$(UQM_DIR)/src \
+               -I$(UQM_DIR)/src/uqm
+topouqm_obj/gentopo.o: $(UQM_DIR)/src/uqm/planets/gentopo.c
+	mkdir -p topouqm_obj
+	$(CC) $(TOPO_UQM_FLAGS) -c -o $@ $<
+topouqm_obj/random.o: $(UQM_DIR)/src/libs/math/random.c
+	mkdir -p topouqm_obj
+	$(CC) $(TOPO_UQM_FLAGS) -c -o $@ $<
+topouqm_obj/plandata.o: $(UQM_DIR)/src/uqm/plandata.c
+	mkdir -p topouqm_obj
+	$(CC) $(TOPO_UQM_FLAGS) -c -o $@ $<
+topouqm_lib.o: topouqm_obj/gentopo.o topouqm_obj/random.o topouqm_obj/plandata.o
+	ld -r -o $@ $^
+topocheck: $(TOPO_PORT_SRC) topouqm.o topouqm_lib.o $(SYS_DEP) game/topo64.h
+	$(CC) $(C89FLAGS) -O2 -I$(EV_DIR) -o $@ $(TOPO_PORT_SRC) topouqm.o \
+	    topouqm_lib.o
+topo-check: topocheck
+	./topocheck
+# each world type's elevations (tools/mklander.py's colours; in git: UQM's
+# sources needed to make it again, make topo-hist)
+topo-hist: topocheck
+	./topocheck -h > $(TOPO_DIR)/hist.txt
+
+# the lander's rules on the host (test_lander.c): a landing on each type
+LANDER_SRC   = game/lander64.c game/lndauto64.c game/lnddraw64.c
+LANDER_DEP   = game/lander64.h game/lndauto64.h game/lnddraw64.h \
+               data/lander64.h
+test_lander: test_lander.c $(LANDER_SRC) $(LANDER_DEP) $(TOPO_PORT_SRC) \
+             $(SYS_DEP)
+	$(CC) $(SANFLAGS) -I$(EV_DIR) -o $@ test_lander.c $(LANDER_SRC) \
+	    $(filter-out $(TOPO_DIR)/topocheck.c,$(TOPO_PORT_SRC))
+
 # the generator on the C64 (tools/vicesys.sh): a new game's 502 systems,
 # every world, both modes, as the host's; and the cycles they take.  The
 # game state at $C000 (no resident block here), the program below it with
@@ -822,8 +967,13 @@ randtest: $(SYS_DIR)/randtest64.c
 randtest.prg: $(SYS_DIR)/randtest64.c game/rand_c64.s
 	$(CL65) -t c64 -Ors -o $@ $^
 	@rm -f game/*.o $(SYS_DIR)/*.o
-vice-rand: randtest.prg randtest
+# (and RAND_FAST's, LANDER's)
+randtestf.prg: $(SYS_DIR)/randtest64.c game/rand_c64.s
+	$(CL65) -t c64 -Ors -DRAND_FAST --asm-define RAND_FAST -o $@ $^
+	@rm -f game/*.o $(SYS_DIR)/*.o
+vice-rand: randtest.prg randtestf.prg randtest
 	sh tools/vicerand.sh randtest.prg ./randtest
+	sh tools/vicerand.sh randtestf.prg ./randtest
 
 # every day of every scenario the same on both sides (the diff shows the
 # first difference); the hashes go to $(EV_DIR)/expect.txt
@@ -999,6 +1149,8 @@ uqm-data:
 	$(PYTHON) tools/mkfleet.py $(UQM_DIR) data/fleet64.h
 	$(PYTHON) tools/mktiny.py $(UQM_DIR)/content/base data/tiny64.h
 	/usr/bin/python3 tools/mkhyper.py $(UQM_DIR)/content/base data/hyper64.h
+	/usr/bin/python3 tools/mklander.py $(UQM_DIR) $(TOPO_DIR)/hist.txt \
+	    data/lander64.h
 
 # --- assets ---------------------------------------------------------------
 
@@ -1023,7 +1175,12 @@ clean:
 	      test_hyper \
 	      ev_*.uqm ev_*.port ev_now.txt evscen.h evtest.prg evtest.map \
 	      evtest.lbl
-	rm -rf ovl_switch ssovl_slice
+	rm -rf ovl_switch ssovl_slice landerovl lander_tovl lander_tripovl
+	rm -f lander.prg lander.pk lander.map lander.lbl lander_t.prg \
+	      lander_t.pk lander_t.map lander_t.lbl lander_trip.prg \
+	      lander_trip.pk lander_trip.map lander_trip.lbl lndtopo.prg \
+	      lndtopo_t.prg lndtopo_trip.prg lndsp1.prg lndspr.prg lndho.prg \
+	      uqmbld.prg uqmbldp.prg uqm64_l.d81 test_lander
 	rm -f solarsys_slice.prg solarsys_slice.pk solarsys_slice.map solarsys_slice.lbl uqm64_slice.d81
 	rm -f viciitest test_physics test_menu test_fuzz test_camp test_starbase test_sbui test_commwalk game_main_host test_pipeline \
 	      vicshow vicdump melee64.prg melee64p.prg melee64_*p.prg melee64_perf.prg melee64.map melee64.lbl \
@@ -1040,7 +1197,8 @@ clean:
 .PHONY: all test prg prgs ovl d64 vice-switch vice-switch-kernal run vice-test vice-bench vice-fps vice-rchk vice-race vice-race-rchk gfx font music digi pics clean c64check \
         fuzz chkasm chkdata sanitize vice-pack uqm64 run-uqm64 evcheck evexpect \
         vice-ev vice-starmap vice-starmap-prof vice-hyper vice-hyper-speed \
-        vice-hyper-prof         uqm-test uqm-data commwalk vice-comm
+        vice-hyper-prof         uqm-test uqm-data commwalk vice-comm \
+        vice-lander vice-lander-all topo-check topo-hist
 
 # music (melee64port.md section 10): tools/mod2sid.py
 music:

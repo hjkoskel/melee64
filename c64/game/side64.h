@@ -21,6 +21,9 @@ extern ph_u8 side_x[SIDE_MAX];      /* on the map: 0..MAP_WIDTH - 1   */
 extern ph_u8 side_y[SIDE_MAX];      /*   0..MAP_HEIGHT - 1            */
 extern ph_u8 side_type[SIDE_MAX];   /* the element, the creature, 0   */
 extern ph_u8 side_size[SIDE_MAX];   /* a deposit's gross quality 0..2 */
+extern ph_u8 side_amt[SIDE_MAX];    /* a deposit's amount (HIBYTE (its
+                                     * density)), a creature's frame
+                                     * (the random number's low byte) */
 #define SIDE_SCAN(i) ((ph_u8) (side_scan[i] >> 5))
 
 /* GeneratePlanetSide for world (its LoadPlanet: sys_side_hook); the

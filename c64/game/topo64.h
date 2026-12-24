@@ -1,0 +1,68 @@
+/*
+ *  topo64.h - a world's elevation map (planets/plangen.c
+ *  GeneratePlanetSurface's generating part, gentopo.c DeltaTopography),
+ *  made a row at a time: the random numbers drawn in UQM's order (from
+ *  the world's rand_seed; the game's seed is kept), the cells handed
+ *  over row by row (0 .. MAP_HEIGHT - 1), so the map (18,150 bytes) is
+ *  never held whole: the lander turns each row into its characters.
+ *
+ *  - DeltaTopography: the faults' lines are walked down the rows all
+ *    together, a row's +delta band and -delta rest summed in a
+ *    difference array (500 faults x 75 rows of small steps instead of
+ *    500 x 18,150 cell updates).  UQM leaves a cell alone when a step
+ *    would take it past -128..127; summed, a cell is clamped at the end
+ *    instead.  The two differ only where a cell met the limit on the
+ *    way (high or deep ground): tools/topocheck compares them on every
+ *    world of the galaxy.
+ *  - MakeCrater: each crater's walk (an ellipse's, here a circle) is
+ *    made once, its spans kept by distance from its centre row, and
+ *    added to each row it covers.  The adds wrap, as UQM's.
+ *  - DitherMap, ValidateMap: UQM's, row by row.
+ *
+ *  Not the gas giants (MakeGasGiant): they are not landed on.
+ *
+ *  Strict C89.
+ */
+
+#ifndef TOPO64_H
+#define TOPO64_H
+
+#include "physics64.h"
+#include "data/plan64.h"
+
+#define TOPO_SIZE ((unsigned) MAP_WIDTH * MAP_HEIGHT)
+
+/* the work areas' sizes: A the faults (12 + 1 bytes each), B the
+ * difference array, the craters (6 bytes each), their spans, a row */
+#define TOPO_MAX_FAULTS  500
+#define TOPO_MAX_CRATERS 200
+#define TOPO_SPANS       2048
+#define TOPO_WORK_A (TOPO_MAX_FAULTS * 13u)
+#define TOPO_WORK_B ((MAP_WIDTH + 1) * 2u + TOPO_MAX_CRATERS * 6u \
+        + TOPO_SPANS + MAP_WIDTH)
+#define TOPO_WORK (TOPO_WORK_A + TOPO_WORK_B)
+
+/* row (y, cells): a row of the map, MAP_WIDTH cells */
+typedef void (*topo_row_fn) (ph_u8 y, const ph_s8 *cells);
+
+/* the map of world type type (data_index without PLANET_SHIELDED, not
+ * a gas giant) from seed, its rows to row in order; work_a, work_b:
+ * TOPO_WORK_A and TOPO_WORK_B bytes (apart: the C64 has them where
+ * there is room before the lander's sprites come).  0, or 1 if the
+ * craters' spans did not fit (tools/topocheck: the galaxy's most) */
+ph_u8 topo_generate (ph_u32 seed, ph_u8 type, void *work_a, void *work_b,
+        topo_row_fn row);
+
+/* world type type's base_elevation (RenderTopography's colours are of
+ * a cell + it) */
+ph_i16 topo_base (ph_u8 type);
+
+/* the C64 (the LANDER program): the overlay lndtopo (lndovl.cfg), its
+ * entry at TOPO_OVL topo_generate (topo_base: the program's own, which
+ * has plan_topo) */
+#define TOPO_OVL 0xE900u
+
+/* the spans' bytes the last map used */
+extern ph_u16 topo_spans_used;
+
+#endif

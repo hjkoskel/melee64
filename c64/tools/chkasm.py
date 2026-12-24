@@ -169,6 +169,14 @@ TABLE = {
     "hy_c64.s:P_X": "=hyrender64.c:P_X", "hy_c64.s:P_Y": "=hyrender64.c:P_Y",
     "UG_LOG_X": "offsetof (uqm_game, log_x)",
     "UG_LOG_Y": "offsetof (uqm_game, log_y)",
+    # the lander's screen (lnddraw64.h): lnd_c64.s
+    "LD_CL_N": "LD_CL_N", "LD_CL_DEF": "LD_CL_DEF",
+    "lnd_c64.s:COLS": "LD_COLS", "lnd_c64.s:ROWS": "LD_ROWS",
+    "VIEW_ROWS": "LD_VIEW_ROWS",
+    "UG_SEED": "offsetof (uqm_game, seed)",
+    # the surface's rows (topo64.c): topo_c64.s
+    "topo_c64.s:W": "MAP_WIDTH", "topo_c64.s:H": "MAP_HEIGHT",
+    "topo_c64.s:DITHER": "1 << (6 - 3)", "topo_c64.s:NONE": "=topo64.c:NONE",
 }
 
 # the assembler's own: hardware addresses, opcodes, local tuning
@@ -181,7 +189,12 @@ K_DEV K_NAME K_ADDR UNP_STREAM UNP_SEGS fptr facc fhdr faon faoff feof fstart
 DRV_BASE FL_ENTRY FL_SIG FL_NAME VIA1_PB VIA1_PA VIA1_IER JOB0 JOB0_T JOB0_S
 BUF0 HDR_ID DISK_ID JOB_READ JOB_SEEK OK ID_MISMATCH BUSY ATNA
 RETRIES DRIVE PORT CIA_ICR ICR_FLAG ATN_NOTE STROBE OK_BELOW DIR_T DIR_S
-ALO AHI RES_PRGS pbx pby pty psx psy pts SCREEN COLOR""".split())
+ALO AHI RES_PRGS pbx pby pty psx psy pts SCREEN COLOR TOP_LINE SPLIT_LINE
+PANEL_LINE
+LEFT0 LEFT1 CA CB CHALF CNEXT CSPAN F_X0 F_X1L F_X1H F_G0 F_R0 F_Q0 F_G1
+F_R1 F_Q1 F_FL NFLD""".split())
+# (topo_c64.s's fault and crater layouts are topo64.c's own: fault_put,
+# its struct crater; checked by make vice-lander's map)
 
 HEADERS = """#include <stddef.h>
 #include "game/physics64.h"
@@ -200,6 +213,7 @@ HEADERS = """#include <stddef.h>
 #include "game/gstate64.h"
 #include "game/hyper64.h"
 #include "game/hyrender64.h"
+#include "game/lnddraw64.h"
 """
 
 
@@ -229,7 +243,9 @@ def cdefine(path, name):
                          line)
             if m:
                 v = re.sub(r"(\d)[uUlL]+\b", r"\1", m.group(1))
-                for other in re.findall(r"[A-Z_][A-Z0-9_]+", v):
+                # (names, not a hex literal's digits)
+                for other in re.findall(r"(?<![0-9A-Za-z_])[A-Z_][A-Z0-9_]+",
+                                        v):
                     v = v.replace(other, str(cdefine(path, other)))
                 return int(eval(v))
     return None

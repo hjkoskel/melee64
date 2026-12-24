@@ -2,7 +2,9 @@
  *  main_orbit.c - the ORBIT program (C64FULLUQMPORT.md §7.6): the
  *  flagship in orbit (EnterPlanetOrbit) of the world SOLARSYS left in
  *  g_uqm.in_orbit, its conversations, the planet report and the scans
- *  (game/orbr64.c, the nodes game/side64.c); later the lander.  Then
+ *  (game/orbr64.c, the nodes game/side64.c), the lander's dispatch (the
+ *  LANDER program, §7.8: the spot picked on the map, the hand-over
+ *  lander64.h lnd_ho; back from it, the orbit again).  Then
  *  SOLARSYS again (the inner
  *  view: ship_facing is set), or HYPER when the orbit ends the system's
  *  flight (END_INTERPLANETARY).
@@ -10,9 +12,11 @@
  *  Until their programs exist: a conversation is a message (its ships
  *  destroyed, as if the player won), a battle the same; fire or RETURN
  *  goes on.  Under the report the scan menu: the joystick left and right
- *  choose, fire or RETURN scans (Mineral, Energy, Bio) or leaves orbit;
- *  either during a scan's sweep shows it whole.  OR_TRIP: the three
- *  scans, then out.
+ *  choose, fire or RETURN scans (Mineral, Energy, Bio), lands or leaves
+ *  orbit; either during a scan's sweep shows it whole.  Land: the
+ *  joystick moves the spot on the map, fire or RETURN lands there,
+ *  RUN/STOP does not.  OR_TRIP: the three scans, the landing at the
+ *  map's centre (LANDER's trip build plays), then, back, out.
  *
  *  OR_RCHK: the check (game/ortest64.c) instead of the player: each
  *  mark's checksums and screen hash into g_or_out, then 'O' 'R'
@@ -37,6 +41,8 @@
 #include "game/side64.h"
 #include "game/bitmap64.h"
 #include "game/input64.h"
+#include "game/lander64.h"
+#include "game/sis64.h"
 #ifdef OR_RCHK
 #include "game/ortest64.h"
 #endif
@@ -47,6 +53,7 @@ unsigned char kb_scan (void);               /* kbd_c64.s */
 unsigned char in_keys (void);               /* keys_c64.s */
 
 #define K_RETURN 1
+#define K_STOP   63
 
 #ifdef OR_RCHK
 #define OR_MARKS 60
@@ -138,6 +145,123 @@ sweep_wait (void)
 #endif
 }
 
+static ph_u8 orb_at;                /* g_uqm.in_orbit as it came */
+/* the landing spot (scan.c's planetLoc, in map pixels) */
+static ph_u8 land_x = MAP_WIDTH >> 1, land_y = MAP_HEIGHT >> 1;
+
+#ifndef OR_TRIP
+/* PickPlanetSide: the spot on the map (1), or not (0) */
+static ph_u8
+pick (sys_desc *world)
+{
+    ph_u8 joy, f = frame_count;
+
+    orbr_land_map (world);
+    orbr_cursor (land_x, land_y);
+    while (controls () & IN_FIRE)
+        ;
+    for (;;)
+    {
+        while (f == frame_count)
+            ;
+        f = frame_count;
+        joy = controls ();
+        if (joy & IN_FIRE)
+            return 1;
+        if (kb_scan () == K_STOP)
+            return 0;
+        if (!(joy & (IN_LEFT | IN_RIGHT | IN_UP | IN_DOWN)))
+            continue;
+        orbr_cursor (land_x, land_y);
+        if (joy & IN_LEFT)
+            land_x = (ph_u8) (land_x ? land_x - 1 : MAP_WIDTH - 1);
+        if (joy & IN_RIGHT)
+            land_x = (ph_u8) (land_x + 1 < MAP_WIDTH ? land_x + 1 : 0);
+        if ((joy & IN_UP) && land_y)
+            --land_y;
+        if ((joy & IN_DOWN) && land_y + 1 < MAP_HEIGHT)
+            ++land_y;
+        orbr_cursor (land_x, land_y);
+    }
+}
+#endif
+
+/* the storage bays' room (the bays' capacity - TotalElementMass) */
+static ph_u16
+bay_room (void)
+{
+    ph_u8 i;
+    ph_u16 cap = 0;
+
+    for (i = 0; i < NUM_MODULE_SLOTS; ++i)
+        if (g_uqm.module_slots[i] == STORAGE_BAY)
+            cap += STORAGE_BAY_CAPACITY;
+    return (ph_u16) (cap > g_uqm.element_mass ? cap - g_uqm.element_mass
+            : 0);
+}
+
+/* DispatchLander: the fuel (getLandingFuelNeeded), the hand-over, the
+ * LANDER program; back here only if the lander cannot go (DoScan's
+ * checks: a shield, a gas giant, too little fuel, no lander, no crew;
+ * a message) or the spot is not picked */
+static void
+land (sys_desc *world)
+{
+    lnd_ho *h = (lnd_ho *) LND_HO_AT;
+    ph_u16 fuel = (ph_u16) (g_sys.info.SurfaceGravity << 1);
+    ph_u8 k;
+    lnd_node *n;
+
+    if (fuel > 3 * FUEL_TANK_SCALE)
+        fuel = 3 * FUEL_TANK_SCALE;
+    if ((world->data_index & PLANET_SHIELDED)
+            || g_sys.info.AtmoDensity == GAS_GIANT_ATMOSPHERE
+            || g_uqm.fuel < fuel || !g_uqm.landers || !g_uqm.crew_enlisted)
+    {
+        orbr_message ("NO LANDING", (world->data_index & PLANET_SHIELDED)
+                ? "a shield" : g_sys.info.AtmoDensity == GAS_GIANT_ATMOSPHERE
+                ? "a gas giant" : g_uqm.fuel < fuel ? "too little fuel"
+                : !g_uqm.landers ? "no lander" : "no crew", 0);
+        wait_fire ();
+        return;
+    }
+#ifndef OR_TRIP
+    if (!pick (world))
+        return;
+#endif
+    g_uqm.fuel -= fuel;
+    bm_off ();                      /* (its bitmap's RAM: the hand-over) */
+    h->magic[0] = LND_HO_MAGIC0;
+    h->magic[1] = LND_HO_MAGIC1;
+    h->star = g_uqm.cur_star;
+    h->planet = g_uqm.ip_planet;
+    h->orbit = orb_at;
+    memcpy (h->taken, g_sys.retrieved, sizeof h->taken);
+    h->w.type = (ph_u8) (world->data_index & ~PLANET_SHIELDED);
+    h->w.seed = world->rand_seed;
+    h->w.tectonics = (ph_u8) g_sys.info.Tectonics;
+    h->w.weather = (ph_u8) g_sys.info.Weather;
+    h->w.temperature = g_sys.info.SurfaceTemperature;
+    h->w.land_x = (ph_i16) ((ph_i16) land_x << MAG_SHIFT);
+    h->w.land_y = (ph_i16) ((ph_i16) land_y << MAG_SHIFT);
+    h->w.free_space = bay_room ();
+    h->w.n_nodes = side_n;
+    for (k = 0, n = h->w.node; k < side_n; ++k, ++n)
+    {
+        n->scan_n = side_scan[k];
+        n->x = side_x[k];
+        n->y = side_y[k];
+        n->type = side_type[k];
+        n->size = side_size[k];
+        n->amount = side_amt[k];
+    }
+    grp_park ();
+    g_uqm.in_orbit = orb_at;
+    g_res.next = PRG_ID_LANDER;
+    g_res.prev = PRG_ID_ORBIT;
+    res_switch ();
+}
+
 /* the scan menu until Leave (scan.c's DoScan, in the window) */
 static void
 scan_menu (sys_desc *world)
@@ -149,6 +273,11 @@ scan_menu (sys_desc *world)
     {
         orbr_menu (lit);
         orbr_scan (world, lit, sweep_wait);
+    }
+    if (g_res.prev != PRG_ID_LANDER)
+    {
+        orbr_menu (ORBR_LAND);
+        land (world);
     }
 #else
     unsigned char joy, was = 0xFF;
@@ -165,6 +294,14 @@ scan_menu (sys_desc *world)
         {
             if (lit == ORBR_LEAVE)
                 break;
+            if (lit == ORBR_LAND)
+            {
+                /* (back: no landing; the map shows the nodes) */
+                land (world);
+                orbr_menu (lit);
+                was = controls ();
+                continue;
+            }
             orbr_scan (world, lit, sweep_wait);
             /* (fire held through the sweep: not a new press) */
             joy = controls ();
@@ -178,8 +315,6 @@ scan_menu (sys_desc *world)
 #endif
 
 #ifndef OR_RCHK
-static ph_u8 orb_at;                /* g_uqm.in_orbit as it came */
-
 /* to COMM (camp_call), to come back into this orbit */
 static void
 to_comm (ph_u8 conv)
@@ -224,6 +359,12 @@ main (void)
     }
     orb_at = g_uqm.in_orbit;
     world = orb_load ();
+    /* the nodes the lander took here (the one world's record:
+     * C64FULLUQMPORT.md §10) */
+    if (g_uqm.taken_star == g_uqm.cur_star
+            && g_uqm.taken_planet == g_uqm.ip_planet
+            && g_uqm.taken_orbit == orb_at)
+        memcpy (g_sys.retrieved, g_uqm.taken, sizeof g_sys.retrieved);
     if (g_res.battle == RES_BATTLE_CAMP && g_uqm.comm == COMM_STARBASE)
     {
         /* back from the starbase: CleanupAfterStarBase, out into the
@@ -251,6 +392,13 @@ main (void)
     }
     else
         sys_enter_orbit (world);
+    if (g_res.prev == PRG_ID_LANDER)
+    {
+        /* back from the surface: UQM's scan menu goes on (the orbit's
+         * generator, made again here for the nodes, starts nothing) */
+        g_sys.comm = SYS_NO_COMM;
+        g_uqm.activity &= (ph_u16) ~START_ENCOUNTER;
+    }
     if (g_sys.comm != SYS_NO_COMM)
     {
         /* InitCommunication: the COMM program, back here (in this

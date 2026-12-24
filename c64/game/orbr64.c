@@ -183,7 +183,7 @@ orbr_report (sys_desc *world)
 
 static const char *const menu_item[ORBR_ITEMS] =
 {
-    "Mineral", "Energy", "Bio", "Leave"
+    "Mineral", "Energy", "Bio", "Land", "Leave"
 };
 
 /* the tints of the sweep and the empty map (scan.c's tintColors) */
@@ -287,6 +287,37 @@ orbr_scan (const sys_desc *world, ph_u8 scan, ph_u8 (*wait) (void))
     }
     bm_clip (SSR_X0, 0, WIN_X1, BM_HEIGHT);
 }
+
+#ifndef OR_RCHK                     /* (the check: no landing) */
+void
+orbr_land_map (const sys_desc *world)
+{
+    ph_u8 k;
+
+    bm_clear_cells (0, MAP_ROW, SSR_PANEL_X >> 3,
+            (ph_u8) (BM_ROWS - MAP_ROW), C_DGREY, C_BLACK);
+    map_row_xor (-2);
+    (void) world;
+    bm_clip (MAP_X0, MAP_Y0, MAP_X0 + MAP_WIDTH, BM_HEIGHT);
+    for (k = 0; k < side_n; ++k)
+        node (k);
+    bm_clip (SSR_X0, 0, WIN_X1, BM_HEIGHT);
+}
+
+void
+orbr_cursor (ph_u8 x, ph_u8 y)
+{
+    ph_i16 px = (ph_i16) (MAP_X0 + x), py = (ph_i16) (MAP_Y0 + y);
+
+    bm_clip (MAP_X0, MAP_Y0, MAP_X0 + MAP_WIDTH, BM_HEIGHT);
+    bm_xor_row ((ph_i16) (px - 3), py, 0xEE00);     /* 3, a gap, 3 */
+    bm_xor_row (px, (ph_i16) (py - 3), 0x8000);
+    bm_xor_row (px, (ph_i16) (py - 2), 0x8000);
+    bm_xor_row (px, (ph_i16) (py + 2), 0x8000);
+    bm_xor_row (px, (ph_i16) (py + 3), 0x8000);
+    bm_clip (SSR_X0, 0, WIN_X1, BM_HEIGHT);
+}
+#endif
 
 void
 orbr_message (const char *l1, const char *l2, const char *l3)

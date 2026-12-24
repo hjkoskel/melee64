@@ -20,8 +20,9 @@ void orbr_report (sys_desc *world);
 #define ORBR_MINERAL 0              /* MINERAL_SCAN ..                 */
 #define ORBR_ENERGY  1
 #define ORBR_BIO     2              /* .. BIOLOGICAL_SCAN              */
-#define ORBR_LEAVE   3
-#define ORBR_ITEMS   4
+#define ORBR_LAND    3              /* DISPATCH_SHUTTLE                */
+#define ORBR_LEAVE   4
+#define ORBR_ITEMS   5
 void orbr_menu (ph_u8 lit);
 
 /* a scan (scan.c's ScanPlanet: MINERAL_SCAN .. BIOLOGICAL_SCAN) on the
@@ -31,6 +32,13 @@ void orbr_menu (ph_u8 lit);
  * wait says so (1: fire or RETURN pressed).  A shielded world: a
  * message instead. */
 void orbr_scan (const sys_desc *world, ph_u8 scan, ph_u8 (*wait) (void));
+
+/* the landing's map (PickPlanetSide: the scanned nodes, all of them
+ * here) */
+void orbr_land_map (const sys_desc *world);
+/* the landing spot's cursor at map cell x, y, XORed in: drawn, or (the
+ * same again) taken away */
+void orbr_cursor (ph_u8 x, ph_u8 y);
 
 /* a message (the stubs: a conversation, a battle), up to 3 lines */
 void orbr_message (const char *l1, const char *l2, const char *l3);

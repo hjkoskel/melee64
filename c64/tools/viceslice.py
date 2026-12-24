@@ -41,7 +41,7 @@ import vicecamp as vc               # noqa: E402  (its monitor, offsets)
 (UG_LOG, UG_SHIP) = vc.offsets(["uqm_game.log_x", "uqm_game.ship_x"])  # (log_y, autopilot_x, _y next)
 EV_SIZE = 5                         # ev64 (day, month, year, func)
 HYPERSPACE_ENCOUNTER_EVENT = 2
-NAMES = ["melee", "battle", "starmap", "hyper", "solarsys", "orbit", "comm"]
+NAMES = ["melee", "battle", "starmap", "hyper", "solarsys", "orbit", "comm", "lander"]
 SOL = (1752, 1450)
 NEXT = (1806, 1507)                 # game/sstrip64.h TRIP_X, TRIP_Y
 HYPER, SOLARSYS, ORBIT, COMM = 3, 4, 5, 6

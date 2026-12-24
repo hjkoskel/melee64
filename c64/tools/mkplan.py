@@ -15,6 +15,10 @@
   plan_elem_cat[NUMBER_OF_ELEMENTS]  plandata.c element_array: each
                     element's category (COMMON .. EXOTIC), for the
                     mineral scan's colours (with PLAN64_ELEM)
+  plan_topo[NUMBER_OF_PLANET_TYPES][5]  planet_array's map parameters
+                    (num_faults, fault_depth, num_blemishes,
+                    base_elevation, and PLANALGO (Type): game/topo64.c),
+                    with PLAN64_TOPO
   PLAN_LIFE_MOVING  planets/lander.c CreatureData: a bit for each
                     creature type that moves (SPEED_MASK), whose scan
                     node GeneratePlanetSide puts at random
@@ -45,6 +49,7 @@ DISC = ["ANDROSYNTH_RUINS", "AQUA", "BEAST", "BOMB", "BURV_BCS",
 CONSTS = """
     WORLD_TYPE_SPECIAL PLANET_SHIELDED HIERARCHY_STARBASE SA_MATRA
     PLAN_SIZE_MASK SMALL_ROCKY_WORLD LARGE_ROCKY_WORLD GAS_GIANT
+    PLAN_ALGO_MASK TOPO_ALGO CRATERED_ALGO GAS_GIANT_ALGO
     GAS_DENSITY LIGHT_DENSITY LOW_DENSITY NORMAL_DENSITY HIGH_DENSITY
     SUPER_DENSITY LIGHT MEDIUM HEAVY
     THIN_ATMOSPHERE NORMAL_ATMOSPHERE THICK_ATMOSPHERE
@@ -152,6 +157,9 @@ int main (void)
             printf (" %%d %%d", f->UsefulElements[j].ElementType,
                     f->UsefulElements[j].Density);
         printf ("\n");
+        printf ("T %%d %%d %%d %%d %%d\n", f->num_faults, f->fault_depth,
+                f->num_blemishes, f->base_elevation,
+                PLANALGO (f->Type));
         printf ("D %%d %%d %%d %%d %%d %%d\n", BlueDistribution (i),
                 GreenDistribution (i), OrangeDistribution (i),
                 RedDistribution (i), WhiteDistribution (i),
@@ -178,6 +186,7 @@ int main (void)
     dists = []
     elems = []
     moving = []
+    topo = []
     for l in out:
         f = l.split()
         if not f:
@@ -188,6 +197,8 @@ int main (void)
             frames.append([int(x) for x in f[1:]])
         elif f[0] == "D":
             dists.append([int(x) for x in f[1:]])
+        elif f[0] == "T":
+            topo.append([int(x) for x in f[1:]])
         elif f[0] == "E":
             elems.append(int(f[1]))
         elif f[0] == "L":
@@ -214,6 +225,12 @@ int main (void)
          "/* the world types (data_index) */"]
     for nm in worlds:
         L.append("#define %-28s %d" % (nm, cv[nm]))
+    # each table row's comment: the type's own name (not an alias such
+    # as FIRST_ROCKY_WORLD, the enum's markers for the ranges)
+    tname = {}
+    for nm in worlds:
+        if not re.match(r"(FIRST|LAST|NUMBER_OF)_", nm):
+            tname.setdefault(cv[nm], nm)
     L += ["", "/* sizes, densities, orbits, scans, ... */"]
     for nm in CONSTS:
         if nm in worlds:
@@ -241,7 +258,7 @@ int main (void)
         el = ", ".join("{ %d, %d }" % (f[3 + 2 * j], f[4 + 2 * j])
                        for j in range(cv["NUM_USEFUL_ELEMENTS"]))
         L.append("    { %d, %d, %d, { %s } },  /* %s */"
-                 % (f[0], f[1], f[2], el, worlds[i]))
+                 % (f[0], f[1], f[2], el, tname.get(i, "?")))
     L += ["};", "",
           "/* [star colour][world type]: orbits.c's *Distribution () */",
           "const ph_u8 plan_dist[6][NUMBER_OF_PLANET_TYPES] = {"]
@@ -269,6 +286,19 @@ int main (void)
         L.append("    " + ", ".join(str(x) for x in elems[i: i + 20]) + ",")
     L += ["};", "#else",
           "extern const ph_u8 plan_elem_cat[NUMBER_OF_ELEMENTS];",
+          "#endif", "",
+          "/* the map's parameters (planet_array: num_faults, fault_depth,",
+          " * num_blemishes, base_elevation, PLANALGO (Type)) */",
+          "#define PLANALGO(type) ((ph_u8) ((type) & PLAN_ALGO_MASK))",
+          "#ifdef PLAN64_TOPO",
+          "const ph_u16 plan_topo[NUMBER_OF_PLANET_TYPES][5] = {"]
+    if len(topo) != n:
+        sys.exit("mkplan: %d map parameters" % len(topo))
+    for i, t in enumerate(topo):
+        L.append("    { %d, %d, %d, %d, %d },  /* %s */"
+                 % (t[0], t[1], t[2], t[3], t[4], tname.get(i, "?")))
+    L += ["};", "#else",
+          "extern const ph_u16 plan_topo[NUMBER_OF_PLANET_TYPES][5];",
           "#endif", "", "#endif /* PLAN64_H */", ""]
     open(dst, "w").write("\n".join(L))
     print("mkplan: %d world types, %d constants, %d conversations, "

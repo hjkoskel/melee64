@@ -14,6 +14,7 @@ typedef unsigned long u32;
 
 #ifdef __CC65__
 u32 __fastcall__ tfb_step (u32 s);
+void tfb_init (void);               /* (RAND_FAST: its table) */
 #else
 static u32
 tfb_step (u32 s)
@@ -66,9 +67,17 @@ main (void)
     unsigned i;
     u32 x = 1, s;
 
+#ifdef RAND_FAST
+    tfb_init ();
+#endif
     crc = 0xFFFF;
     for (i = 0; i < sizeof edge / sizeof edge[0]; ++i)
         step (edge[i]);
+    /* where Schrage's t changes sign (s % Q near R * (s / Q) / A: UQM's
+     * "t > M" step, rand_c64.s RAND_FAST's test of it) */
+    for (s = 1; s < 16808; s += 37)
+        for (i = 0; i < 5; ++i)
+            step (127773uL * s + (2836uL * s) / 16807uL + i - 2);
     for (i = 0; i < 20000; ++i)
     {
         x = (x * 1664525uL + 1013904223uL) & 0xFFFFFFFFuL;

@@ -99,3 +99,10 @@
 
 # Python byte code (tools/)
 __pycache__/
+/topo_plangen.c
+/topouqm_obj/
+/topocheck
+/test_lander
+/landerovl/
+/lander_tovl/
+/lander_tripovl/
