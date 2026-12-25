@@ -29,6 +29,8 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vicecamp as vc  # noqa: E402
 
+CLOCK = 985248.0                        # the PAL C64's cycles a second
+
 LIMIT = 600                         # seconds of warp at most
 MARKS = 64
 
@@ -105,6 +107,21 @@ def main():
                 print("  step %d: C64 %04x, host %04x  DIFFER"
                       % (step, c, ref["marks"][step]))
         print("  %d marks on the way compared" % marks)
+        r = vc.mem(s, vc.label(lbl, "_g_lnd_rate"), 6)
+        dr, fr, lost = r[0] | r[1] << 8, r[2] | r[3] << 8, r[4] | r[5] << 8
+        c = vc.mem(s, vc.label(lbl, "_g_lnd_cyc"), 16)
+        chk, stc, drc = (int.from_bytes(bytes(c[i:i + 4]), "little")
+                         for i in (0, 4, 8))
+        secs = fr / 50.0
+        game = secs - chk / CLOCK
+        print("vicelander: %d frames drawn in %.1f s: %.1f Hz, %.1f steps "
+              "a second; the steps fell behind %d times"
+              % (dr, secs, dr / secs, n / secs, lost))
+        print("vicelander: a step %d cycles, a draw %d (without the wait); "
+              "the check's own %d a step: without them %.1f Hz, %.1f steps "
+              "a second (35 the game's)"
+              % (stc / max(n, 1), drc / max(dr, 1), chk / max(n, 1),
+                 dr / game, n / game))
     finally:
         vice.terminate()
         try:

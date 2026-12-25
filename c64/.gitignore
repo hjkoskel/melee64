@@ -17,6 +17,8 @@
 /drive81.bin
 /unlzb_host.bin
 /scale_host.bin
+/lnd_host.bin
+/lnd_host.lbl
 /*.map
 /*.lbl
 /*.dbg

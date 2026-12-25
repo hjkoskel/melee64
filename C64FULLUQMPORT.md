@@ -1578,6 +1578,38 @@ entered and left):**
   - **Memory:** SOLARSYS has 41 bytes free; ORBIT 79. **Open:** room
     (entry-only code that could go to `ENTCODE`), then the other modes'
     rates (LANDER, ORBIT's sphere, HYPER at about 25).
+- **The lander at full speed** (2026-12-25; exact: `test_lander -v`'s
+  checksum of every step in 51 worlds and `--story`'s 30 unchanged,
+  `make vice-lander` and `vice-lander-all` the host's):
+  - **Measured:** `make vice-lander` now gives the frames drawn, the
+    steps a second and the cycles of a step and a draw (CIA 2's timers,
+    `lnd_cyc` in `lnd_c64.s`), and the rates without the check's own
+    cycles (its autopilot and sums, about 5,600 a step).  At the start
+    the check drew 5.2 Hz with 14.8 steps a second (of the game's 35);
+    now 15.0 Hz and 29.4, without its own cycles 18.0 Hz and 35 steps
+    (a step 16,000 cycles, a draw 19,400; 22,600 and 28,100 when the
+    timers came, after the first changes below).
+  - **The frame:** `draw` waits for the last frame's blank only before
+    it writes the back buffer (it waited after it: the steps now run
+    meanwhile); `ld_copy` column by column, unrolled (10,400 cycles a
+    view, was 13,900; 17,900 with the wrap); `main_lander.c` with
+    static locals; the sprites' arguments static.
+  - **The steps:** `lnd_at` (`&lnd_obj_pool[i]` from a table, without
+    cc65's multiply by 34); the boxes in bytes (`bm_near`, `bm_set`,
+    `bm_meets`: values in -64..63, which `test_lander` checks, so two
+    boxes meet only within 127); `node_scan` (the nodes in the lander's
+    window of cells first); `obj_step` (an element's velocity step and
+    move); `rand_mod` (`TFB_Random () % d` without cc65's 32-bit
+    division); `lnd_rel_x` in assembler; the helpers' element static;
+    the lander's 16 velocities made as it lands; the shots' walk ends
+    at the first element neither a shot nor the explosion (the host
+    checks that order every step).
+  - **`make lndcheck`** (in `make test`) runs `lnd_c64.s`'s routines in
+    `tools/m6502.py` against what they are to do: `ld_copy` on 1,815
+    views, `lnd_rel_x` on 134,552 values, the boxes, `node_scan`,
+    `obj_step`, `rand_mod` on 103,296 remainders, `lnd_at`.
+  - **Memory:** the colour cells' buffers and the new tables in LOWBSS
+    ($0200-$057F); LANDER has 1,497 bytes free.
 - **Checks added (stage 2):** `make syscheck` flies each system's groups
   600 frames with the flagship at rest in the outer view, then 600 in
   planet 0's view (a new display list, as UQM makes it), with UQM's

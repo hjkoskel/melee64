@@ -7,6 +7,9 @@
  */
 
 #include <string.h>
+#ifndef __CC65__
+#include <stdlib.h>                 /* (abort: a check) */
+#endif
 
 #define LANDER64_DATA
 #ifdef PRG_LANDER
@@ -24,6 +27,16 @@
 lnd_state lnd;
 lnd_world lnd_w;
 lnd_obj lnd_obj_pool[LND_MAX_OBJ];
+
+/* TFB_Random () % d as a byte (d <= 128; the C64's without cc65's
+ * 32-bit division: game/lnd_c64.s) */
+#ifdef __CC65__
+ph_u8 __fastcall__ rand_mod (ph_u8 d);
+#define RAND_MOD(d) rand_mod (d)
+#else
+#define RAND_MOD(d) ((ph_u8) (TFB_Random () % (d)))
+#endif
+
 ph_u8 lnd_head;
 static ph_u8 tail, free_list;
 
@@ -91,7 +104,7 @@ put_obj (ph_u8 i)
     if (lnd_head == LND_NONE)
         lnd_head = i;
     else
-        lnd_obj_pool[tail].next = i;
+        LND_AT (tail)->next = i;
     tail = i;
 }
 
@@ -99,7 +112,7 @@ put_obj (ph_u8 i)
 static void
 insert_head (ph_u8 i)
 {
-    lnd_obj_pool[i].next = lnd_head;
+    LND_AT (i)->next = lnd_head;
     if (lnd_head == LND_NONE)
         tail = i;
     lnd_head = i;
@@ -110,6 +123,9 @@ list_init (void)
 {
     ph_u8 i;
 
+#ifdef __CC65__
+    lnd_at_init ();
+#endif
     for (i = 0; i < LND_MAX_OBJ; ++i)
         lnd_obj_pool[i].next = (ph_u8) (i + 1 < LND_MAX_OBJ ? i + 1
                 : LND_NONE);
@@ -117,6 +133,7 @@ list_init (void)
     lnd_head = tail = LND_NONE;
 }
 
+#ifndef __CC65__
 ph_i16
 lnd_rel_x (ph_i16 x)
 {
@@ -127,6 +144,7 @@ lnd_rel_x (ph_i16 x)
         x = (ph_i16) (x - LND_W);
     return x;
 }
+#endif
 
 static void
 wrap_x (ph_i16 *x)
@@ -155,7 +173,7 @@ lnd_crew_hurt (ph_u8 which)
     if (lnd.crew < 1)
         return;
     lnd.shield_hit = (ph_u8) (lnd.shields & (1 << which));
-    if (!lnd.shield_hit || TFB_Random () % 100 >= 95)
+    if (!lnd.shield_hit || RAND_MOD (100) >= 95)
     {
         lnd.shield_hit = 0;
         --lnd.crew;
@@ -227,7 +245,7 @@ add_ground (ph_u8 which)
 
     if (i == LND_NONE)
         return i;
-    o = &lnd_obj_pool[i];
+    o = LND_AT (i);
     o->mass = which;
     o->flags = LF_FINITE;
     r = TFB_Random ();
@@ -262,10 +280,10 @@ add_lightning (void)
 
     if (i == LND_NONE)
         return;
-    o = &lnd_obj_pool[i];
+    o = LND_AT (i);
     o->kind = LK_LIGHTNING;
     o->flags = LF_FINITE;
-    if (TFB_Random () % 100 < 25)
+    if (RAND_MOD (100) < 25)
         o->flags |= LF_HARM;        /* LIGHTNING_DISASTER, else 0 */
     r = TFB_Random ();
     o->life_span = (ph_u8) (10 + HIWORD (r) % 10 + 1);
@@ -277,10 +295,17 @@ add_lightning (void)
     lnd.events |= LE_LIGHT;
 }
 
+/* the element the helpers take (build_object_list's, the collisions';
+ * cc65: no C stack) */
+static lnd_obj *ob;
+
 /* lightning_process */
 static void
-lightning_process (lnd_obj *o)
+lightning_process (void)
 {
+    lnd_obj *o;
+
+    o = ob;
     if (LONIBBLE (o->turn_wait))
         --o->turn_wait;
     else
@@ -289,12 +314,12 @@ lightning_process (lnd_obj *o)
         if (o->flags & LF_HARM)
         {
             /* this one always strikes the lander and can hurt */
-            if (lnd.crew && TFB_Random () % 100 < 10 && !lnd.in_transit)
+            if (lnd.crew && RAND_MOD (100) < 10 && !lnd.in_transit)
                 lnd.kill_crew = 1;
             o->x = lnd.x;
             o->y = lnd.y;
         }
-        o->frame = (ph_u8) (TFB_Random () % (LND_LIGHT_FRAMES - 7));
+        o->frame = RAND_MOD (LND_LIGHT_FRAMES - 7);
         o->turn_wait = (ph_u8) (o->turn_wait + HINIBBLE (o->turn_wait));
     }
 }
@@ -302,9 +327,9 @@ lightning_process (lnd_obj *o)
 /* --- object_animation -------------------------------------------------- */
 
 static ph_u8
-frame_count (const lnd_obj *o)
+frame_count (void)
 {
-    switch (o->kind)
+    switch (ob->kind)
     {
         case LK_QUAKE:
             return LND_QUAKE_FRAMES;
@@ -319,12 +344,15 @@ frame_count (const lnd_obj *o)
 
 /* a creature's decision (object_animation's part for the living) */
 static void
-creature_think (lnd_obj *o)
+creature_think (void)
 {
-    ph_u8 index = o->mass, speed, angle, old_angle, attr;
+    lnd_obj *o;
+    ph_u8 index, speed, angle, old_angle, attr;
     ph_i16 dx, dy, adx, ady;
     ph_u16 r;
 
+    o = ob;
+    index = o->mass;
     attr = C_ATTR (index);
     speed = (ph_u8) (attr & SPEED_MASK);
     if (!speed)
@@ -348,7 +376,7 @@ creature_think (lnd_obj *o)
         ph_u8 detect = (ph_u8) ((((attr & AWARENESS_MASK) >> AWARENESS_SHIFT)
                 + 1) * (30 / 6));
 
-        if (TFB_Random () % 100 < detect)
+        if (RAND_MOD (100) < detect)
         {
             o->thrust_wait = 0;
             o->flags |= LF_AWARE;
@@ -406,11 +434,13 @@ creature_think (lnd_obj *o)
 }
 
 static void
-object_animation (lnd_obj *o)
+object_animation (void)
 {
+    lnd_obj *o;
     ph_u8 frame_index, j;
     ph_u8 angle;
 
+    o = ob;
     /* a stunned creature's flash (STAMPFILL, DamageColorCycle) */
     if (o->flash && !--o->flash && o->hit_points == 0)
     {
@@ -426,7 +456,7 @@ object_animation (lnd_obj *o)
         return;
     }
     o->turn_wait = (ph_u8) (o->turn_wait + HINIBBLE (o->turn_wait));
-    o->frame = frame_index >= frame_count (o) ? 0 : frame_index;
+    o->frame = frame_index >= frame_count () ? 0 : frame_index;
 
     if (o->flags & LF_FINITE)
     {
@@ -440,13 +470,13 @@ object_animation (lnd_obj *o)
         else if (o->kind == LK_QUAKE && frame_index == 13)
             lnd.events |= LE_QUAKE;
         if (o->kind == LK_LAVA && frame_index == 5
-                && TFB_Random () % 100 < 90)
+                && RAND_MOD (100) < 90)
         {
             /* the lava spot spreads */
             j = add_ground (LAVASPOT_DISASTER);
             if (j != LND_NONE)
             {
-                lnd_obj *l = &lnd_obj_pool[j];
+                lnd_obj *l = LND_AT (j);
 
                 angle = FACING_TO_ANGLE (o->facing);
                 l->x = (ph_i16) (o->x + ph_cosine (angle, 4));
@@ -457,13 +487,32 @@ object_animation (lnd_obj *o)
                 else
                     l->x = (ph_i16) (l->x % LND_W);
                 l->facing = NORMALIZE_FACING (o->facing
-                        + (ph_u8) (TFB_Random () % 3 - 1));
+                        + (ph_u8) (RAND_MOD (3) - 1));
             }
         }
     }
     else if (!(frame_index & 3) && o->hit_points)
-        creature_think (o);
+        creature_think ();
 }
+
+/* element o's velocity's next step added to its place: 1 if it moved
+ * (the C64's: game/lnd_c64.s) */
+#ifdef __CC65__
+ph_u8 __fastcall__ obj_step (lnd_obj *o);
+#else
+static ph_u8
+obj_step (lnd_obj *o)
+{
+    ph_i16 dx, dy;
+
+    ph_velocity_get_next (&o->vel, &dx, &dy);
+    if (!dx && !dy)
+        return 0;
+    o->x = (ph_i16) (o->x + dx);
+    o->y = (ph_i16) (o->y + dy);
+    return 1;
+}
+#endif
 
 /* --- BuildObjectList -------------------------------------------------- */
 
@@ -473,7 +522,6 @@ build_object_list (void)
     ph_u32 r;
     ph_u8 i, prev, nx;
     lnd_obj *o;
-    ph_i16 dx, dy;
 
     lnd.kill_crew = 0;
     r = TFB_Random ();
@@ -490,7 +538,7 @@ build_object_list (void)
     prev = LND_NONE;
     for (i = lnd_head; i != LND_NONE; i = nx)
     {
-        o = &lnd_obj_pool[i];
+        o = LND_AT (i);
         if (((o->flags & LF_FINITE) && o->life_span == 0)
                 || (o->flags & LF_GONE))
         {
@@ -499,7 +547,7 @@ build_object_list (void)
             if (prev == LND_NONE)
                 lnd_head = nx;
             else
-                lnd_obj_pool[prev].next = nx;
+                LND_AT (prev)->next = nx;
             if (tail == i)
                 tail = prev;
             o->next = free_list;
@@ -509,16 +557,14 @@ build_object_list (void)
         if (o->flags & LF_FINITE)
             --o->life_span;
 
+        ob = o;
         if (o->kind == LK_LIGHTNING)
-            lightning_process (o);
+            lightning_process ();
         else if (o->kind != LK_SHOT)
-            object_animation (o);
+            object_animation ();
 
-        ph_velocity_get_next (&o->vel, &dx, &dy);
-        if (dx || dy)
+        if (obj_step (o))
         {
-            o->x = (ph_i16) (o->x + dx);
-            o->y = (ph_i16) (o->y + dy);
             if (o->kind != LK_SHOT)
                 clamp_y (&o->y);
             if (o->x < 0)
@@ -534,21 +580,64 @@ build_object_list (void)
 
 /* --- CheckObjectCollision --------------------------------------------- */
 
-/* a box (x0, y0, x1, y1 from (x, y)) against another */
+/* box a (x0, y0, x1, y1 from (ax, ay)) meets box b (from (bx, by)):
+ * neither x span empty (x1 < x0), ax + a[0] <= bx + b[2], bx + b[0] <=
+ * ax + a[2] and so in y; here in bytes: the boxes' values are
+ * in -64..63 (test_lander checks the tables; node_box's 0..3), so they
+ * meet only if bm_dx = bx - ax and bm_dy = by - ay are in -128..127
+ * (bm_near; -128: a box can reach -127 only); then bm_x, bm_y are
+ * bm_dx + 128, bm_dy + 128 and bm_l0..bm_l3 a's values + 128 (bm_set),
+ * its x span not empty (a[2] >= a[0]): each comparison's bound is in
+ * 1..255 */
+#ifdef __CC65__
+/* (game/lnd_c64.s) */
+extern ph_i16 bm_dx, bm_dy;
+extern ph_u8 bm_x, bm_y, bm_l0, bm_l1, bm_l2, bm_l3;
+ph_u8 bm_near (void);
+ph_u8 __fastcall__ bm_meets (const ph_s8 *b);
+void __fastcall__ bm_set (const ph_s8 *a);
+#else
+static ph_i16 bm_dx, bm_dy;
+static ph_u8 bm_x, bm_y, bm_l0, bm_l1, bm_l2, bm_l3;
+
 static ph_u8
-boxes_meet (ph_i16 ax, ph_i16 ay, const ph_s8 *a,
-        ph_i16 bx, ph_i16 by, const ph_s8 *b)
+bm_near (void)
 {
-    if (a[2] < a[0] || b[2] < b[0])
+    if (bm_dx < -128 || bm_dx > 127 || bm_dy < -128 || bm_dy > 127)
         return 0;
-    return (ph_u8) (ax + a[0] <= bx + b[2] && bx + b[0] <= ax + a[2]
-            && ay + a[1] <= by + b[3] && by + b[1] <= ay + a[3]);
+    bm_x = (ph_u8) (bm_dx + 128);
+    bm_y = (ph_u8) (bm_dy + 128);
+    return 1;
 }
 
-/* an element's box (its frame's) */
-static const ph_s8 *
-obj_box (const lnd_obj *o)
+static void
+bm_set (const ph_s8 *a)
 {
+    bm_l0 = (ph_u8) (a[0] + 128);
+    bm_l1 = (ph_u8) (a[1] + 128);
+    bm_l2 = (ph_u8) (a[2] + 128);
+    bm_l3 = (ph_u8) (a[3] + 128);
+}
+
+static ph_u8
+bm_meets (const ph_s8 *b)
+{
+    if (b[2] < b[0])
+        return 0;
+    return (ph_u8) ((ph_u8) (bm_l0 - (ph_u8) b[2]) <= bm_x
+            && bm_x <= (ph_u8) (bm_l2 - (ph_u8) b[0])
+            && (ph_u8) (bm_l1 - (ph_u8) b[3]) <= bm_y
+            && bm_y <= (ph_u8) (bm_l3 - (ph_u8) b[1]));
+}
+#endif
+
+/* element ob's box (its frame's) */
+static const ph_s8 *
+obj_box (void)
+{
+    const lnd_obj *o;
+
+    o = ob;
     switch (o->kind)
     {
         case LK_LIFE:
@@ -684,6 +773,40 @@ static const ph_s8 node_box[3][4] =
 #define NODE_BOX(n) node_box[LND_SCAN (n) != MINERAL_SCAN ? 1 \
         : (n)->size > 2 ? 2 : (n)->size]
 
+/* the first node from k on not gone, in the cells' window (d = x -
+ * ns_lo, + MAP_WIDTH if below, under ns_cnt) and not biological (its
+ * address: ns_node); lnd_w.n_nodes if none (the C64's: game/lnd_c64.s) */
+#ifdef __CC65__
+extern ph_u8 ns_lo, ns_cnt;
+extern const lnd_node *ns_node;
+ph_u8 __fastcall__ node_scan (ph_u8 k);
+#else
+static ph_u8 ns_lo, ns_cnt;
+static const lnd_node *ns_node;
+
+static ph_u8
+node_scan (ph_u8 k)
+{
+    const lnd_node *n;
+    ph_u8 d;
+
+    for (n = &lnd_w.node[k]; k < lnd_w.n_nodes; ++k, ++n)
+    {
+        if (lnd.node_gone[k])
+            continue;
+        d = (ph_u8) (n->x - ns_lo);
+        if (n->x < ns_lo)
+            d += MAP_WIDTH;
+        if (d < ns_cnt && LND_SCAN (n) != BIOLOGICAL_SCAN)
+        {
+            ns_node = n;
+            break;
+        }
+    }
+    return k;
+}
+#endif
+
 /* the lander (at lx, ly; box lb) against the elements and the nodes */
 static void
 lander_collide (void)
@@ -692,26 +815,32 @@ lander_collide (void)
     ph_u8 i, k;
     lnd_obj *o;
     const lnd_node *n;
-    ph_i16 x;
+    ph_i16 x, lo;
     ph_u8 danger;
     static const ph_u8 danger_vals[4] = { 0, 6, 13, 26 };
 
+    if (lb[2] < lb[0])
+        return;                     /* (it meets nothing) */
+    bm_set (lb);
     for (i = lnd_head; i != LND_NONE; i = o->next)
     {
-        o = &lnd_obj_pool[i];
+        o = LND_AT (i);
         if (o->kind == LK_SHOT || o->kind == LK_EXPLOSION
                 || (o->flags & LF_GONE))
             continue;
-        x = lnd_rel_x (o->x);
-        if (!boxes_meet (0, 0, lb, x, (ph_i16) (o->y - lnd.y), obj_box (o))
-                || !lander_meets (o, x))
+        bm_dx = lnd_rel_x (o->x);
+        bm_dy = (ph_i16) (o->y - lnd.y);
+        if (!bm_near ())
+            continue;
+        ob = o;
+        if (!bm_meets (obj_box ()) || !lander_meets (o, bm_dx))
             continue;
         if (lnd.crew == 0 || lnd.in_transit)
             return;
         if (o->flags & LF_FINITE)
         {
             if ((o->kind == LK_QUAKE || o->kind == LK_LAVA)
-                    && TFB_Random () % 100 < 25)
+                    && RAND_MOD (100) < 25)
                 lnd_crew_hurt (o->kind == LK_QUAKE ? EARTHQUAKE_DISASTER
                         : LAVASPOT_DISASTER);
             continue;
@@ -732,17 +861,25 @@ lander_collide (void)
         o->flags |= LF_GONE;
     }
 
-    /* the mineral and energy nodes */
-    for (k = 0, n = lnd_w.node; k < lnd_w.n_nodes; ++k, ++n)
+    /* the mineral and energy nodes: a node (its x a cell's) within 24
+     * of lnd.x only in the cnt cells from c_lo (wrapping), first */
+    lo = (ph_i16) (lnd.x - 24);
+    if (lo < 0)
+        lo = (ph_i16) (lo + LND_W);
+    ns_lo = (ph_u8) ((lo + (1 << MAG_SHIFT) - 1) >> MAG_SHIFT);
+    ns_cnt = (ph_u8) (((lo + 48) >> MAG_SHIFT) - ns_lo + 1);
+    if (ns_lo >= MAP_WIDTH)
+        ns_lo = (ph_u8) (ns_lo - MAP_WIDTH);
+    for (k = node_scan (0); k < lnd_w.n_nodes;
+            k = node_scan ((ph_u8) (k + 1)))
     {
-        if (lnd.node_gone[k] || LND_SCAN (n) == BIOLOGICAL_SCAN)
-            continue;
+        n = ns_node;
         x = lnd_rel_x ((ph_i16) (n->x << MAG_SHIFT));
         if (x < -24 || x > 24)
             continue;
-        if (!boxes_meet (0, 0, lb, x,
-                (ph_i16) (((ph_i16) n->y << MAG_SHIFT) - lnd.y),
-                NODE_BOX (n)))
+        bm_dx = x;
+        bm_dy = (ph_i16) (((ph_i16) n->y << MAG_SHIFT) - lnd.y);
+        if (!bm_near () || !bm_meets (NODE_BOX (n)))
             continue;
         if (lnd.crew == 0 || lnd.in_transit)
             return;
@@ -770,15 +907,22 @@ shot_collide (lnd_obj *s)
     const lnd_node *n;
     ph_i16 sx = lnd_rel_x (s->x), x;
 
+    if (sb[2] < sb[0])
+        return;                     /* (it meets nothing) */
+    bm_set (sb);
     for (i = lnd_head; i != LND_NONE; i = o->next)
     {
-        o = &lnd_obj_pool[i];
+        o = LND_AT (i);
         if (o == s || o->kind == LK_SHOT || o->kind == LK_EXPLOSION
                 || (o->flags & LF_GONE))
             continue;
         x = lnd_rel_x (o->x);
-        if (!boxes_meet (sx, s->y, sb, x, o->y, obj_box (o))
-                || !shot_meets (s, sx, o, x))
+        bm_dx = (ph_i16) (x - sx);
+        bm_dy = (ph_i16) (o->y - s->y);
+        if (!bm_near ())
+            continue;
+        ob = o;
+        if (!bm_meets (obj_box ()) || !shot_meets (s, sx, o, x))
             continue;
         s->flags |= LF_GONE;
         if (o->flags & LF_FINITE)
@@ -829,8 +973,9 @@ shot_collide (lnd_obj *s)
         x = lnd_rel_x ((ph_i16) (n->x << MAG_SHIFT));
         if (x - sx < -24 || x - sx > 24)
             continue;
-        if (!boxes_meet (sx, s->y, sb, x, (ph_i16) ((ph_i16) n->y << MAG_SHIFT),
-                NODE_BOX (n)))
+        bm_dx = (ph_i16) (x - sx);
+        bm_dy = (ph_i16) (((ph_i16) n->y << MAG_SHIFT) - s->y);
+        if (!bm_near () || !bm_meets (NODE_BOX (n)))
             continue;
         s->flags |= LF_GONE;
         if (LND_SCAN (n) == MINERAL_SCAN)
@@ -847,13 +992,26 @@ check_collisions (void)
     if (lnd_head == LND_NONE && lnd_w.n_nodes == 0)
         return;
     lander_collide ();
-    /* the shots: they are at the head */
+    /* the shots: they are at the head (insert_head: the shots and the
+     * lander's explosion only; put_obj: the rest, at the tail), so up
+     * to the first other */
     for (i = lnd_head; i != LND_NONE; i = o->next)
     {
-        o = &lnd_obj_pool[i];
+        o = LND_AT (i);
+        if (o->kind != LK_SHOT && o->kind != LK_EXPLOSION)
+            break;
         if (o->kind == LK_SHOT && !(o->flags & LF_GONE))
             shot_collide (o);
     }
+#ifndef __CC65__
+    /* (the host: none after them) */
+    for (; i != LND_NONE; i = o->next)
+    {
+        o = LND_AT (i);
+        if (o->kind == LK_SHOT || o->kind == LK_EXPLOSION)
+            abort ();
+    }
+#endif
 }
 
 /* --- ScrollPlanetSide ------------------------------------------------- */
@@ -902,7 +1060,7 @@ lander_fire (ph_u8 thrust)
 
     if (i == LND_NONE)
         return;
-    o = &lnd_obj_pool[i];
+    o = LND_AT (i);
     o->kind = LK_SHOT;
     o->mass = 1;
     o->life_span = 12;
@@ -928,7 +1086,7 @@ lander_explosion (void)
 
     if (i == LND_NONE)
         return 0;
-    o = &lnd_obj_pool[i];
+    o = LND_AT (i);
     o->kind = LK_EXPLOSION;
     o->flags = LF_FINITE;
     o->x = lnd.x;
@@ -940,17 +1098,37 @@ lander_explosion (void)
     return 1;
 }
 
+/* the lander's velocity along each facing (lander_velocities, as the
+ * landing starts: its speed known) */
+#ifdef __CC65__
+#pragma bss-name (push, "LOWBSS")
+#endif
+static ph_i16 lv_x[NUM_FACINGS], lv_y[NUM_FACINGS];
+#ifdef __CC65__
+#pragma bss-name (pop)
+#endif
+
+static void
+lander_velocities (void)
+{
+    ph_u8 f, angle;
+    ph_i16 speed = lnd.speed_up ? WORLD_TO_VELOCITY (2 * 14)
+            : WORLD_TO_VELOCITY (2 * 8);
+
+    for (f = 0; f < NUM_FACINGS; ++f)
+    {
+        angle = FACING_TO_ANGLE (f);
+        lv_x[f] = (ph_i16) (ph_cosine (angle, speed) / LANDER_SPEED_DENOM);
+        lv_y[f] = (ph_i16) (ph_sine (angle, speed) / LANDER_SPEED_DENOM);
+    }
+}
+
 /* the lander's velocity along its facing */
 static void
 lander_velocity (void)
 {
-    ph_u8 angle = FACING_TO_ANGLE (lnd.facing);
-    ph_i16 speed = lnd.speed_up ? WORLD_TO_VELOCITY (2 * 14)
-            : WORLD_TO_VELOCITY (2 * 8);
-
-    ph_velocity_set_components (&lnd.vel,
-            (ph_i16) (ph_cosine (angle, speed) / LANDER_SPEED_DENOM),
-            (ph_i16) (ph_sine (angle, speed) / LANDER_SPEED_DENOM));
+    ph_velocity_set_components (&lnd.vel, lv_x[lnd.facing],
+            lv_y[lnd.facing]);
 }
 
 /* --- DoPlanetSide ----------------------------------------------------- */
@@ -1024,6 +1202,7 @@ lnd_start (void)
     lnd.fire_chance = fire_tab[i];
     lnd.shields = GET_GAME_STATE (LANDER_SHIELDS);
     lnd.speed_up = GET_GAME_STATE (IMPROVED_LANDER_SPEED);
+    lander_velocities ();
     lnd.cargo_up = GET_GAME_STATE (IMPROVED_LANDER_CARGO);
     lnd.shot_up = GET_GAME_STATE (IMPROVED_LANDER_SHOT);
     lnd.max_element_level = MAX_SCROUNGED;
@@ -1041,7 +1220,7 @@ lnd_start (void)
         i = alloc_obj ();
         if (i == LND_NONE)
             break;
-        o = &lnd_obj_pool[i];
+        o = LND_AT (i);
         o->kind = LK_LIFE;
         o->node = k;
         o->type = o->mass = nd->type;
@@ -1177,7 +1356,7 @@ lnd_checksum (void)
     MIX ((ph_u16) g_uqm.seed);
     for (i = lnd_head; i != LND_NONE; i = o->next)
     {
-        o = &lnd_obj_pool[i];
+        o = LND_AT (i);
         MIX (o->kind | o->frame << 8);
         MIX (o->x);
         MIX (o->y);

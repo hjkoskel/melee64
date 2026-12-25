@@ -197,6 +197,15 @@ typedef struct lnd_state
 extern lnd_state lnd;
 extern lnd_world lnd_w;
 extern lnd_obj lnd_obj_pool[LND_MAX_OBJ];
+/* element i: &lnd_obj_pool[i] (on the C64 without cc65's multiply by
+ * its 34 bytes: game/lnd_c64.s) */
+#ifdef __CC65__
+lnd_obj *__fastcall__ lnd_at (ph_u8 i);
+void lnd_at_init (void);            /* (its table: list_init) */
+#define LND_AT(i) lnd_at (i)
+#else
+#define LND_AT(i) (&lnd_obj_pool[i])
+#endif
 extern ph_u8 lnd_head;              /* the element list               */
 
 /* the lander from lnd_w (filled by the caller): PlanetSide up to the
@@ -225,8 +234,13 @@ void lnd_crew_hurt (ph_u8 which);
 ph_u8 lnd_pick_energy (ph_u8 k);
 ph_u8 lnd_pick_life (ph_u8 k);
 
-/* lander-relative x of a point (wrapped: -LND_W/2 .. LND_W/2 - 1) */
+/* lander-relative x of a point (wrapped: -LND_W/2 .. LND_W/2 - 1; the
+ * C64's: game/lnd_c64.s) */
+#ifdef __CC65__
+ph_i16 __fastcall__ lnd_rel_x (ph_i16 x);
+#else
 ph_i16 lnd_rel_x (ph_i16 x);
+#endif
 
 /* the state summed, for the checks */
 ph_u16 lnd_checksum (void);

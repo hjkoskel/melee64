@@ -40,6 +40,7 @@
 #include "game/lnddraw64.h"
 #include "game/topo64.h"
 #include "data/stars64.h"
+#include "data/lander64.h"
 #include "evside.h"
 
 static const unsigned char new_game[] = { OP_NEW, OP_END };
@@ -505,12 +506,33 @@ story_run (void)
     lnd_auto_energy = 0;
 }
 
+/* the boxes' values in -64..63: game/lander64.c's byte box test */
+static unsigned
+box_range (const ph_s8 *b, unsigned n, const char *name)
+{
+    unsigned i, bad = 0;
+
+    for (i = 0; i < n * 4; ++i)
+        if (b[i] < -64 || b[i] > 63)
+        {
+            printf ("test_lander: %s[%u][%u] = %d: not in -64..63\n", name,
+                    i / 4, i % 4, b[i]);
+            ++bad;
+        }
+    return bad;
+}
+
 int
 main (int argc, char **argv)
 {
     unsigned k, i, j, done[NUMBER_OF_PLANET_TYPES], info = 0;
     int wk = -1, wp = -1, wm = -2, st = 0;
     sys_desc *w;
+
+    if (box_range (&lnd_spr_box[0][0], LS_COUNT, "lnd_spr_box")
+            + box_range (&lnd_life_box[0][0], LND_LIFE_TYPES, "lnd_life_box")
+            + box_range (&lnd_lava_box[0][0], LND_LAVA_N, "lnd_lava_box"))
+        return 1;
 
     for (i = 1; i < (unsigned) argc; ++i)
         if (!strcmp (argv[i], "-v"))

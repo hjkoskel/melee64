@@ -44,6 +44,10 @@
 #include "game/lndauto64.h"
 #endif
 
+#ifdef __CC65__
+#pragma static-locals (on)
+#endif
+
 void irq_install (void);                    /* irq_c64.s */
 void tfb_init (void);                       /* rand_c64.s (RAND_FAST) */
 unsigned char kb_scan (void);               /* kbd_c64.s */
@@ -102,7 +106,18 @@ static ph_u8 rot;                   /* the sprites' turns (too many)   */
 /* 'L' 'N', the steps, the map's sum, the last checksum, the crew back,
  * the minerals, the bio, then each 32nd step's checksum */
 unsigned char g_lnd_out[12 + RCHK_MARKS * 2];
+/* the rate (tools/vicelander.py): the frames drawn, the 50 Hz frames
+ * they took, the times the steps fell 3 behind (some dropped); the
+ * cycles (game/lnd_c64.s's lnd_cyc: CIA 2's timers): 0 the check's own
+ * (its autopilot, its sums), 1 the steps' (lnd_step, events), 2 the
+ * draws' (after the wait for the blank), 3 the rest */
+ph_u16 g_lnd_rate[3];
+void lnd_cyc_start (void);
+void __fastcall__ lnd_cyc (ph_u8 k);
+#define CYC(k) lnd_cyc (k)
 static const char nm_ho[] = "lndho";
+#else
+#define CYC(k)
 #endif
 static const char nm_spr[] = "lndspr";
 static const char nm_sp1[] = "lndsp1";
@@ -233,32 +248,39 @@ node_cells (ph_u8 cc, ph_s8 cr)
     return n;
 }
 
-/* sprite s: frame g (lndspr's), its top left at x (the screen's
- * pixels), raster line y */
-static void
-sprite (ph_u8 s, ph_u8 g, ph_i16 x, ph_i16 y, ph_u8 col, ph_u8 big)
-{
-    ph_u8 bit = (ph_u8) (1 << s);
+/* sprite's and obj_sprite's arguments (cc65: no C stack) */
+static ph_u8 sp_s, sp_g, sp_col, sp_big;
+static ph_i16 sp_x, sp_y;
+static const lnd_obj *sp_o;
+static const ph_u8 sp_bit[8] = { 1, 2, 4, 8, 16, 32, 64, 128 };
 
-    x += 24;
+/* sprite sp_s: frame sp_g (lndspr's), its top left at sp_x (the
+ * screen's pixels), raster line sp_y, colour sp_col, doubled sp_big */
+static void
+sprite (void)
+{
+    ph_u8 s = sp_s, bit = sp_bit[sp_s];
+    ph_i16 x = (ph_i16) (sp_x + 24);
+
     ld_sx[s] = (ph_u8) x;
     if (x & 0x100)
         ld_sxh |= bit;
-    ld_sy[s] = (ph_u8) y;
-    ld_sc[s] = col;
+    ld_sy[s] = (ph_u8) sp_y;
+    ld_sc[s] = sp_col;
     ld_sen |= bit;
-    if (big)
+    if (sp_big)
     {
         ld_sxx |= bit;
         ld_syx |= bit;
     }
-    SCREEN (back)[0x3F8 + s] = (ph_u8) (SPR_PTR + g);
+    SCREEN (back)[0x3F8 + s] = (ph_u8) (SPR_PTR + sp_g);
 }
 
-/* an element's sprite: 0 if it has none, or is off the screen */
+/* element sp_o's sprite sp_s: 0 if it has none, or is off the screen */
 static ph_u8
-obj_sprite (ph_u8 s, const lnd_obj *o)
+obj_sprite (void)
 {
+    const lnd_obj *o = sp_o;
     ph_u8 g, col, big = 0;
     ph_s8 ax, ay;
     ph_i16 x, y;
@@ -321,7 +343,12 @@ obj_sprite (ph_u8 s, const lnd_obj *o)
     y = (ph_i16) (o->y - lnd.y + LANDER_LINE - ay);
     if (x <= -48 || x >= 344 || y <= TOP_LINE - 42 || y >= LAST_LINE)
         return 0;
-    sprite (s, g, x, y, col, big);
+    sp_g = g;
+    sp_x = x;
+    sp_y = y;
+    sp_col = col;
+    sp_big = big;
+    sprite ();
     return 1;
 }
 
@@ -336,22 +363,26 @@ sprites (void)
     if (lnd.crew)
     {
         g = (ph_u8) (LS_LANDER + lnd.facing);
-        sprite (0, g, LANDER_SX - LS_LANDER_AX,
-                LANDER_LINE + lnd.offset - LS_LANDER_AY,
-                (ph_u8) (lnd.damage & 1 ? (lnd.shield_hit ? 7 : 2)
-                : lnd_spr_col[g]), 0);
+        sp_s = 0;
+        sp_g = g;
+        sp_x = LANDER_SX - LS_LANDER_AX;
+        sp_y = (ph_i16) (LANDER_LINE + lnd.offset - LS_LANDER_AY);
+        sp_col = (ph_u8) (lnd.damage & 1 ? (lnd.shield_hit ? 7 : 2)
+                : lnd_spr_col[g]);
+        sp_big = 0;
+        sprite ();
     }
     /* the elements: the ones that do not fit take turns */
     for (i = lnd_head; i != LND_NONE; i = o->next)
     {
-        o = &lnd_obj_pool[i];
+        o = LND_AT (i);
         if (o->kind != LK_LAVA && !(o->flags & LF_GONE))
             ++n;
     }
     skip = (ph_u8) (n > 7 ? rot++ % n : 0);
     for (i = lnd_head; i != LND_NONE && s < 8; i = o->next)
     {
-        o = &lnd_obj_pool[i];
+        o = LND_AT (i);
         if (o->kind == LK_LAVA || (o->flags & LF_GONE))
             continue;
         if (skip)
@@ -359,7 +390,9 @@ sprites (void)
             --skip;
             continue;
         }
-        s = (ph_u8) (s + obj_sprite (s, o));
+        sp_s = s;
+        sp_o = o;
+        s = (ph_u8) (s + obj_sprite ());
     }
 }
 
@@ -375,7 +408,7 @@ lava (ph_u8 cc, ph_s8 cr, ph_u8 n)
 
     for (i = lnd_head; i != LND_NONE; i = o->next)
     {
-        o = &lnd_obj_pool[i];
+        o = LND_AT (i);
         if (o->kind != LK_LAVA || n == LD_CL_N
                 || b_lava_n[back] == LAVA_MAX)
             continue;
@@ -409,6 +442,11 @@ draw (void)
     ph_s8 cr;
     ph_u8 *scr = SCREEN (back);
 
+    /* the last frame shown first: back is the one it replaces (the
+     * steps ran meanwhile) */
+    while (ld_flip)
+        ;
+    CYC (3);
     /* the view: the lander at (LANDER_SX, LANDER_LINE) */
     vx = (ph_i16) (lnd.x - LANDER_SX);
     if (vx < 0)
@@ -443,9 +481,8 @@ draw (void)
     ld_xs = xs;
     ld_show = back;
     ld_flip = 1;
-    while (ld_flip)
-        ;
     back ^= 1;
+    CYC (2);
 }
 
 /* the C64's font (its character ROM's screen codes 0..63) */
@@ -597,6 +634,9 @@ main (void)
     lnd_auto_init (35 * 20);
 #endif
     ld_irq_on ();
+#ifdef LND_RCHK
+    lnd_cyc_start ();
+#endif
     draw ();
 
     f = ld_frames;
@@ -604,32 +644,47 @@ main (void)
     {
         draw ();
         /* the steps due: 35 a second of the 50 frames */
+#ifdef LND_RCHK
+        ++g_lnd_rate[0];
+        g_lnd_rate[1] += (ph_u8) (ld_frames - f);
+#endif
         acc = (ph_u16) (acc + (ph_u8) (ld_frames - f) * STEP_RATE);
         f = ld_frames;
         if (acc > 3 * 50)
+        {
             acc = 3 * 50;
+#ifdef LND_RCHK
+            ++g_lnd_rate[2];
+#endif
+        }
 #ifndef LND_AUTO
         in = controls ();
 #endif
         for (steps = 0; more && acc >= 50; acc -= 50, ++steps)
         {
+            CYC (3);
 #ifdef LND_AUTO
             in = lnd_auto_input ();
 #endif
+            CYC (0);
             more = lnd_step (in);
             events ();
+            CYC (1);
 #ifdef LND_RCHK
-            sum = lnd_checksum ();
             if (!(++n & 31) && (n >> 5) <= RCHK_MARKS)
             {
+                sum = lnd_checksum ();
                 g_lnd_out[10 + (n >> 4)] = (unsigned char) sum;
                 g_lnd_out[11 + (n >> 4)] = (unsigned char) (sum >> 8);
             }
+            CYC (0);
 #endif
         }
         panel ();
     }
 
+    while (ld_flip)                 /* (the last frame's flip: its */
+        ;                           /* sprites on, then off)       */
     VIC (0x15) = 0;
     lnd_finish ();
     keep_taken ();

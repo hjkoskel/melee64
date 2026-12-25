@@ -95,7 +95,7 @@ lnd_auto_input (void)
     for (i = best == 0xFFFF ? lnd_head : LND_NONE; i != LND_NONE;
             i = o->next)
     {
-        o = &lnd_obj_pool[i];
+        o = LND_AT (i);
         if (o->kind != LK_LIFE || (o->flags & LF_GONE)
                 || (!o->hit_points && lnd.bio_level >= MAX_SCROUNGED))
             continue;

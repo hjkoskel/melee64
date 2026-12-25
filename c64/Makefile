@@ -56,7 +56,7 @@ all: test prg prgs
 
 test: viciitest test_physics test_menu test_fuzz test_camp test_starbase \
       test_sbui test_save svoff.s test_ship test_lander game_main_host \
-      c64check chkasm uqm-test unlzbcheck scalecheck
+      c64check chkasm uqm-test unlzbcheck scalecheck lndcheck
 	./viciitest
 	./test_physics
 	./test_menu
@@ -355,6 +355,17 @@ scale_host.bin: tools/scale_host.s game/scale_c64.s res.cfg tools/aslink.sh
 scalecheck: scale_host.bin tools/scalecheck.py tools/m6502.py
 	$(PYTHON) tools/scalecheck.py scale_host.bin
 
+# the lander's assembler (game/lnd_c64.s) in the 6502 emulator against
+# what it is to do (tools/lndcheck.py)
+lnd_host.bin: tools/lnd_host.s tools/lnd_host.cfg game/lnd_c64.s
+	ca65 -t c64 -o lnd_host.o tools/lnd_host.s
+	ca65 -t c64 -o lnd_host_l.o game/lnd_c64.s
+	ld65 -C tools/lnd_host.cfg -Ln lnd_host.lbl -o $@ \
+	    lnd_host.o lnd_host_l.o
+	@rm -f lnd_host.o lnd_host_l.o
+lndcheck: lnd_host.bin tools/lndcheck.py tools/m6502.py
+	$(PYTHON) tools/lndcheck.py lnd_host.bin lnd_host.lbl
+
 drive.bin: game/drive.s drive.cfg tools/aslink.sh
 	$(ASLINK) drive.cfg $@ game/drive.s -D DRIVE=1541
 drive81.bin: game/drive.s game/hseed.inc drive.cfg tools/aslink.sh
@@ -591,7 +602,8 @@ lander.prg: $(LND_PRG_SRC) $(LND_HDR) $(GAME_HDR) prg.cfg
 	@$(PYTHON) tools/prginfo.py $@ lander.map $(RES_BASE)
 # the check (LND_RCHK: game/lndauto64.c plays the hand-over lndho)
 lander_t.prg: $(LND_PRG_SRC) game/lndauto64.c $(LND_HDR) $(GAME_HDR) prg.cfg
-	$(CL65) $(PRG_FLAGS) $(LND_FLAGS) -DLND_RCHK -m lander_t.map \
+	$(CL65) $(PRG_FLAGS) $(LND_FLAGS) -DLND_RCHK --asm-define LND_RCHK \
+	    $(LND_XFLAGS) -m lander_t.map \
 	    -Ln lander_t.lbl -o $@ $(LND_PRG_SRC) game/lndauto64.c
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ lander_t.map $(RES_BASE)
@@ -865,7 +877,7 @@ uqmbld.prg: game/boot_c64.s resuqm.bin drive81.bin boot.cfg tools/aslink.sh
 uqmbldp.prg: uqmbld.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
 	$(PYTHON) tools/pack.py uqmbld.prg $@
 # (made each time: the world LND_WORLD's, make vice-lander LND_WORLD=...)
-.PHONY: hseed vice-trip-kernal unlzbcheck scalecheck
+.PHONY: hseed vice-trip-kernal unlzbcheck scalecheck lndcheck
 .PHONY: lndho.prg
 lndho.prg: test_lander
 	./test_lander -w $(LND_WORLD) -o $@ > /dev/null
