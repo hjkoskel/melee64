@@ -229,7 +229,11 @@ drv_bin:
 .endif
 drv_bin_end:
 DRV_CHUNKS = (drv_bin_end - drv_bin + 31) / 32
+.if DRIVE = 1581
+        .assert DRV_BASE + DRV_CHUNKS * 32 <= $0740, error, "the drive code over $0740 (its cache)"
+.else
         .assert DRV_BASE + DRV_CHUNKS * 32 <= $0700, error, "the drive code over $0700"
+.endif
         ; (the last chunk sends what follows too: harmless, not padded)
 
 res_bin:

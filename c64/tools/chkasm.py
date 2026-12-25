@@ -193,7 +193,8 @@ RETRIES DRIVE PORT CIA_ICR ICR_FLAG ATN_NOTE STROBE OK_BELOW DIR_T DIR_S
 ALO AHI RES_PRGS pbx pby pty psx psy pts SCREEN COLOR TOP_LINE SPLIT_LINE
 PANEL_LINE LINE_TEXT LINE_BOTTOM D018_BMP D018_TEXT
 LEFT0 LEFT1 CA CB CHALF CNEXT CSPAN F_X0 F_X1L F_X1H F_G0 F_R0 F_Q0 F_G1
-F_R1 F_Q1 F_FL NFLD""".split())
+F_R1 F_Q1 F_FL NFLD FL81 rptr rcnt ffix fbuf lit CMAX CHLO CHHI CTRK CSEC
+HSEED""".split())
 # (topo_c64.s's fault and crater layouts are topo64.c's own: fault_put,
 # its struct crater; checked by make vice-lander's map)
 

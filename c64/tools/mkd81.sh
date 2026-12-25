@@ -28,3 +28,6 @@ if [ -n "$BATTLE_OVL" ]; then
     c1541 "$D" -write "$BATTLE_OVL/CAMP" camp >/dev/null
 fi
 c1541 "$D" -list 2>/dev/null | tail -1
+# the 1581 loader's directory cache keys files by name hashes: distinct
+# on this disk (else: make hseed)
+python3 tools/chkhash.py "$D" >/dev/null || python3 tools/chkhash.py "$D"

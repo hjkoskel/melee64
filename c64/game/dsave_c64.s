@@ -9,10 +9,11 @@
 ;  state can be written from where it is), its vectors from its ROM.
 ;
 ;  A write or a scratch takes DOS buffers in the drive, where the fast
-;  loader's drive code is (game/drive.s, $0500-$06FF, put there by the
-;  boot with M-W and not allocated): so when the boot put it there
-;  (res_state.fast), it is put there again after each call, as the boot
-;  does (game/boot_c64.s upload).
+;  loader's drive code and its directory cache are (game/drive.s,
+;  $0500-$09FF, put there by the boot with M-W and not allocated): so
+;  when the boot put it there (res_state.fast), it is put there again
+;  after each call, as the boot does (game/boot_c64.s upload), which
+;  empties the cache (the directory changed).
 ;
 ;  ph_u8 __fastcall__ disk_write (const char *name, const disk_part *p):
 ;    the file name (PETSCII; a PRG with secondary address 1), its bytes
@@ -320,4 +321,4 @@ drv_bin:
         .incbin "drive81.bin"       ; (UQM64's disks are D81s)
 drv_bin_end:
 DRV_CHUNKS = (drv_bin_end - drv_bin + 31) / 32
-        .assert DRV_BASE + DRV_CHUNKS * 32 <= $0700, error, "the drive code over $0700"
+        .assert DRV_BASE + DRV_CHUNKS * 32 <= $0740, error, "the drive code over $0740 (its cache)"

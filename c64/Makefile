@@ -56,7 +56,7 @@ all: test prg prgs
 
 test: viciitest test_physics test_menu test_fuzz test_camp test_starbase \
       test_sbui test_save svoff.s test_ship test_lander game_main_host \
-      c64check chkasm uqm-test
+      c64check chkasm uqm-test unlzbcheck
 	./viciitest
 	./test_physics
 	./test_menu
@@ -334,12 +334,23 @@ prgs: boot.prg melee.pk battle.pk battlec.pk
 
 res.bin: game/res_c64.s game/unpack.inc res.cfg tools/aslink.sh
 	$(ASLINK) res.cfg $@ game/res_c64.s -D RES_PRGS=2
-resuqm.bin: game/res_c64.s game/unpack.inc res.cfg tools/aslink.sh
+resuqm.bin: game/res_c64.s game/unlzb.inc res.cfg tools/aslink.sh
 	$(ASLINK) res.cfg $@ game/res_c64.s
+
+# the switch's unpacker (game/unlzb.inc) on the host, in a 6502 emulator:
+# UQM64's mode programs unpacked as the switch does, against
+# tools/lzb.py's decode, and its cycles per byte (tools/unlzbcheck.py)
+UNLZB_PKS = hyper.pk solarsys.pk orbit.pk lander.pk comm.pk battlec.pk \
+            slides.pk
+unlzb_host.bin: tools/unlzb_host.s game/unlzb.inc res.cfg tools/aslink.sh
+	$(ASLINK) res.cfg $@ tools/unlzb_host.s
+unlzbcheck: unlzb_host.bin $(UNLZB_PKS) tools/unlzbcheck.py tools/m6502.py \
+            tools/lzb.py
+	$(PYTHON) tools/unlzbcheck.py unlzb_host.bin $(UNLZB_PKS)
 
 drive.bin: game/drive.s drive.cfg tools/aslink.sh
 	$(ASLINK) drive.cfg $@ game/drive.s -D DRIVE=1541
-drive81.bin: game/drive.s drive.cfg tools/aslink.sh
+drive81.bin: game/drive.s game/hseed.inc drive.cfg tools/aslink.sh
 	$(ASLINK) drive.cfg $@ game/drive.s -D DRIVE=1581
 
 boot.prg: game/boot_c64.s res.bin drive.bin boot.cfg tools/aslink.sh
@@ -396,8 +407,14 @@ vice-switch: melee64_switch.d64
 vice-switch-kernal: melee64_switch.d64
 	SW_LIMIT_S=11 sh tools/viceswitch.sh melee64_switch.d64 +drive8truedrive -trapdevice8
 
-%.pk: %.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
+# a mode program packed for the resident block's switch: MELEE64's in the
+# bit format (res.bin), UQM64's in tools/lzb.py's byte format (resuqm.bin:
+# about 5 times faster to unpack)
+MELEE_PKS = melee.pk battle.pk melee_t.pk battle_t.pk
+$(MELEE_PKS): %.pk: %.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
 	$(PYTHON) tools/pack.py --stream $(RES_BASE) --hi --ent $< $@
+%.pk: %.prg tools/pack.py tools/lzb.py
+	$(PYTHON) tools/pack.py --stream $(RES_BASE) --hi --ent --lzb $< $@
 
 # --- UQM64 (C64FULLUQMPORT.md): the full game ----------------------------
 #
@@ -753,6 +770,10 @@ uqm64_trip.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg \
 	    $(subst orovl/,orovl_trip/,$(OR_OVLS)) $(LND_TRIP_DISK)
 vice-trip: uqm64_trip.d81
 	sh tools/vicetrip.sh uqm64_trip.d81
+# the same with the KERNAL's LOAD (VICE's virtual drive: no fast loader,
+# as with an SD2IEC or another drive): the fallback must work too
+vice-trip-kernal: uqm64_trip.d81
+	TRIP_VICE="+drive8truedrive -trapdevice8" sh tools/vicetrip.sh uqm64_trip.d81
 
 # the vertical slice (vice-slice, Phase 6's exit): the game's disk with
 # SOLARSYS flying by itself (SS_TRIP TRIP_SLICE) and ORBIT not waiting
@@ -834,6 +855,7 @@ uqmbld.prg: game/boot_c64.s resuqm.bin drive81.bin boot.cfg tools/aslink.sh
 uqmbldp.prg: uqmbld.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
 	$(PYTHON) tools/pack.py uqmbld.prg $@
 # (made each time: the world LND_WORLD's, make vice-lander LND_WORLD=...)
+.PHONY: hseed vice-trip-kernal unlzbcheck
 .PHONY: lndho.prg
 lndho.prg: test_lander
 	./test_lander -w $(LND_WORLD) -o $@ > /dev/null
@@ -1206,6 +1228,12 @@ uqm64s.d81: $(wildcard data/slides/s*)
 	for f in data/slides/s*; do \
 	    c1541 $@ -write $$f $$(basename $$f) >/dev/null; done
 	c1541 $@ -list 2>/dev/null | tail -1
+	$(PYTHON) tools/chkhash.py $@ >/dev/null
+
+# a new seed for the 1581 directory cache's name hashes (game/hseed.inc),
+# when a disk's check above finds two names sharing one
+hseed: uqm64.d81 uqm64s.d81
+	$(PYTHON) tools/chkhash.py --pick uqm64.d81 uqm64s.d81
 
 # the lander's reports (from ../uqm): lrep/lrep<b> and their index,
 # data/lrep64.h (in git)

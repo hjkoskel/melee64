@@ -83,6 +83,29 @@ AHI      = 0
         jmp start                   ; M-E $0500
 FL_SIG:  .byte $46, $4C            ; $0503 ("FL"): res_load checks it
 FL_NAME: .res 16, $A0               ; $0505: the file name, $A0-padded
+.if DRIVE = 1581
+; The 1581's directory cache: the files found, by a 16-bit hash of
+; their names (tools/chkhash.py makes sure a disk's names have distinct
+; hashes), with their first track and sector, so a file found once
+; needs no directory search again (a search reads track 40's two sides
+; and seeks there and back: about 1 s).  The newest CMAX, in the
+; channels' buffers (no channel is open while this runs; the C64 sends
+; this code again after it wrote with the KERNAL, which empties it).
+; FL_FLAG bit 7 (the C64's res_state.fast): empty it first (another
+; disk may be in the drive).
+        .include "hseed.inc"        ; HSEED
+FL_FLAG: .byte 0                    ; $0515
+ccount: .byte 0                     ; entries in the cache
+cnext:  .byte 0                     ; where the next goes
+hl:     .byte 0                     ; the name's hash
+hh:     .byte 0
+CMAX     = 176
+CHLO     = $0740                    ; hash low bytes, high bytes, tracks,
+CHHI     = CHLO + CMAX              ; sectors
+CTRK     = CHHI + CMAX
+CSEC     = CTRK + CMAX
+        .assert CSEC + CMAX <= $0A00, error, "the cache over the BAM"
+.endif
 
 tmpb:   .byte 0
 endy:   .byte 0
@@ -99,6 +122,53 @@ start:
 .endif
         lda #BUSY | AHI
         sta PORT
+.if DRIVE = 1581
+        bit FL_FLAG                 ; empty the cache?
+        bpl :+
+        lda #0
+        sta ccount
+        sta cnext
+:       lda #<HSEED                 ; the name's hash: CRC-16 ($1021)
+        sta hl                      ; of its 16 bytes, from HSEED
+        lda #>HSEED                 ; (tools/chkhash.py)
+        sta hh
+        ldy #0
+@hash:  lda FL_NAME,y
+        eor hh
+        sta hh
+        ldx #8
+@bit:   asl hl
+        rol hh
+        bcc :+
+        lda hh
+        eor #$10
+        sta hh
+        lda hl
+        eor #$21
+        sta hl
+:       dex
+        bne @bit
+        iny
+        cpy #16
+        bne @hash
+        ldx ccount                  ; in the cache?
+@look:  dex
+        cpx #$FF
+        beq @miss
+        lda CHLO,x
+        cmp hl
+        bne @look
+        lda CHHI,x
+        cmp hh
+        bne @look
+        lda CTRK,x
+        pha
+        lda CSEC,x
+        tax
+        pla
+        jmp file
+@miss:
+.endif
         lda #DIR_T                  ; the directory
         ldx #DIR_S
 dir:    jsr readsec
@@ -121,6 +191,9 @@ dir:    jsr readsec
         lda BUF0 + 4,x
         tax
         pla
+.if DRIVE = 1581
+        jsr cput
+.endif
         jmp file
 @nomat: ldx eoff
 @next:  txa
@@ -139,6 +212,30 @@ fail:   lda #$FF                    ; error: count $FF
 :       dex                         ; has read it (18 cycles after its
         bne :-                      ; ATN change; exit frees the lines:
         jmp exit                    ; they would read as %00, $3F)
+
+.if DRIVE = 1581
+; into the cache: the name's hash, track A, sector X (both kept)
+cput:   ldy cnext
+        sta CTRK,y
+        pha
+        txa
+        sta CSEC,y
+        lda hl
+        sta CHLO,y
+        lda hh
+        sta CHHI,y
+        iny
+        cpy #CMAX
+        bcc :+
+        ldy #0
+:       sty cnext
+        lda ccount
+        cmp #CMAX
+        bcs :+
+        inc ccount
+:       pla
+        rts
+.endif
 
 ; send the file from track A, sector X
 file:   jsr readsec
@@ -321,4 +418,8 @@ tlo:    .byte ALO|$00, ALO|$08, ALO|$02, ALO|$0A, ALO|$00, ALO|$08, ALO|$02, ALO
 thi:    .byte AHI|$00, AHI|$00, AHI|$00, AHI|$00, AHI|$08, AHI|$08, AHI|$08, AHI|$08
         .byte AHI|$02, AHI|$02, AHI|$02, AHI|$02, AHI|$0A, AHI|$0A, AHI|$0A, AHI|$0A
 
+.if DRIVE = 1581
+        .assert * <= CHLO, error, "the drive code is over its cache"
+.else
         .assert * <= $0700, error, "the drive code is over $0700 (the BAM)"
+.endif

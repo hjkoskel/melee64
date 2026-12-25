@@ -260,6 +260,48 @@ Campaign battles need more than SuperMelee battles (§7.11):
       reader as well.
     - The switch now blanks the screen, so a switch from a program that
       did not blank it loses no time to bad lines.
+  - **The loader after Phase 9** (2026-12-25; UQM64 only, MELEE64's
+    `res.bin` and `drive.bin` are byte for byte as before):
+    - **Receive:** `rcvat` in `game/res_c64.s` takes a sector's bytes
+      straight to their place, about 77 cycles a byte (was about 160).
+      Each 2-bit pair is still clocked by an ATN change, so bad lines do
+      no harm and in-program loads keep the screen on. The bits'
+      constant part is computed once per file (`ffix`).
+    - **Pack format:** UQM64's programs use `tools/lzb.py`, a
+      byte-oriented LZ (LZSA1-like) with an optimal parse, about 8%
+      bigger than the bit format. `game/unlzb.inc` unpacks it at about
+      37 cycles an output byte (the bit format: 125). It reads a token
+      through one index and advances its pointers once per token. It
+      checks its input only when the read pointer enters a page
+      (`unp_page`, which also takes any sector already waiting, so the
+      drive reads on). `$01` is `$35` for the whole unpack.
+      `make unlzbcheck` (part of `make test`) runs it on the host in a
+      small 6502 emulator (`tools/m6502.py`): each program unpacked as
+      the switch does, against `lzb.py`'s decode, and its cycles.
+    - **Directory cache:** the 1581 code keeps the files it found
+      (CRC-16 of the name, first track and sector; 176 entries in
+      $0740–$09FF), so a file loaded once is found again without
+      reading track 40. `tools/chkhash.py` checks at each D81 build
+      that no two names on a disk (and no saved game's) share a hash.
+      `make hseed` picks another seed if one ever does. The C64 sends a
+      flag with each name: SLIDES's disk prompts and the error retry
+      empty the cache; the saves' re-upload of the drive code empties it
+      too.
+    - **Measured** (VICE, true 1581, `make vice-trip`): the switches
+      take 4.6–6.8 s (HYPER 6.3, SOLARSYS 6.6, ORBIT 6.1–6.5, LANDER
+      4.6); they took 7.8–11.7 s. Through the KERNAL (`make
+      vice-trip-kernal`, VICE's virtual drive) 3.1–4.9 s (was 4.3–6.8).
+      A repeated small load (a picture) takes 0.11 s instead of 1.75 s.
+    - **What limits it now** is the drive: the C64 waits for it about
+      38% of a switch, receives 38% and unpacks 18%. The drive's time
+      per block is the transfer (about 20 ms), reading the track side
+      into its cache (about 15 ms a block, a side every 20 blocks) and
+      its job (about 5 ms). The files lie in sector order (interleave
+      1), so each side is read once. What is left: a fixed-time transfer
+      while the screen is blank (about 0.9 s less per switch, but in-
+      program loads keep the screen on, and the resident block has no
+      byte free), sending straight from the 1581's track cache (about
+      0.4 s, on the ROM's internals) and a denser format.
   - **Two drives:** the ATN-clocked transfer needs every other device on
     the bus to ignore ATN, because a second drive pulls DATA in answer.
     The second drive has to be silenced (its own small drive code)
@@ -349,7 +391,7 @@ fixed. Everything else belongs to the mode program in RAM.
 | $0002–$00FF | zero page of the program; a few fixed bytes for the loader | same |
 | $0200–$07FF | LOWBSS tables, C stack | same |
 | $0801–$B1FF | **the mode program** (code, data, BSS) | same |
-| $B200–$BFFF | **resident block** (`game/res64.h`): loader, unpacker, mode switch at $B200–$B67F (1,090 bytes used), its state at $B680, the UQM game state at $B6E0–$BFFF (2,311 bytes; the group pool 896 of them). Phase 3 moved it down a page from $B300 for the IP groups | same |
+| $B200–$BFFF | **resident block** (`game/res64.h`): loader, unpacker, mode switch at $B200–$B67F (UQM64's 1,152 bytes: all of it), its state at $B680, the UQM game state at $B6E0–$BFFF (2,311 bytes; the group pool 896 of them). Phase 3 moved it down a page from $B300 for the IP groups | same |
 | $C000–$CFFF | screens A/B, character set (as now) | screen matrix, text character set, sprite pointers |
 | $D000–$DFFF | ship sprites (RAM under I/O) | buffers: unpacked text bank, portrait cels |
 | $E000–$FEFF | race code slots, HIBSS | **hires/multicolour bitmap** ($E000–$FF3F) |
@@ -407,6 +449,10 @@ is built.**
   waits for more input only when it runs out (`UNP_STREAM` in
   `game/unpack.inc`), and each sector is acknowledged at once. So the
   unpack runs while the drive reads the next sector.
+- UQM64's switch (2026-12-25) unpacks `tools/lzb.py`'s format with
+  `game/unlzb.inc`. It asks for input only when its read pointer enters
+  a page (`unp_page`: the input there up to 2 pages on, any waiting
+  sector taken), §4.
 - In-place unpacking stays safe: the output stays below the read
   pointer, and the read pointer stays below the load pointer.
 - With the KERNAL, the switch loads the whole file and then unpacks it,

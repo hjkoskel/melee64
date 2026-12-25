@@ -33,6 +33,16 @@ void sl_irq_install (void);
 unsigned char kb_scan (void);               /* kbd_c64.s */
 ph_u8 __fastcall__ disk_load (const char *name, ph_u16 addr);
 
+/* a load from a disk that may have just been put in: the drive's
+ * directory cache emptied first (res_state.fast bit 7, game/drive.s) */
+static ph_u8
+load_new (const char *name, ph_u16 addr)
+{
+    if (g_res.fast)
+        g_res.fast |= 0x80;
+    return disk_load (name, addr);
+}
+
 #pragma static-locals (on)
 
 #define VIC      ((volatile ph_u8 *) 0xD000)
@@ -355,7 +365,7 @@ int main (void)
     screen_init ();
     auto_play = (ph_u8) (sl->flags & RSLF_AUTO);
     stop = 0;
-    while (disk_load (sl->which == RSL_FINAL ? "sf" : "si",
+    while (load_new (sl->which == RSL_FINAL ? "sf" : "si",
             (ph_u16) script))
     {
         if (auto_play || !prompt ("Insert the story disk (disk 2)",
@@ -371,7 +381,7 @@ int main (void)
     blank (C_BLACK);
     sl_split = 0;
     if (asked)
-        while (disk_load (marker, (ph_u16) packed))
+        while (load_new (marker, (ph_u16) packed))
             prompt ("Insert the game disk (disk 1)", "and press fire.", 0);
     g_res.next = sl->back;
     g_res.prev = PRG_ID_SLIDES;

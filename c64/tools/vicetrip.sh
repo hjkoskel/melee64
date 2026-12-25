@@ -9,13 +9,15 @@
 # time (res_state.sw_log); a screenshot of HYPER at the end.
 #
 # usage: tools/vicetrip.sh D81 [SHOT.png]   (run from c64/)
+# TRIP_VICE: more of VICE's options (make vice-trip-kernal: no 1581, its
+# virtual drive: the KERNAL's LOAD)
 D81=$1
 SHOT=${2:-trip.png}
 PORT=${TRIP_PORT:-6512}
 STATE=b680                          # RES_STATE (game/res64.h)
 
 x64sc -pal -default -warp +sound -drive8type 1581 -remotemonitor \
-      -remotemonitoraddress ip4://127.0.0.1:$PORT \
+      -remotemonitoraddress ip4://127.0.0.1:$PORT $TRIP_VICE \
       -autostart "$D81" >/dev/null 2>&1 &
 VPID=$!
 trap 'kill $VPID 2>/dev/null' EXIT

@@ -183,7 +183,8 @@ def main():
                                      "".join("\n    | " + t for t in subs)))
         check(len(pics) >= (3 if final else 4), "too few pictures")
         check(len(subs) >= 6, "too few subtitles")
-        wrong = [t for t in subs if t not in said]
+        # (a look while a subtitle is being drawn sees its start)
+        wrong = [t for t in subs if not any(x.startswith(t) for x in said)]
         check(not wrong, "not the script's subtitles: %s" % wrong)
 
         # 4. the game's disk again: fire, HYPER

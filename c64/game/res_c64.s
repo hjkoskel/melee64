@@ -61,6 +61,16 @@ faon    = $07                       ; $DD00 with ATN low / high
 faoff   = $08
 feof    = $09                       ; 1: the whole file is there
 fstart  = $0A                       ; the load address (secondary 1)
+.if RES_PRGS = PRG_ID_COUNT         ; UQM64's (a 1581): rcv's
+FL81    = 1
+rptr    = $0C                       ; where its bytes go, less 1
+rcnt    = $0E                       ; how many
+ffix    = $0F                       ; its constant (fl_open)
+fbuf    = $10                       ; the count, the load address ($10-
+                                    ; $12)
+lit     = $13                       ; unlzb.inc's: a token's literals
+tok     = bitbuf                    ; its token
+.endif
 
 RESTOR  = $FD15
 SETMSG  = $FF90
@@ -119,8 +129,8 @@ res_switch:
 :       sta $D400,x
         dex
         bpl :-
-        lda #$36                    ; KERNAL + I/O in, BASIC out
-        sta $01
+kreload: lda #$36                   ; KERNAL + I/O in, BASIC out (UQM64:
+        sta $01                     ; again after an error)
         lda #0                      ; the KERNAL's variables cleared, $90-
         ldx #$90                    ; $FF and $0200-$03FF: the old
 :       sta $00,x                   ; program's values there wedge the
@@ -197,13 +207,19 @@ load:   ldx #$FF                    ; (again after an error)
         sta dst
         lda #>$0801
         sta dst+1
+.ifdef FL81
+        lda #$35                    ; (unlzb.inc: a match may copy from
+        sta $01                     ; under the KERNAL; crt0_prg.s sets
+.endif                              ; $36 again)
         jmp unpack
 
-UNP_STREAM = 1
-.if RES_PRGS = PRG_ID_COUNT         ; (UQM64: a program's part for $C000,
-UNP_SEGS = 1                        ; crt0_prg.s IO_STAGE; MELEE64's block
-.endif                              ; stays as small as its disk needs)
+.ifdef FL81                         ; UQM64: tools/lzb.py's format, and a
+UNP_SEGS = 1                        ; program's part for $C000 (crt0_prg.s
+        .include "unlzb.inc"        ; IO_STAGE) and $E300
+.else                               ; (MELEE64's block stays as small as
+UNP_STREAM = 1                      ; its disk needs)
         .include "unpack.inc"
+.endif
         ; (unp_done) the program is in place: the rest of the file (its
         ; last bytes, the end), then go
 :       lda feof
@@ -224,8 +240,45 @@ UNP_SEGS = 1                        ; crt0_prg.s IO_STAGE; MELEE64's block
 entry = * + 1
         jmp $FFFF                   ; (self-modified: the entry)
 
+.ifdef FL81
+; the unpacker's input as it comes (unlzb.inc): src has entered a page:
+; the input there up to 2 pages on (the sectors as they come, fl_sector
+; waits for each), and any sector ready meanwhile taken (the drive reads
+; on while the unpacker works).  X kept, Y = 0 after.
+unp_page:
+        txa
+        pha
+@chk:   lda feof                    ; all there?
+        bne @out
+        lda fptr + 1                ; fptr's page - 2 >= src's: enough
+        sbc #2                      ; (C either way: 2 or 3 less, safe)
+        cmp src+1
+        bcs @poll
+@get:   jsr fl_sector
+        bcc @chk
+        jmp error
+@poll:  bit $DD00                   ; a sector ready (CLK free)?
+        bvs @get
+@out:   pla
+        tax
+        ldy #0
+        rts
+.endif
+
 
 ; a load failed: flash the border until fire or SPACE, then load again
+.ifdef FL81
+error:  sei                         ; (the colours cycle fast: stripes)
+@wait:  inc $D020
+        jsr pressed
+        bne @wait
+@rel:   jsr pressed                 ; until it is let go
+        beq @rel
+        sec                         ; another disk may be in the drive:
+        ror RES_STATE + RS_FAST     ; its directory cache emptied (fast
+        jmp kreload                 ; bit 7; 0 stays off: fl_open checks;
+                                    ; $01 $36 again: the unpacker's $35)
+.else
 error:  sei
         lda $D020
         pha
@@ -243,6 +296,7 @@ error:  sei
         pla
         sta $D020
         jmp load
+.endif
 
 ; Z set if fire (joystick 1 or 2) or SPACE is down
 pressed:
@@ -334,11 +388,26 @@ fl_open:
         cpy K_LEN
         bcs :+
         lda (K_NAME),y
-:       jsr CIOUT
+:
+.ifdef FL81
+        cpy #16                     ; then res_state.fast: bit 7 empties
+        bne :+                      ; the drive's directory cache
+        lda RES_STATE + RS_FAST     ; (game/drive.s FL_FLAG)
+:
+.endif
+        jsr CIOUT
         iny
+.ifdef FL81
+        cpy #17
+.else
         cpy #16
+.endif
         bne @name
         jsr UNLSN
+.ifdef FL81
+        lda #1
+        sta RES_STATE + RS_FAST
+.endif
         lda K_DEV                   ; M-E: the drive sends the file
         jsr LISTEN
         lda #$6F
@@ -358,6 +427,23 @@ fl_open:
         sta faon
         lda #2
         sta fhdr
+.ifdef FL81
+        lda faon                    ; rcv's constant: what its 4 reads
+        ora #$C0                    ; make of the lines all released (the
+        lsr                         ; output bits read back: ATN on, off,
+        lsr                         ; on, off; faon / faoff have bits 7-6
+        eor faoff                   ; clear), to XOR away
+        eor #$C0
+        lsr
+        lsr
+        eor faon
+        eor #$C0
+        lsr
+        lsr
+        eor faoff
+        eor #$C0
+        sta ffix
+.endif
 :       bit $DD00                   ; the drive busy (CLK low)
         bvs :-
         clc
@@ -366,6 +452,113 @@ fl_open:
 ; the next sector of the file to (fptr), acknowledged at once (the drive
 ; reads the one after meanwhile).  feof set at the end; C set on an
 ; error (A = 4).
+.ifdef FL81
+fl_sector:
+:       bit $DD00                   ; ready (CLK free)
+        bvc :-
+        ldx #fbuf - 1               ; the count: 0 the end, $FF an error
+        ldy #0
+        lda #1
+        jsr rcvat
+        tax
+        beq @end
+        inx
+        beq @err
+        ldx fhdr                    ; the first: the load address first
+        beq @data
+        ldx #fbuf
+        ldy #0
+        sty fhdr
+        lda #2
+        jsr rcvat
+        lda K_SA                    ; (secondary address 0: X/Y's)
+        beq :+
+        lda fbuf + 1
+        sta fptr
+        sta fstart
+        lda fbuf + 2
+        sta fptr + 1
+        sta fstart + 1
+:       lda fbuf
+        sec
+        sbc #2
+        beq @ack                    ; (no more in this sector)
+@data:  ldy fptr + 1                ; A bytes to (fptr)
+        ldx fptr
+        bne :+
+        dey
+:       dex
+        jsr rcvat
+        lda fptr
+        clc
+        adc rcnt
+        sta fptr
+        bcc @ack
+        inc fptr + 1
+@ack:   lda faon                    ; acknowledge (ATN low: a 1581 goes
+        sta $DD00                   ; busy within 4 microseconds; ATN high
+        nop                         ; 13 cycles later)
+        nop
+        nop
+        clc
+        bcc @free
+@end:   inc feof                    ; (the drive lets the lines go)
+        lda #$40                    ; status: the end of the file, as the
+        sta $90                     ; KERNAL's
+        clc
+        bcc @free
+@err:   lda #4                      ; "file not found"
+        sec
+@free:  ldx faoff
+        stx $DD00
+        rts
+
+; A (1..255) bytes from the drive to X/Y + 1 (low, high byte) on: the
+; last of them in A after.  Each byte is 4 pairs of bits, each read 13
+; to 15 cycles after this side changed ATN for it: a 1581 (2 MHz) puts
+; them out within 6.5 microseconds (game/drive.s), and holds them until
+; the next change, so a late read (a bad line) does no harm.  The reads
+; are shifted and XORed together; the output bits read back with them
+; (ATN on, off, on, off) are a constant, ffix, XORed away.  The loop
+; stores each byte during the next one's first pair (the first starts
+; after that store: X/Y itself is not touched, nor read, which under the
+; KERNAL or the I/O would not be the RAM).  About 77 cycles a byte.
+rcvat:  stx rptr
+        sty rptr + 1
+        sta rcnt
+        ldy #0
+        ldx faon
+        stx $DD00                   ; ATN low: bits 1-0
+        ldx faoff
+        jmp @first                  ; [3+3+2 = 8]
+@byte:  stx $DD00                   ; ATN low: bits 1-0
+        ldx faoff
+        sta (rptr),y                ; the byte before
+@first: iny
+        lda $DD00                   ; [3+6+2 = 11]
+        stx $DD00                   ; ATN high: bits 3-2
+        ldx faon
+        lsr
+        lsr
+        nop
+        eor $DD00                   ; [3+2+2+2 = 9]
+        stx $DD00                   ; bits 5-4
+        ldx faoff
+        lsr
+        lsr
+        nop
+        eor $DD00                   ; [9]
+        stx $DD00                   ; bits 7-6
+        ldx faon
+        lsr
+        lsr
+        cpy rcnt                    ; (C: the last one)
+        eor $DD00                   ; [3+2+2+3 = 10]
+        eor ffix
+        bcc @byte
+        sta (rptr),y
+        rts
+.else
 fl_sector:
 :       bit $DD00                   ; ready (CLK free)
         bvc :-
@@ -416,7 +609,9 @@ fl_sector:
         lda #4                      ; "file not found"
         sec
         rts
+.endif
 
+.ifndef FL81
 ; the unpacker's input as it comes (unpack.inc UNP_STREAM): wait until
 ; the next byte (unp_need1) or the next lenhi * 256 + lenlo bytes
 ; (unp_needn) from src are there.  X and Y kept.
@@ -464,6 +659,9 @@ fl_more:
         tax
         rts
 @bad:   jmp error
+.endif
+
+.ifndef FL81
 
 
 ; a byte from the drive in A (X kept, Y not).  4 times: change ATN,
@@ -514,8 +712,13 @@ rbyte:  lda faon
         ora facc
         eor #$FF
         rts
+.endif
 
+.ifdef FL81
+mw_cmd: .byte "m-w", <FL_NAME, >FL_NAME, 17
+.else
 mw_cmd: .byte "m-w", <FL_NAME, >FL_NAME, 16
+.endif
 me_cmd: .byte "m-e", <FL_ENTRY, >FL_ENTRY
 mr_cmd: .byte "m-r", <FL_SIG, >FL_SIG, 2
 

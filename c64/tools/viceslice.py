@@ -92,7 +92,9 @@ def main():
         t_sw = t_on = None
         shots, calm, slow = set(), 0, False
         while want < len(WANT) and time.time() - t0 < 900:
-            time.sleep(0.5)
+            # (often: ORBIT at the starbase, loaded fast, is back to
+            # SOLARSYS in about half a second of warp)
+            time.sleep(0.1)
             s = vc.connect()
             r = vc.mem(s, vc.RES_STATE, 96)
             if len(r) != 96 or r[0] != 0x55 or not r[vc.RS_GAME_OK]:

@@ -148,8 +148,8 @@ def main():
         t1 = time.time()
         titles = set()
         while time.time() - t1 < 900:
-            time.sleep(1)
-            s = vc.connect()
+            time.sleep(0.25)            # (the outtakes go by fast: ~0.5 s
+            s = vc.connect()            # each in warp)
             rows = vc.screen_rows(vc.mem(s, 0xC000, 1000))
             if rows[0].strip():
                 titles.add(rows[0].strip())

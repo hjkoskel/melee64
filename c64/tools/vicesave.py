@@ -113,7 +113,9 @@ def menu_from_hyper(hlbl, limit=60):
     """HYPER flying: its kb_scan answers M; the switch to COMM caught"""
     t0 = time.time()
     while time.time() - t0 < limit:
-        time.sleep(1)
+        # (often: HYPER, loaded fast, would fly into a fleet in a second
+        # of warp, to COMM)
+        time.sleep(0.2)
         s = vc.connect()
         r = state(s)
         if r and r[vc.RS_NEXT] == 3 and r[vc.RS_GAME_OK] \

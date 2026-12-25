@@ -3,7 +3,7 @@
 self-unpacking one that loads faster (fewer disk blocks).
 
 usage: pack.py [--test] IN.prg OUT.prg
-       pack.py --stream END [--hi] [--ent] IN.prg OUT
+       pack.py --stream END [--hi] [--ent] [--lzb] IN.prg OUT
 
 --test: the unpacked program is not started but saved back to the disk
 (tools/packtest.sh compares it with IN.prg).
@@ -28,6 +28,10 @@ the RAM its bitmap takes after; stream only, as --hi).  With segments
 the stream starts with the mark of the first, and the program comes
 last, from $0800 (a 0 before it): its in-place unpacking reads the
 packed data's end, the other segments' are above it.
+
+--lzb: the stream in tools/lzb.py's byte format (UQM64's resident block,
+game/unlzb.inc: about 3 times faster to unpack, a tenth bigger) instead
+of the bit format below (MELEE64's).
 
 The switch unpacks it in place to $0801, upward, and jumps to the entry:
 with the fast loader while the file still loads (each sector as it
@@ -262,6 +266,9 @@ def main():
         if opt in args:
             args.remove(opt)
             exts.append((ext, page, size))
+    lzb = "--lzb" in args
+    if lzb:
+        args.remove("--lzb")
     stream = None
     if "--stream" in args:
         i = args.index("--stream")
@@ -290,20 +297,32 @@ def main():
                 sys.exit("pack.py: %s%s: a stream's, at most %d bytes"
                          % (src, ext, size))
             more.append((page * 256, d))
+    if lzb and stream is None:
+        sys.exit("pack.py: --lzb is for a stream")
+    if lzb:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import lzb as fmt
+        first = lambda page: bytes([0x80, page])
+        enc = fmt.pack
+        dec = lambda pk, a: fmt.decode(pk, a, OUT_START)
+    else:
+        first = lambda page: encode(b"", [], page)
+        enc = lambda d, more=None: encode(d, parse(d), more)
+        dec = decode
     if more:
         # the other segments first (above the packed data, they may come
         # at any time), the program last, from $0800 (a page; its byte 0
         # as BASIC has it): its in-place unpacking reads the data's end
         segs = more + [(OUT_START - 1, b"\0" + data)]
-        packed = encode(b"", [], segs[0][0] >> 8)
+        packed = first(segs[0][0] >> 8)
         for (a, d), (na, _) in zip(segs, segs[1:] + [(None, None)]):
-            packed += encode(d, parse(d), None if na is None else na >> 8)
+            packed += enc(d, None if na is None else na >> 8)
     else:
         segs = [(OUT_START, data)]
-        packed = encode(data, parse(data))
+        packed = enc(data)
     if stream is not None:
         in_start = stream - 2 - len(packed)
-        if decode(packed, in_start) != segs:
+        if dec(packed, in_start) != segs:
             sys.exit("pack.py: the packed data does not decode to the program")
         la = in_start - 2
         out = bytes([la & 255, la >> 8, entry & 255, entry >> 8]) + packed + \
