@@ -1524,6 +1524,37 @@ entered and left):**
   flagship's planet checks, `check_ship_location`; the collisions), the
   groups' `ss_to_display` and velocity `polar` (the movement stays
   exact: no skipped passes).
+- **Frame rate after Phase 9** (2026-12-25; all exact: the host
+  checks' output is unchanged and `make vice-solarsys` gives "the C64
+  is the host" on all 271 marks):
+  - **Measured** over the check's 88,079 frames in 54 systems: steady
+    flight went from 8.5 to 17.8 Hz (`ss_step` 72,644 → 46,141 cycles a
+    frame, drawing without a redraw 9,299). A view's redraw (a zoom, a
+    planet's view) takes about 2.5M cycles; the slowest frame with one
+    went from 10.3M to 4.8M. `tools/vicess.sh` now prints the steady
+    rate and the redraw's cost.
+  - **The groups:** their state and display points as byte arrays
+    (`ipg_xl`/`ipg_xh`…, `PH_WGET`/`PH_WPUT` in `physics64.h`); the
+    display point by the view's shift (`ss_rshift`, `ss_scale`), worked
+    out once a pass; `reaches` on byte squares with 17-bit carries.
+  - **The flagship:** the planet collisions (`check_intersect`) walk
+    their images by pointers, with the far test folded into one compare
+    and the coordinates in `TOPBSS` statics; `inertial_thrust` squares a
+    byte.
+  - **The icons:** `ssr_c64.s` XORs an icon in the window straight into
+    the bitmap (`bm_xor_core`); at the edges `bm_xor_row` clips as
+    before.
+  - **The redraw:** `TFB_Random` without the division (`RAND_FAST`) and
+    without its 768-byte table (`RAND_SHIFT`: A × s by shifts and adds;
+    `make vice-rand` checks it as the other two); the star background's
+    pieces through `ip_stamp` on the pixel cores (`bm_star_dot_core`,
+    `bm_odot_core`), with static locals; its modulos by `ssr_mod`.
+  - **Memory:** SOLARSYS has 489 bytes free below the resident block
+    (it had 1); unused `gstate64.c` functions are left out of it.
+  - **Open (25 Hz needs 39,408 cycles):** the groups' pass (about 4.9k
+    cycles a group moved: `ph_arctan`, the display point, the C's
+    overhead), the flagship's planet checks, and the redraw's orbits
+    (`bm_oval`) and random numbers.
 - **Checks added (stage 2):** `make syscheck` flies each system's groups
   600 frames with the flagship at rest in the outer view, then 600 in
   planet 0's view (a new display list, as UQM makes it), with UQM's

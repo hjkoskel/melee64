@@ -484,21 +484,24 @@ SOLARSYS_SRC = game/main_solarsys.c $(SS_SRC) game/physics64.c \
               game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
               game/keys_c64.s game/bm_c64.s game/rand_c64.s \
               game/phys_c64.s game/disk_c64.s game/io_c64.s game/sqrt_c64.s \
-              game/sine_c64.s
+              game/sine_c64.s game/ssr_c64.s
 SS_DATA     = $(UQM_DATA) data/ip64.h data/ipicon64.h data/ssstar64.h
 # (IP64_MASK_IO, PLAN64_IO, IO_STAGE: the masks and the planet data in
 # the RAM under the I/O, prg.cfg IODATA; the file's part for it:
 # solarsys*.prg.hi.  The entry code: ENTRY, solarsys*.prg.ent)
 SS_FLAGS    = -DPRG_SOLARSYS -DPH_C -DPH_SINE_ASM -DSTARS64_CUR -DSS_FLIGHT \
-              -DIP64_MASK_IO -DPLAN64_IO
+              -DIP64_MASK_IO -DPLAN64_IO -DRAND_FAST
 SS_ASFLAGS  = --asm-define BM_XOR --asm-define NO_BATTLE --asm-define NO_MUSIC --asm-define NO_STARMAP \
               --asm-define RESIDENT --asm-define DISK_SAVE=0xE000
 SS_IOFLAGS  = --asm-define IO_STAGE
+# (SOLARSYS's, not ORBIT's: TFB_Random without the division, game/rand_c64.s;
+# SS_FLAGS has its -DRAND_FAST)
+SS_RAND     = --asm-define RAND_FAST --asm-define RAND_SHIFT
 SS_OVL_DEP  = game/sysspec64.c game/sysgen64.h game/ssovl_c64.s ssovl.cfg \
               tools/mkssovl.sh tools/mksyms.py
 
 solarsys.prg: $(SOLARSYS_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg
-	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN $(SS_ASFLAGS) $(SS_IOFLAGS) \
+	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN $(SS_ASFLAGS) $(SS_RAND) $(SS_IOFLAGS) \
 	    -m solarsys.map -Ln solarsys.lbl -o $@ $(SOLARSYS_SRC)
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ solarsys.map $(RES_BASE)
@@ -512,7 +515,7 @@ ssovl/ssfl1: solarsys.prg $(SS_OVL_DEP)
 solarsys_t.prg: $(SOLARSYS_SRC) game/sstest64.c $(GAME_HDR) $(SS_DATA) \
                 prg.cfg
 	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN -DSS_RCHK -DSS_NO_EVENTS $(SS_XFLAGS) \
-	    $(SS_ASFLAGS) $(SS_IOFLAGS) -m solarsys_t.map -Ln solarsys_t.lbl -o $@ $(SOLARSYS_SRC) \
+	    $(SS_ASFLAGS) $(SS_RAND) $(SS_IOFLAGS) -m solarsys_t.map -Ln solarsys_t.lbl -o $@ $(SOLARSYS_SRC) \
 	    game/sstest64.c game/gnew64.c
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ solarsys_t.map $(RES_BASE)
@@ -743,7 +746,7 @@ uqm64_h.d81: uqmbootp.prg hyper_t.pk hyper_t_spr.prg hyper_t_hi.prg \
 # flying to the Moon by itself, ORBIT (OR_TRIP) not waiting, out of Sol
 solarsys_trip.prg: $(SOLARSYS_SRC) game/sstrip64.c $(GAME_HDR) $(SS_DATA) \
                    prg.cfg
-	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN -DSS_TRIP $(SS_ASFLAGS) $(SS_IOFLAGS) \
+	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN -DSS_TRIP $(SS_ASFLAGS) $(SS_RAND) $(SS_IOFLAGS) \
 	    -m solarsys_trip.map -Ln solarsys_trip.lbl -o $@ \
 	    $(filter-out $(SS_CAMP),$(SOLARSYS_SRC)) game/sstrip64.c
 	@rm -f game/*.o *.o
@@ -784,7 +787,7 @@ vice-trip-kernal: uqm64_trip.d81
 solarsys_slice.prg: $(SOLARSYS_SRC) game/sstrip64.c $(GAME_HDR) $(SS_DATA) \
                     prg.cfg
 	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN -DSS_TRIP -DTRIP_SLICE \
-	    $(SS_ASFLAGS) $(SS_IOFLAGS) \
+	    $(SS_ASFLAGS) $(SS_RAND) $(SS_IOFLAGS) \
 	    -m solarsys_slice.map -Ln solarsys_slice.lbl -o $@ \
 	    $(filter-out $(SS_CAMP),$(SOLARSYS_SRC)) game/sstrip64.c
 	@rm -f game/*.o *.o
@@ -1052,9 +1055,15 @@ randtest.prg: $(SYS_DIR)/randtest64.c game/rand_c64.s
 randtestf.prg: $(SYS_DIR)/randtest64.c game/rand_c64.s
 	$(CL65) -t c64 -Ors -DRAND_FAST --asm-define RAND_FAST -o $@ $^
 	@rm -f game/*.o $(SYS_DIR)/*.o
-vice-rand: randtest.prg randtestf.prg randtest
+# (and RAND_SHIFT's, SOLARSYS's)
+randtests.prg: $(SYS_DIR)/randtest64.c game/rand_c64.s
+	$(CL65) -t c64 -Ors -DRAND_FAST --asm-define RAND_FAST \
+	    --asm-define RAND_SHIFT -o $@ $^
+	@rm -f game/*.o $(SYS_DIR)/*.o
+vice-rand: randtest.prg randtestf.prg randtests.prg randtest
 	sh tools/vicerand.sh randtest.prg ./randtest
 	sh tools/vicerand.sh randtestf.prg ./randtest
+	sh tools/vicerand.sh randtests.prg ./randtest
 
 # every day of every scenario the same on both sides (the diff shows the
 # first difference); the hashes go to $(EV_DIR)/expect.txt

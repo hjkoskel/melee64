@@ -390,6 +390,13 @@ bm_star_dot_core (void)
     core_cell (bm_dx, bm_dy);
     core_plot (bm_dx, bm_dy);
 }
+
+void
+bm_odot_core (void)
+{
+    if (core_cell (bm_dx, bm_dy))
+        core_plot (bm_dx, bm_dy);
+}
 #endif /* !__CC65__ */
 
 void

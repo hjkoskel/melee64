@@ -86,6 +86,7 @@ setGameState32 (ph_u16 startBit, ph_u32 val)
         setGameState (startBit, startBit + 7, (ph_u8) val);
 }
 
+#if !defined (PRG_SOLARSYS) || defined (SS_RCHK)  /* (SOLARSYS: its check) */
 void
 esc_set (ph_u8 i, ph_u8 race, ph_u8 crew, ph_u8 name)
 {
@@ -94,6 +95,7 @@ esc_set (ph_u8 i, ph_u8 race, ph_u8 crew, ph_u8 name)
     g_uqm.escort_crew[i] = (ph_u8) (crew | (name & 8) << 4
             | (name & 16) << 2);
 }
+#endif
 
 ph_i16
 ActivateStarShip (ph_u8 which_ship, ph_i16 state)
@@ -209,7 +211,10 @@ square_root (ph_u32 value)
  * in; outside them, the plain forms. */
 #ifdef __CC65__
 #include <cc65.h>
+#endif
 
+#if !defined (PRG_SOLARSYS)        /* (SOLARSYS: unused) */
+#ifdef __CC65__
 #ifndef PRG_HYPER                  /* (HYPER: cv_div in hy_c64.s) */
 /* lx * 625, lx in 0 .. 0x3FFFF */
 static ph_u32 mul625 (ph_i32 lx)
@@ -275,6 +280,7 @@ LOGY_TO_UNIVERSE (ph_i32 ly)
     return (ph_i16) (MAX_Y_UNIVERSE - (ly * UNIVERSE_UNITS_Y
             + (LOG_UNITS_Y >> 1)) / LOG_UNITS_Y);
 }
+#endif /* !PRG_SOLARSYS */
 
 #if !defined (PRG_SOLARSYS) || defined (SS_RCHK)  /* (SOLARSYS: its check) */
 ph_i32

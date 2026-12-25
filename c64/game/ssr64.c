@@ -50,7 +50,9 @@ static ph_u8 view_inner, view_planet, view_valid;
 #pragma bss-name (push, "SSBSS")    /* ($CB00, prg.cfg) */
 #endif
 static ph_u8 icon_race[MAX_BATTLE_GROUPS];
-static ph_i16 icon_x[MAX_BATTLE_GROUPS], icon_y[MAX_BATTLE_GROUPS];
+static ph_u8 icon_n;                /* (none drawn from it on) */
+static ph_u8 icon_xl[MAX_BATTLE_GROUPS], icon_xh[MAX_BATTLE_GROUPS];
+static ph_u8 icon_yl[MAX_BATTLE_GROUPS], icon_yh[MAX_BATTLE_GROUPS];
 #if defined (__CC65__) && defined (PRG_SOLARSYS)
 #pragma bss-name (pop)
 #endif
@@ -59,90 +61,103 @@ static ph_i16 icon_x[MAX_BATTLE_GROUPS], icon_y[MAX_BATTLE_GROUPS];
 #pragma static-locals (push, on)    /* (the icons: often, not recursive) */
 #endif
 
-/* a race's icon at (x, y) of the SIS window, XORed in (again: gone);
- * the rows that the 7/8 scaling puts on one screen row ORed first */
+/* race ic_race's icon at (ic_x, ic_y) of the SIS window, XORed in
+ * (again: gone): its rows at ic_p XORed in at x ic_x, rows SSR_Y (ic_y
+ * + r), those that the 7/8 scaling puts on one screen row ORed first.
+ * (In groups' clip: the window.  The C64's: game/ssr_c64.s.) */
+static ph_u8 ic_race;
+ph_wu ic_x, ic_y;
+const ph_u8 *ic_p;
+
+#ifdef __CC65__
+void ssr_icon_xor (void);
+#else
 static void
-icon (ph_u8 race, ph_i16 x, ph_i16 y)
+ssr_icon_xor (void)
 {
-    const ph_u8 *p = ip_icon + (ph_u16) race * 16;
+    const ph_u8 *p = ic_p;
     ph_u16 acc = 0;
     ph_i16 sy, ly = 0, y7;
     ph_u8 r;
 
-    x = (ph_i16) (x - ip_icon_hot[race * 2] + SSR_X0);
-    y = (ph_i16) (y - ip_icon_hot[race * 2 + 1]);
-    /* SSR_Y (y + r): (7 y + 7 r) >> 3 (unsigned: y may be negative) */
-    y7 = (ph_i16) ((ph_u16) ((ph_u16) y << 3) - (ph_u16) y);
+    /* (unsigned: y may be negative) */
+    y7 = (ph_i16) ((ph_u16) ((ph_u16) ic_y.w << 3) - (ph_u16) ic_y.w);
     for (r = 0; r < 8; ++r, p += 2, y7 = (ph_i16) (y7 + 7))
     {
         sy = (ph_i16) (y7 >> 3);
         if (r && sy != ly)
         {
-            bm_xor_row (x, ly, acc);
+            bm_xor_row (ic_x.w, ly, acc);
             acc = 0;
         }
         acc |= (ph_u16) ((ph_u16) p[0] << 8 | p[1]);
         ly = sy;
     }
-    bm_xor_row (x, ly, acc);
+    bm_xor_row (ic_x.w, ly, acc);
+}
+#endif
+
+static void
+icon (void)
+{
+    const ph_u8 *h = ip_icon_hot + (ph_u8) (ic_race << 1);
+
+    ic_p = ip_icon + ((ph_u16) ic_race << 4);
+    ic_x.w = (ph_i16) (ic_x.w - h[0] + SSR_X0);
+    ic_y.w = (ph_i16) (ic_y.w - h[1]);
+    ssr_icon_xor ();
 }
 
 /* the groups shown (ipgrp64.h EL_SHOWN) where they are now */
 static void
 groups (void)
 {
-    ph_u8 i, r;
+    ph_u8 i, r, n = grp_n > icon_n ? grp_n : icon_n;
 
     bm_clip (SSR_X0, 0, WIN_X1, BM_HEIGHT);
-    for (i = 0; i < MAX_BATTLE_GROUPS; ++i)
+    for (i = 0; i < n; ++i)
     {
         r = (ph_u8) (i < grp_n && (ipg_flags[i] & EL_SHOWN)
                 ? grp_race[i] + 1 : 0);
-        if (icon_race[i] == r && (!r || (icon_x[i] == ipg_x[i]
-                && icon_y[i] == ipg_y[i])))
+        if (icon_race[i] == r && (!r || (icon_xl[i] == ipg_xl[i]
+                && icon_yl[i] == ipg_yl[i] && icon_xh[i] == ipg_xh[i]
+                && icon_yh[i] == ipg_yh[i])))
             continue;
         if (icon_race[i])
-            icon ((ph_u8) (icon_race[i] - 1), icon_x[i], icon_y[i]);
+        {
+            ic_race = (ph_u8) (icon_race[i] - 1);
+            PH_WGET (ic_x, icon_xl, icon_xh, i);
+            PH_WGET (ic_y, icon_yl, icon_yh, i);
+            icon ();
+        }
         icon_race[i] = r;
         if (r)
         {
-            icon_x[i] = ipg_x[i];
-            icon_y[i] = ipg_y[i];
-            icon ((ph_u8) (r - 1), icon_x[i], icon_y[i]);
+            ic_race = (ph_u8) (r - 1);
+            PH_WGET (ic_x, ipg_xl, ipg_xh, i);
+            PH_WGET (ic_y, ipg_yl, ipg_yh, i);
+            icon_xl[i] = ipg_xl[i];
+            icon_xh[i] = ipg_xh[i];
+            icon_yl[i] = ipg_yl[i];
+            icon_yh[i] = ipg_yh[i];
+            icon ();
         }
     }
+    icon_n = grp_n;
 }
 
 #ifdef __CC65__
 #pragma static-locals (pop)
 #endif
 
-/* a dim or bright piece of the background: its pixels always, the
- * cell's colour when nothing else has it */
-static void
-star_piece (ph_u8 f, ph_i16 x, ph_i16 y, ph_u8 fg)
-{
-    const ph_u8 *m;
-    ph_u16 off = ip_frame_off[f];
-    ph_u8 w = ip_frame_w[f], h = ip_frame_h[f], bpr = (ph_u8) ((w + 7) >> 3);
-    ph_u8 r, c;
-    ph_i16 sx, sy;
-
-    x = (ph_i16) (x - ip_frame_hx[f] + SSR_X0);
-    y = (ph_i16) (y - ip_frame_hy[f]);
-    for (r = 0; r < h; ++r, off += bpr)
-    {
-        m = ip_mask_row (off);
-        for (c = 0; c < w; ++c)
-            if (m[c >> 3] & (0x80 >> (c & 7)))
-            {
-                sx = (ph_i16) (x + c);
-                sy = SSR_Y (y + r);
-                bm_cell (sx, sy, fg, PRIO_STAR);
-                bm_plot (sx, sy);
-            }
-    }
-}
+/* v % ssr_mod_d (game/ssr_c64.s on the C64) */
+#ifdef __CC65__
+extern ph_u8 ssr_mod_d;
+ph_u16 __fastcall__ ssr_mod (ph_u16 v);
+#define MOD(v, d) (ssr_mod_d = (d), ssr_mod (v))
+#else
+#define MOD(v, d) ((ph_u16) (v) % (d))
+#endif
 
 /* CreateStarBackGround */
 static void
@@ -158,10 +173,12 @@ star_background (void)
         for (j = 0; j < n; ++j)
         {
             v = TFB_Random ();
-            star_piece ((ph_u8) (IPF_JUNK + i),
-                    (ph_i16) (LOWORD (v) % SS_W),
-                    (ph_i16) ((ph_u16) (v >> 16) % SS_H),
-                    i < 8 ? C_DGREY : C_GREY);
+            /* (a piece's pixels always, the cell's colour when
+             * nothing else has it: PRIO_STAR) */
+            ip_stamp ((ph_u8) (IPF_JUNK + i),
+                    (ph_i16) MOD (LOWORD (v), SS_W),
+                    (ph_i16) MOD ((ph_u16) (v >> 16), SS_H),
+                    i < 8 ? C_DGREY : C_GREY, PRIO_STAR);
         }
     }
     TFB_SeedRandom (old_seed);
@@ -287,6 +304,7 @@ redraw (void)
 {
     draw_view ();
     memset (icon_race, 0, sizeof icon_race);    /* (all cleared) */
+    icon_n = 0;
     ip_panel (g_ss.inner ? (ph_u8) (planetIndex (g_ss.orbital) + 1) : 0);
 }
 

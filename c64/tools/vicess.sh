@@ -50,7 +50,7 @@ done
 [ -n "$OUT" ] || { echo "vicess: the C64 run did not finish"; exit 1; }
 echo "vicess: done after $(( $(date +%s) - T0 )) s (warp)"
 RP=""
-[ -n "$P" ] && RP=$(printf 'm %04x %04x\nx\n' $((0x$P)) $((0x$P + 31)) | timeout 5 nc -q 1 127.0.0.1 $PORT 2>/dev/null)
+[ -n "$P" ] && RP=$(printf 'm %04x %04x\nx\n' $((0x$P)) $((0x$P + 35)) | timeout 5 nc -q 1 127.0.0.1 $PORT 2>/dev/null)
 
 python3 - "$MODE" "$OUT" "$HOST" "$RP" <<'PY'
 import re, sys
@@ -113,6 +113,13 @@ if len(p) >= 32:
     if g[1]:
         print("vicess: the IP groups: %d cycles a frame, %d a group moved "
               "(%d moves)" % (g[0] // max(v[2], 1), g[0] // g[1], g[1]))
+if mode == "ss" and len(p) >= 36:
+    r = (p[32] | p[33] << 8 | p[34] << 16 | p[35] << 24) * 16
+    q = max(v[2] - v[5], 1)
+    d = (v[1] - r) // q
+    print("vicess: without a redraw: drawing %d cycles a frame (%.1f Hz "
+          "with ss_step's); a redraw %d" % (d, 985248.0 / max(v[0] // f + d,
+          1), r // max(v[5], 1)))
 print("vicess: " + ("the C64 is the host" if ok else "FAILED"))
 sys.exit(0 if ok else 1)
 PY

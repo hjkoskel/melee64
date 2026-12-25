@@ -26,14 +26,17 @@
 ph_u8 ipg_n;
 ph_u8 ipg_order[MAX_BATTLE_GROUPS];
 ph_u8 ipg_flags[MAX_BATTLE_GROUPS];
-ph_i16 ipg_x[MAX_BATTLE_GROUPS];
-ph_i16 ipg_y[MAX_BATTLE_GROUPS];
+ph_u8 ipg_xl[MAX_BATTLE_GROUPS], ipg_xh[MAX_BATTLE_GROUPS];
+ph_u8 ipg_yl[MAX_BATTLE_GROUPS], ipg_yh[MAX_BATTLE_GROUPS];
 
-static ph_i16 el_vx[MAX_BATTLE_GROUPS], el_vy[MAX_BATTLE_GROUPS];
+/* (the words in bytes: physics64.h's PH_WGET) */
+static ph_u8 el_vxl[MAX_BATTLE_GROUPS], el_vxh[MAX_BATTLE_GROUPS];
+static ph_u8 el_vyl[MAX_BATTLE_GROUPS], el_vyh[MAX_BATTLE_GROUPS];
 static ph_u8 el_ang[MAX_BATTLE_GROUPS];     /* TravelAngle             */
 static ph_u8 el_wait[MAX_BATTLE_GROUPS];    /* thrust_wait             */
 static ph_u8 flip_wait;                     /* the flagship's          */
-static ph_i16 ipg_px[MAX_BATTLE_GROUPS];    /* drawn the frame before  */
+/* drawn the frame before */
+static ph_u8 ipg_pxl[MAX_BATTLE_GROUPS], ipg_pxh[MAX_BATTLE_GROUPS];
 /* COSINE and SINE of the facings at ORBIT_RADIUS (0) and STATION_RADIUS
  * (1): where an orbiting group heads (the same calls, made at entry:
  * ipg_tables) */
@@ -44,7 +47,7 @@ static ph_i16 orb_c[2][NUM_FACINGS], orb_s[2][NUM_FACINGS];
 #if defined (__CC65__) && defined (PRG_SOLARSYS)
 #pragma bss-name (pop)
 #endif
-static ph_i16 ipg_py[MAX_BATTLE_GROUPS];
+static ph_u8 ipg_pyl[MAX_BATTLE_GROUPS], ipg_pyh[MAX_BATTLE_GROUPS];
 
 /* races.h RACE_IP_SPEED: LOG_TO_IP (s) = s << 1 */
 static const ph_u8 race_ip_speed[NUM_AVAILABLE_RACES] =
@@ -54,16 +57,23 @@ static const ph_u8 race_ip_speed[NUM_AVAILABLE_RACES] =
 };
 
 /* the group of the element being moved, and its state (ipdisp.c's
- * ip_group_preprocess's locals; file statics: cc65's code is smaller) */
+ * ip_group_preprocess's locals; file statics: cc65's code is smaller);
+ * the pass's flagship location and view shift (ss_rshift) */
 static ph_u8 gi, task, target_loc, group_loc, flagship_loc, angle;
-static ph_i16 radius, lx, ly, dpx, dpy, vdx, vdy, dx, dy, delta_x, delta_y;
-static ph_u16 counter;
+static ph_u8 view_shift;
+static ph_i16 radius, dpx, dpy, dx, dy, delta_x, delta_y;
+static ph_wu ulx, uly, uvdx, uvdy, ucounter, uvx, uvy;
+#define lx ulx.w
+#define ly uly.w
+#define vdx uvdx.w
+#define vdy uvdy.w
+#define counter ucounter.w
 
 /* ZeroVelocityComponents */
 static void
 zero_vel (ph_u8 i)
 {
-    el_vx[i] = el_vy[i] = 0;
+    el_vxl[i] = el_vxh[i] = el_vyl[i] = el_vyh[i] = 0;
     el_ang[i] = 0;
 }
 
@@ -83,8 +93,8 @@ set_vel (void)
 
     if (a == FULL_CIRCLE)
         vdx = vdy = 0;
-    el_vx[gi] = vdx;
-    el_vy[gi] = vdy;
+    PH_WPUT (el_vxl, el_vxh, gi, uvdx);
+    PH_WPUT (el_vyl, el_vyh, gi, uvdy);
     el_ang[gi] = a;
 }
 
@@ -114,18 +124,57 @@ zoom_delta (void)
 
 /* (COUNT)(dx * dx) + (COUNT)(dy * dy) >= delta_x² + delta_y², as UQM
  * computes it (the velocities' squares cut to 16 bits; |dx| < 182) */
+/* sq_v * sq_v for |sq_v| < 256 */
+static ph_i16 sq_v;
+
+static ph_u16
+sq (void)
+{
+    ph_u8 a = (ph_u8) (sq_v < 0 ? -sq_v : sq_v);
+
+    return (ph_u16) ((ph_u16) a * a);
+}
+
 static ph_u8
 reaches (void)
 {
     ph_u16 ax = (ph_u16) (delta_x < 0 ? -delta_x : delta_x);
     ph_u16 ay = (ph_u16) (delta_y < 0 ? -delta_y : delta_y);
+    ph_u16 a, v, d;
+    ph_u8 cv, cd;
 
     /* (a speed's square is below 2^15: a distance of 256 is not
-     * reached; below it the squares are byte products) */
+     * reached; below it the squares are byte products, and so are
+     * the speeds': |dx| < 182) */
     if ((ax | ay) >= 256)
         return 0;
-    return (ph_u32) (ph_u16) (dx * dx) + (ph_u16) (dy * dy)
-            >= (ph_u32) (ph_u16) (ax * ax) + (ph_u16) (ay * ay);
+    /* the sums of two squares: 17 bits, the carries cv, cd */
+    sq_v = dx;
+    a = sq ();
+    sq_v = dy;
+    v = (ph_u16) (a + sq ());
+    cv = v < a;
+    sq_v = delta_x;
+    a = sq ();
+    sq_v = delta_y;
+    d = (ph_u16) (a + sq ());
+    cd = d < a;
+    return cv != cd ? cv : v >= d;
+}
+
+/* lx, ly on the view (ss_to_display at the radius) in uvx, uvy */
+static void
+to_view (void)
+{
+    ph_u8 s = group_loc ? 10 : view_shift;
+
+    if (s)
+    {
+        uvx.w = (ph_i16) (SS_CX + ss_scale (lx, s));
+        uvy.w = (ph_i16) (SS_CY + ss_scale (ly, s));
+    }
+    else
+        ss_to_display (lx, ly, radius, &uvx.w, &uvy.w);
 }
 
 static void
@@ -137,7 +186,8 @@ set_radius (void)
 static void
 set_counter (void)
 {
-    grp_set_w (GRP_W_COUNTER, gi, counter);
+    PH_WPUT (grp_b[2 * GRP_W_COUNTER], grp_b[2 * GRP_W_COUNTER + 1], gi,
+            ucounter);
 }
 
 #if defined (__CC65__) && defined (PRG_SOLARSYS)
@@ -182,7 +232,9 @@ ipg_spawn (void)
             /* (where it is drawn: before its first move) */
             ss_to_display ((ph_i16) GRP_W (GRP_W_X, i),
                     (ph_i16) GRP_W (GRP_W_Y, i), grp_sys_loc[i]
-                    ? MAX_ZOOM_RADIUS : g_ss.radius, &ipg_x[i], &ipg_y[i]);
+                    ? MAX_ZOOM_RADIUS : g_ss.radius, &uvx.w, &uvy.w);
+            PH_WPUT (ipg_xl, ipg_xh, i, uvx);
+            PH_WPUT (ipg_yl, ipg_yh, i, uvy);
         }
     flip_wait = FLIP_WAIT;
 }
@@ -212,27 +264,30 @@ preprocess (void)
 {
     ph_u8 i = gi, transition;
 
-    ipg_px[i] = ipg_x[i];
-    ipg_py[i] = ipg_y[i];
+    ipg_pxl[i] = ipg_xl[i];
+    ipg_pxh[i] = ipg_xh[i];
+    ipg_pyl[i] = ipg_yl[i];
+    ipg_pyh[i] = ipg_yh[i];
     ipg_flags[i] &= (ph_u8) ~EL_NONSOLID;
     group_loc = grp_sys_loc[i];
-    lx = (ph_i16) GRP_W (GRP_W_X, i);
-    ly = (ph_i16) GRP_W (GRP_W_Y, i);
+    PH_WGET (ulx, grp_b[2 * GRP_W_X], grp_b[2 * GRP_W_X + 1], i);
+    PH_WGET (uly, grp_b[2 * GRP_W_Y], grp_b[2 * GRP_W_Y + 1], i);
     set_radius ();
-    flagship_loc = ss_flagship_loc ();
 
     task = grp_task[i];
-    counter = GRP_W (GRP_W_COUNTER, i);
-    if ((task & REFORM_GROUP) && --counter == 0)
-    {   /* finished reforming */
-        task &= (ph_u8) ~REFORM_GROUP;
-        grp_task[i] = task;
-        if ((ph_u8) (task & ~IGNORE_FLAGSHIP) != EXPLORE)
-            counter = 0;
-        else
-            counter = grp_revolutions ();
+    if (task & REFORM_GROUP)
+    {
+        PH_WGET (ucounter, grp_b[2 * GRP_W_COUNTER],
+                grp_b[2 * GRP_W_COUNTER + 1], i);
+        if (--counter == 0)
+        {   /* finished reforming */
+            task &= (ph_u8) ~REFORM_GROUP;
+            grp_task[i] = task;
+            if ((ph_u8) (task & ~IGNORE_FLAGSHIP) == EXPLORE)
+                counter = grp_revolutions ();
+        }
+        set_counter ();
     }
-    set_counter ();
 
     if ((ph_u8) (task & ~(IGNORE_FLAGSHIP | REFORM_GROUP)) == FLEE
             && (task & IGNORE_FLAGSHIP))
@@ -278,8 +333,8 @@ preprocess (void)
         }
     }
 
-    vdx = el_vx[i];
-    vdy = el_vy[i];
+    PH_WGET (uvdx, el_vxl, el_vxh, i);
+    PH_WGET (uvdy, el_vyl, el_vyh, i);
 
     task &= (ph_u8) ~IGNORE_FLAGSHIP;
     if (task <= ON_STATION)
@@ -333,7 +388,8 @@ preprocess (void)
                     dpy = (ph_i16) (oy + orb_s[k][f]);
 
                     el_wait[i] = 0xFF;
-                    counter = GRP_W (GRP_W_COUNTER, i);
+                    PH_WGET (ucounter, grp_b[2 * GRP_W_COUNTER],
+                            grp_b[2 * GRP_W_COUNTER + 1], i);
                     if (counter)
                     {
                         --counter;
@@ -423,8 +479,8 @@ PartialRevolution:
             else
             {   /* in a planet's view; also leaving the outer one */
 CheckGetAway:
-                ss_to_display (lx, ly, radius, &dpx, &dpy);
-                if (dpx < 0 || dpx >= SS_W || dpy < 0 || dpy >= SS_H)
+                to_view ();
+                if ((ph_u16) uvx.w >= SS_W || (ph_u16) uvy.w >= SS_H)
                     transition = 1;
             }
 
@@ -440,8 +496,10 @@ CheckGetAway:
                 }
                 else if (target_loc == 0)
                 {   /* it left the star system */
-                    grp_set_w (GRP_W_X, i, (ph_u16) lx);
-                    grp_set_w (GRP_W_Y, i, (ph_u16) ly);
+                    PH_WPUT (grp_b[2 * GRP_W_X], grp_b[2 * GRP_W_X + 1], i,
+                            ulx);
+                    PH_WPUT (grp_b[2 * GRP_W_Y], grp_b[2 * GRP_W_Y + 1], i,
+                            uly);
                     ipg_flags[i] = EL_NONSOLID;
                     grp_in_system[i] = 0;
                     return 0;
@@ -474,9 +532,11 @@ CheckGetAway:
     zoom_delta ();
     lx = (ph_i16) (lx + dx);
     ly = (ph_i16) (ly + dy);
-    GRP_SET_W (GRP_W_X, i, lx);
-    GRP_SET_W (GRP_W_Y, i, ly);
-    ss_to_display (lx, ly, radius, &ipg_x[i], &ipg_y[i]);
+    PH_WPUT (grp_b[2 * GRP_W_X], grp_b[2 * GRP_W_X + 1], i, ulx);
+    PH_WPUT (grp_b[2 * GRP_W_Y], grp_b[2 * GRP_W_Y + 1], i, uly);
+    to_view ();
+    PH_WPUT (ipg_xl, ipg_xh, i, uvx);
+    PH_WPUT (ipg_yl, ipg_yh, i, uvy);
 
     /* not drawn away from the flagship, flashing while it reforms */
     if (group_loc != flagship_loc
@@ -500,16 +560,17 @@ CheckGetAway:
 static void
 stay (ph_u8 a)
 {
-    ipg_x[a] = ipg_px[a];
-    ipg_y[a] = ipg_py[a];
-    grp_set_w (GRP_W_X, a, (ph_u16) ipg_x[a]);
-    grp_set_w (GRP_W_Y, a, (ph_u16) ipg_y[a]);
+    grp_b[2 * GRP_W_X][a] = ipg_xl[a] = ipg_pxl[a];
+    grp_b[2 * GRP_W_X + 1][a] = ipg_xh[a] = ipg_pxh[a];
+    grp_b[2 * GRP_W_Y][a] = ipg_yl[a] = ipg_pyl[a];
+    grp_b[2 * GRP_W_Y + 1][a] = ipg_yh[a] = ipg_pyh[a];
 }
 
 static ph_u8
 moved (ph_u8 a)
 {
-    return ipg_x[a] != ipg_px[a] || ipg_y[a] != ipg_py[a];
+    return ipg_xl[a] != ipg_pxl[a] || ipg_xh[a] != ipg_pxh[a]
+            || ipg_yl[a] != ipg_pyl[a] || ipg_yh[a] != ipg_pyh[a];
 }
 
 ph_u8
@@ -525,7 +586,7 @@ ipg_collide (void)
         {
             a = ipg_order[k];
             if (!(ipg_flags[a] & EL_NONSOLID)
-                    && ss_ship_hit (ipg_x[a], ipg_y[a]))
+                    && ss_ship_hit (a))
             {
                 g_sys.enc_group = grp_id[a];
                 grp_task[a] |= REFORM_GROUP;
@@ -546,8 +607,9 @@ ipg_collide (void)
         for (j = (ph_u8) (k + 1); j < ipg_n; ++j)
         {
             b = ipg_order[j];
-            if ((ipg_flags[b] & EL_NONSOLID)
-                    || ipg_x[a] != ipg_x[b] || ipg_y[a] != ipg_y[b])
+            if ((ipg_flags[b] & EL_NONSOLID) || ipg_xl[a] != ipg_xl[b]
+                    || ipg_yl[a] != ipg_yl[b] || ipg_xh[a] != ipg_xh[b]
+                    || ipg_yh[a] != ipg_yh[b])
                 continue;
             if (moved (b))
                 stay (a);           /* (a, b) */
@@ -563,6 +625,9 @@ ipg_pass (void)
 {
     ph_u8 k, n;
 
+    /* (the same for every group of the pass) */
+    flagship_loc = ss_flagship_loc ();
+    view_shift = ss_rshift (g_ss.radius);
     for (k = 0; k < ipg_n; ++k)
         if (gi = ipg_order[k], !preprocess ())
             ipg_flags[ipg_order[k]] |= 0x80;    /* (gone) */

@@ -85,14 +85,9 @@ cyc (void)
 /* the frames' cycles: ss_step summed, ssr_frame summed (each / 16: a
  * sum of 88,000 frames' would overflow), the frames,
  * the most a frame took without a redraw, the most with one, the
- * redraws; the IP groups' passes summed (/ 16; ss64.c), the groups moved */
-#ifdef __CC65__
-#pragma bss-name (push, "LOWBSS")
-#endif
-unsigned long g_ss_prof[8];
-#ifdef __CC65__
-#pragma bss-name (pop)
-#endif
+ * redraws; the IP groups' passes summed (/ 16; ss64.c), the groups moved;
+ * the redraws' ssr_frame summed (/ 16) */
+unsigned long g_ss_prof[9];
 static unsigned long step_start;
 static ph_i16 last_radius;
 static ph_u8 last_inner;
@@ -161,6 +156,7 @@ rchk_stepped (ph_u8 ev)
         if (redraw)
         {
             ++g_ss_prof[5];
+            g_ss_prof[8] += (t1 - t0) >> 4;
             if (d > g_ss_prof[4])
                 g_ss_prof[4] = d;
         }

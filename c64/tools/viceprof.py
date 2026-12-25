@@ -155,4 +155,5 @@ def main():
         print("  %5.1f%%  %-14s from %s" % (100.0 * v / tot, r, c))
 
 
-main()
+if __name__ == "__main__":
+    main()

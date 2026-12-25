@@ -27,8 +27,11 @@
 extern ph_u8 ipg_n;                         /* the group elements      */
 extern ph_u8 ipg_order[MAX_BATTLE_GROUPS];  /* their groups, in order  */
 extern ph_u8 ipg_flags[MAX_BATTLE_GROUPS];  /* EL_*, by group          */
-extern ph_i16 ipg_x[MAX_BATTLE_GROUPS];     /* the place on the view   */
-extern ph_i16 ipg_y[MAX_BATTLE_GROUPS];
+/* the place on the view, x and y, in bytes (physics64.h's PH_W) */
+extern ph_u8 ipg_xl[MAX_BATTLE_GROUPS], ipg_xh[MAX_BATTLE_GROUPS];
+extern ph_u8 ipg_yl[MAX_BATTLE_GROUPS], ipg_yh[MAX_BATTLE_GROUPS];
+#define IPG_X(i) PH_W (ipg_xl, ipg_xh, i)
+#define IPG_Y(i) PH_W (ipg_yl, ipg_yh, i)
 
 /* DoMissions without the flagship: the reinforcements after a battle
  * (g_sys.enc_race), an element for each group in the system; the
@@ -53,7 +56,7 @@ ph_u8 ipg_collide (void);
 /* the flagship's location (getFlagshipLocation: 0 outer, 1 + planet in
  * the inner view; game/ss64.c) */
 ph_u8 ss_flagship_loc (void);
-/* a point on the flagship's mask (game/ss64.c) */
-ph_u8 ss_ship_hit (ph_i16 x, ph_i16 y);
+/* group g's point on the flagship's mask (game/ss64.c) */
+ph_u8 ss_ship_hit (ph_u8 g);
 
 #endif

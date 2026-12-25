@@ -113,6 +113,7 @@ void bm_hline_core (void);          /* y bm_ly, x bm_l0..bm_l1 */
 void bm_vline_core (void);          /* x bm_lx, y bm_l0..bm_l1 (even) */
 void bm_text_core (void);           /* (bm_tx: after the text) */
 void bm_star_dot_core (void);
+void bm_odot_core (void);           /* the pixel when the colour was */
 void bm_xor_core (void);            /* bm_xor_row's: x bm_dx (0..255), y
                                      * bm_dy, bits bm_l0 (left), bm_l1 */       /* the pixel always, the colour when
                                      * the priority allows */

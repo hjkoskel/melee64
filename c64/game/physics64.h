@@ -23,6 +23,27 @@ typedef signed short   ph_i16;
 typedef unsigned long  ph_u32;
 typedef signed long    ph_i32;
 
+/* A word kept as two byte arrays, lo[i] and hi[i] (cc65 indexes a byte
+ * array with one instruction, a word array through a runtime call), and
+ * a static word to work on: PH_WGET loads it, PH_WPUT stores it, PH_W
+ * reads one (slower: where speed does not matter). */
+typedef union { ph_i16 w; ph_u8 b[2]; } ph_wu;
+#ifdef __CC65__
+#define PH_WGET(u, lo, hi, i) ((u).b[0] = (lo)[i], (u).b[1] = (hi)[i])
+#define PH_WPUT(lo, hi, i, u) ((lo)[i] = (u).b[0], (hi)[i] = (u).b[1])
+#else
+#define PH_WGET(u, lo, hi, i) ((u).w = PH_W (lo, hi, i))
+#define PH_WPUT(lo, hi, i, u) ((lo)[i] = (ph_u8) (u).w, \
+        (hi)[i] = (ph_u8) ((ph_u16) (u).w >> 8))
+#endif
+#define PH_W(lo, hi, i) ((ph_i16) ((ph_u16) (lo)[i] | (ph_u16) (hi)[i] << 8))
+/* lo[i], hi[i] equal to u */
+#ifdef __CC65__
+#define PH_WEQ(lo, hi, i, u) ((lo)[i] == (u).b[0] && (hi)[i] == (u).b[1])
+#else
+#define PH_WEQ(lo, hi, i, u) (PH_W (lo, hi, i) == (u).w)
+#endif
+
 /* --- UQM units.h ------------------------------------------------------ */
 #define CIRCLE_SHIFT   6
 #define FULL_CIRCLE    (1 << CIRCLE_SHIFT)       /* 64 */

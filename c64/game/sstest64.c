@@ -17,6 +17,11 @@
 
 #define MAX_FRAMES 6000
 
+/* SS_VISITS=n (a timing build): the first n systems only */
+#ifndef SS_VISITS
+#define SS_VISITS SS_STARS
+#endif
+
 static ss_mark_fn mark_fn;
 static void (*step_fn) (ph_u8 ev);
 static ph_u16 mark_n, frames;
@@ -213,7 +218,7 @@ ss_selftest (ss_mark_fn marked, void (*stepped) (ph_u8 ev))
     mark_fn = marked;
     step_fn = stepped;
     mark_n = 0;
-    for (i = 0; i < SS_STARS; ++i)
+    for (i = 0; i < SS_VISITS; ++i)
     {
 #ifdef SS_DBG
         dbg_on = i == SS_DBG;

@@ -78,6 +78,20 @@ extern ss_state g_ss;
 /* the view's coordinates (locationToDisplay, displayToLocation) */
 void ss_to_display (ph_i16 lx, ph_i16 ly, ph_i16 radius,
         ph_i16 *dx, ph_i16 *dy);
+/* locationToDisplay's parts for a radius that is a power of two (all
+ * the zoom's): its shift (ss_rshift: 7..10; 0 for another radius:
+ * ss_to_display then) and a coordinate, SS_CX or SS_CY + ss_scale (v,
+ * shift) */
+#define SS_CX (SS_W >> 1)
+#define SS_CY (SS_H >> 1)
+ph_u8 ss_rshift (ph_i16 radius);
+#if defined (__CC65__) && defined (PH_SINE_ASM)
+extern ph_u8 ss_shift;              /* (game/sine_c64.s) */
+ph_i16 __fastcall__ ss_scale7 (ph_i16 v);
+#define ss_scale(v, s) (ss_shift = (s), ss_scale7 (v))
+#else
+ph_i16 ss_scale (ph_i16 v, ph_u8 s);
+#endif
 void ss_to_location (ph_i16 dx, ph_i16 dy, ph_i16 radius,
         ph_i16 *lx, ph_i16 *ly);
 
@@ -122,8 +136,5 @@ ph_u8 ss_meet (void);
 /* a checksum of the flight's state (the checks) */
 ph_u16 ss_checksum (void);
 
-/* two frames' masks touch (DrawablesIntersect, still images) */
-ph_u8 ss_intersect (ph_u8 f0, ph_i16 x0, ph_i16 y0,
-        ph_u8 f1, ph_i16 x1, ph_i16 y1);
 
 #endif

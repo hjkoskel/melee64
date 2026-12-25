@@ -24,8 +24,6 @@ ss_state g_ss;
 #pragma bss-name (pop)
 #endif
 
-#define SS_CX (SS_W >> 1)
-#define SS_CY (SS_H >> 1)
 #define NO_WAIT 0xFFFFu             /* WaitIntersect (COUNT)~0         */
 #define THRUST_WAIT 1
 #define INNER_ENTRY_DISTANCE (MIN_MOON_RADIUS + ((MAX_MOONS - 1) \
@@ -43,14 +41,10 @@ ss_state g_ss;
  * radius is a power of two and DISPLAY_TO_LOC is 7 * 8, so this is
  * sign * ((|v| * 7) >> s), without a 32-bit multiplication or division
  * (the same for every v: test_ssscale.c) */
-#if defined (__CC65__) && defined (PH_SINE_ASM)
-/* (SOLARSYS: in assembler, game/sine_c64.s) */
-extern ph_u8 ss_shift;
-ph_i16 __fastcall__ ss_scale7 (ph_i16 v);
-#define scale_loc(v, s) (ss_shift = (s), ss_scale7 (v))
-#else
-static ph_i16
-scale_loc (ph_i16 v, ph_u8 s)
+#if !defined (__CC65__) || !defined (PH_SINE_ASM)
+/* (SOLARSYS: in assembler, game/sine_c64.s; ss64.h) */
+ph_i16
+ss_scale (ph_i16 v, ph_u8 s)
 {
     ph_u16 u = v < 0 ? (ph_u16) (0u - (ph_u16) v) : (ph_u16) v;
     ph_u16 q = u >> 7, r = u & 127, a;
@@ -63,24 +57,32 @@ scale_loc (ph_i16 v, ph_u8 s)
 }
 #endif
 
+ph_u8
+ss_rshift (ph_i16 radius)
+{
+    switch (radius)
+    {
+        case MIN_ZOOM_RADIUS:       return 7;
+        case MIN_ZOOM_RADIUS << 1:  return 8;
+        case MIN_ZOOM_RADIUS << 2:  return 9;
+        case MAX_ZOOM_RADIUS:       return 10;
+    }
+    return 0;
+}
+
 void
 ss_to_display (ph_i16 lx, ph_i16 ly, ph_i16 radius, ph_i16 *dx, ph_i16 *dy)
 {
-    ph_u8 s;
+    ph_u8 s = ss_rshift (radius);
 
-    switch (radius)
+    if (!s)
     {
-        case MIN_ZOOM_RADIUS:       s = 7; break;
-        case MIN_ZOOM_RADIUS << 1:  s = 8; break;
-        case MIN_ZOOM_RADIUS << 2:  s = 9; break;
-        case MAX_ZOOM_RADIUS:       s = 10; break;
-        default:
-            *dx = (ph_i16) (SS_CX + (ph_i32) lx * DISPLAY_TO_LOC / radius);
-            *dy = (ph_i16) (SS_CY + (ph_i32) ly * DISPLAY_TO_LOC / radius);
-            return;
+        *dx = (ph_i16) (SS_CX + (ph_i32) lx * DISPLAY_TO_LOC / radius);
+        *dy = (ph_i16) (SS_CY + (ph_i32) ly * DISPLAY_TO_LOC / radius);
+        return;
     }
-    *dx = (ph_i16) (SS_CX + scale_loc (lx, s));
-    *dy = (ph_i16) (SS_CY + scale_loc (ly, s));
+    *dx = (ph_i16) (SS_CX + ss_scale (lx, s));
+    *dy = (ph_i16) (SS_CY + ss_scale (ly, s));
 }
 
 void
@@ -263,83 +265,107 @@ mask_bit (ph_u8 f, ph_u8 x, ph_u8 y)
             & (0x80 >> (x & 7)));
 }
 
-ph_u8
-ss_intersect (ph_u8 f0, ph_i16 x0, ph_i16 y0, ph_u8 f1, ph_i16 x1, ph_i16 y1)
+/* ss_intersect's frames and their hot spots' places (its arguments);
+ * the collisions' variables in TOPBSS (no room in BSS; each set before
+ * it is used: TOPBSS is not zeroed) */
+#if defined (__CC65__) && defined (PRG_SOLARSYS)
+#pragma bss-name (push, "TOPBSS")
+#endif
+static ph_u8 si_f0, si_f1;
+static ph_i16 si_x0, si_y0, si_x1, si_y1;
+
+/* hot spots too far apart for any two frames to overlap (the widest is
+ * 53 pixels, the ship's 15): 0 at once */
+#define FAR 80
+
+#ifdef __CC65__
+#pragma static-locals (push, on)    /* (often; not recursive) */
+#endif
+/* frame si_f0 at si_x0, si_y0 and si_f1 at si_x1, si_y1 overlap: their
+ * masks touch (DrawablesIntersect, still images) */
+static ph_u8
+ss_intersect (void)
 {
     ph_i16 l, t, r, b, x, y, e;
 
+    e = (ph_i16) (si_x0 - si_x1);
+    if ((ph_u16) (e + FAR) > 2 * FAR)
+        return 0;
+    e = (ph_i16) (si_y0 - si_y1);
+    if ((ph_u16) (e + FAR) > 2 * FAR)
+        return 0;
     /* (each sum stored before it is compared: cc65 makes int +
      * unsigned char unsigned, and a planet left of or above the screen
      * would then overlap everything) */
-    x0 = (ph_i16) (x0 - ip_frame_hx[f0]);
-    y0 = (ph_i16) (y0 - ip_frame_hy[f0]);
-    x1 = (ph_i16) (x1 - ip_frame_hx[f1]);
-    y1 = (ph_i16) (y1 - ip_frame_hy[f1]);
-    l = x0 > x1 ? x0 : x1;
-    t = y0 > y1 ? y0 : y1;
-    r = (ph_i16) (x0 + ip_frame_w[f0]);
-    e = (ph_i16) (x1 + ip_frame_w[f1]);
+    si_x0 = (ph_i16) (si_x0 - ip_frame_hx[si_f0]);
+    si_y0 = (ph_i16) (si_y0 - ip_frame_hy[si_f0]);
+    si_x1 = (ph_i16) (si_x1 - ip_frame_hx[si_f1]);
+    si_y1 = (ph_i16) (si_y1 - ip_frame_hy[si_f1]);
+    l = si_x0 > si_x1 ? si_x0 : si_x1;
+    r = (ph_i16) (si_x0 + ip_frame_w[si_f0]);
+    e = (ph_i16) (si_x1 + ip_frame_w[si_f1]);
     if (e < r)
         r = e;
-    b = (ph_i16) (y0 + ip_frame_h[f0]);
-    e = (ph_i16) (y1 + ip_frame_h[f1]);
+    if (l >= r)
+        return 0;
+    t = si_y0 > si_y1 ? si_y0 : si_y1;
+    b = (ph_i16) (si_y0 + ip_frame_h[si_f0]);
+    e = (ph_i16) (si_y1 + ip_frame_h[si_f1]);
     if (e < b)
         b = e;
     for (y = t; y < b; ++y)
         for (x = l; x < r; ++x)
-            if (mask_bit (f0, (ph_u8) (x - x0), (ph_u8) (y - y0))
-                    && mask_bit (f1, (ph_u8) (x - x1), (ph_u8) (y - y1)))
+            if (mask_bit (si_f0, (ph_u8) (x - si_x0), (ph_u8) (y - si_y0))
+                    && mask_bit (si_f1, (ph_u8) (x - si_x1),
+                    (ph_u8) (y - si_y1)))
                 return 1;
     return 0;
 }
 
-/* hot spots too far apart for any two frames to overlap (the widest is
- * 53 pixels, the ship's 15): ss_intersect would say 0 */
-#define FAR 80
+/* the flagship's frame at its place and si_f1 at si_x1, si_y1 */
 static ph_u8
-too_far (ph_i16 x0, ph_i16 y0, ph_i16 x1, ph_i16 y1)
+ship_intersect (void)
 {
-    ph_i16 d;
-
-    d = (ph_i16) (x0 - x1);
-    if (d > FAR || d < -FAR)
-        return 1;
-    d = (ph_i16) (y0 - y1);
-    return d > FAR || d < -FAR;
+    si_f0 = (ph_u8) (IPF_SHIP + g_ss.facing);
+    si_x0 = g_uqm.ship_x;
+    si_y0 = g_uqm.ship_y;
+    return ss_intersect ();
 }
+#ifdef __CC65__
+#pragma static-locals (pop)
+#endif
 
 /* getCollisionFrame */
-static ph_u8
-collision_frame (ph_u8 frame, ph_u16 wait_planet)
-{
-    if (g_ss.wait != NO_WAIT && g_ss.wait != wait_planet)
-        return IPF_POINT;
-    return frame;
-}
+#define collision_frame(frame, wait_planet) ((ph_u8) (g_ss.wait != NO_WAIT \
+        && g_ss.wait != (wait_planet) ? IPF_POINT : (frame)))
 
-/* CheckIntersect */
+/* CheckIntersect (the worlds in order: the planets, or the inner
+ * view's planet then its moons; w the WaitIntersect of each) */
+#ifdef __CC65__
+#pragma static-locals (push, on)
+#endif
 static sys_desc *
 check_intersect (ph_u8 just_checking)
 {
     sys_desc *cur;
-    ph_u16 new_wait;
-    ph_u8 i, n, planet_off, moon_off, ship_f;
-    ph_i16 sx = g_uqm.ship_x, sy = g_uqm.ship_y;
+    ss_image *img;
+    ph_u16 new_wait, w, step;
+    ph_u8 i, n, p;
 
-    ship_f = (ph_u8) (IPF_SHIP + g_ss.facing);
     new_wait = 0;
 
     /* the centre: the planet in the inner view (not the sun) */
     if (g_ss.inner)
     {
         cur = g_ss.orbital;
-        planet_off = (ph_u8) (planet_no (cur) + 1);
-        moon_off = 1;
-        if (ss_intersect (ship_f, sx, sy,
-                collision_frame (g_ss.planet[planet_no (cur)].frame,
-                        MAKE_WORD (planet_off, moon_off)), SS_CX, SS_CY))
+        p = planet_no (cur);
+        w = MAKE_WORD (p + 1, 1);
+        si_f1 = collision_frame (g_ss.planet[p].frame, w);
+        si_x1 = SS_CX;
+        si_y1 = SS_CY;
+        if (ship_intersect ())
         {
-            new_wait = MAKE_WORD (planet_off, moon_off);
+            new_wait = w;
             if (g_ss.wait != NO_WAIT && g_ss.wait != new_wait)
             {
                 g_ss.wait = new_wait;
@@ -347,34 +373,26 @@ check_intersect (ph_u8 just_checking)
             }
         }
         n = cur->NumPlanets;
+        cur = g_sys.moon;
+        img = g_ss.moon;
+        w = MAKE_WORD (p + 1, 2);   /* the moons' */
+        step = MAKE_WORD (0, 1);
     }
     else
-        n = g_sys.sun.NumPlanets;
-
-    for (i = 0; i < n; ++i)
     {
-        ss_image *img;
-        ph_u16 w;
+        n = g_sys.sun.NumPlanets;
+        cur = g_sys.planet;
+        img = g_ss.planet;
+        w = MAKE_WORD (1, 0);
+        step = 1;
+    }
 
-        if (g_ss.inner)
-        {
-            cur = &g_sys.moon[i];
-            img = &g_ss.moon[i];
-            planet_off = (ph_u8) (planet_no (g_ss.orbital) + 1);
-            moon_off = (ph_u8) (i + 2);
-        }
-        else
-        {
-            cur = &g_sys.planet[i];
-            img = &g_ss.planet[i];
-            planet_off = (ph_u8) (i + 1);
-            moon_off = 0;
-        }
-        w = MAKE_WORD (planet_off, moon_off);
-        if (too_far (img->x, img->y, sx, sy))
-            continue;               /* (as ss_intersect would say) */
-        if (ss_intersect (ship_f, sx, sy, collision_frame (img->frame, w),
-                img->x, img->y))
+    for (i = 0; i < n; ++i, ++cur, ++img, w += step)
+    {
+        si_f1 = collision_frame (img->frame, w);
+        si_x1 = img->x;
+        si_y1 = img->y;
+        if (ship_intersect ())
         {
             new_wait = w;
             if (g_ss.wait == NO_WAIT)
@@ -393,6 +411,12 @@ check_intersect (ph_u8 just_checking)
         g_ss.wait = new_wait;
     return 0;
 }
+#ifdef __CC65__
+#pragma static-locals (pop)
+#endif
+#if defined (__CC65__) && defined (PRG_SOLARSYS)
+#pragma bss-name (pop)
+#endif
 
 /* --- the system ------------------------------------------------------- */
 
@@ -570,13 +594,14 @@ ss_encounter_end (void)
     reset_solar_sys ();
 }
 
-/* a point (a group's, IPF_POINT) on the flagship's mask */
+/* group g's point (IPF_POINT) on the flagship's mask */
 ph_u8
-ss_ship_hit (ph_i16 x, ph_i16 y)
+ss_ship_hit (ph_u8 g)
 {
-    return !too_far (g_uqm.ship_x, g_uqm.ship_y, x, y)
-            && ss_intersect ((ph_u8) (IPF_SHIP + g_ss.facing),
-            g_uqm.ship_x, g_uqm.ship_y, IPF_POINT, x, y);
+    si_f1 = IPF_POINT;
+    si_x1 = IPG_X (g);
+    si_y1 = IPG_Y (g);
+    return ship_intersect ();
 }
 
 ph_u8
@@ -788,6 +813,17 @@ check_ship_location (ph_i16 *new_radius)
 
 /* --- the flagship ----------------------------------------------------- */
 
+/* v * v (a byte product below 256: cc65's 32-bit one is slow) */
+static ph_u32
+sq32 (ph_i16 v)
+{
+    ph_u16 a = (ph_u16) (v < 0 ? -v : v);
+
+    if (a < 256)
+        return (ph_u16) ((ph_u16) (ph_u8) a * (ph_u8) a);
+    return (ph_u32) a * a;
+}
+
 /* flagship_inertial_thrust */
 static void
 inertial_thrust (ph_u8 cur_angle)
@@ -806,7 +842,7 @@ inertial_thrust (ph_u8 cur_angle)
 
     dx = (ph_i16) (cdx + COSINE (cur_angle, IP_SHIP_THRUST_INCREMENT));
     dy = (ph_i16) (cdy + SINE (cur_angle, IP_SHIP_THRUST_INCREMENT));
-    desired = (ph_u32) ((ph_i32) dx * dx) + (ph_u32) ((ph_i32) dy * dy);
+    desired = sq32 (dx) + sq32 (dy);
     if (desired <= max_sq)
         ph_velocity_set_components (v, dx, dy);
     else if (travel == cur_angle)
@@ -823,8 +859,7 @@ inertial_thrust (ph_u8 cur_angle)
                 (ph_i16) (SINE (cur_angle, IP_SHIP_THRUST_INCREMENT >> 1)
                 - SINE (travel, IP_SHIP_THRUST_INCREMENT)));
         ph_velocity_get_current (&t, &cdx, &cdy);
-        desired = (ph_u32) ((ph_i32) cdx * cdx)
-                + (ph_u32) ((ph_i32) cdy * cdy);
+        desired = sq32 (cdx) + sq32 (cdy);
         if (desired > max_sq)
             ph_velocity_set_components (v, COSINE (cur_angle, max),
                     SINE (cur_angle, max));
@@ -901,7 +936,7 @@ flag_ship_preprocess (void)
         g_ss.nonsolid = 1;
         g_ss.sys_loc = loc;
     }
-    if ((ec = GET_GAME_STATE (ESCAPE_COUNTER)) != 0
+    if ((ec = GET_GS2 (ESCAPE_COUNTER)) != 0
             && !(g_uqm.activity & START_ENCOUNTER))
     {
         g_ss.nonsolid = 1;
@@ -1065,8 +1100,8 @@ ss_checksum (void)
 
         sum8 (g);
         sum8 (ipg_flags[g]);
-        sum16 ((ph_u16) ipg_x[g]);
-        sum16 ((ph_u16) ipg_y[g]);
+        sum16 ((ph_u16) IPG_X (g));
+        sum16 ((ph_u16) IPG_Y (g));
     }
     return sum;
 }

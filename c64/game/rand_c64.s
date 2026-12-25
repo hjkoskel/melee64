@@ -33,6 +33,10 @@
 ;
 ;  void tfb_init (void);  (RAND_FAST)
 ;
+;  RAND_SHIFT (with RAND_FAST; SOLARSYS: no room for the table): A * s
+;  by shifts and adds, A's 15 bits from the top (about 700 cycles more a
+;  step); tfb_init then does nothing.
+;
         .importzp sreg
         .export _tfb_step
 .ifdef RAND_FAST
@@ -57,9 +61,13 @@ m2:     .res 2
 prod:   .res 4
 p1:     .res 4                      ; A * (s % Q)
 .ifdef RAND_FAST
+.ifdef RAND_SHIFT
+abits:  .res 2                      ; A's bits not yet added (at the top)
+.else
 mtl:    .res 256                    ; b * A: low, middle, high bytes
 mtm:    .res 256
 mth:    .res 256
+.endif
 .endif
 
 .ifndef RAND_HI
@@ -73,6 +81,10 @@ FP = ptr1                           ; P, 6 bytes; then r
 FA = ptr1 + 6                       ; s's bytes; then hi, k + 1
 LIM = 2147483647 - RR * 16808       ; r below it: t >= 0
 
+.ifdef RAND_SHIFT
+_tfb_init:
+        rts
+.else
 ; the table: b * A for b = 0 .. 255
 _tfb_init:
         lda #0
@@ -98,6 +110,7 @@ _tfb_init:
 :       inx
         bne @t
         rts
+.endif
 
 RES_GAME = $B6E0                    ; g_uqm (game/res64.h)
 UG_SEED  = 863                      ; its seed (gstate64.h)
@@ -123,11 +136,47 @@ _tfb_step:
         ldy sreg+1
         bpl @fast
         jmp slow                    ; s >= 2^31: Schrage's, below
-@fast:  sta FA                      ; P = s * A: each byte's b * A
-        stx FA+1                    ; from the table, a byte on
+@fast:  sta FA                      ; P = s * A
+        stx FA+1
         lda sreg
         sta FA+2
         sty FA+3
+.ifdef RAND_SHIFT
+        lda #<(RA << 1)             ; (bit 14 at the top)
+        sta abits
+        lda #>(RA << 1)
+        sta abits+1
+        lda #0
+        ldx #5
+:       sta FP,x
+        dex
+        bpl :-
+        ldy #15
+@bit:   asl FP                      ; P *= 2, + s for A's next bit
+        rol FP+1
+        rol FP+2
+        rol FP+3
+        rol FP+4
+        rol FP+5
+        asl abits
+        rol abits+1
+        bcc @nb
+        ldx #0
+        clc
+:       lda FP,x
+        adc FA,x
+        sta FP,x
+        inx
+        txa
+        eor #4
+        bne :-
+        bcc @nb
+        inc FP+4                    ; (P + s < 2^46: FP+5 does not wrap)
+        bne @nb
+        inc FP+5
+@nb:    dey
+        bne @bit
+.else
         ldx FA
         lda mtl,x
         sta FP
@@ -168,6 +217,7 @@ _tfb_step:
         lda mth,x
         adc #0
         sta FP+5
+.endif
         ; hi = P >> 31 (15 bits) into FA
         lda FP+3
         asl a

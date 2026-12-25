@@ -15,7 +15,7 @@
         .include "zeropage.inc"
 
         .export _bm_oval_core, _bm_hline_core, _bm_vline_core
-        .export _bm_text_core, _bm_star_dot_core
+        .export _bm_text_core, _bm_star_dot_core, _bm_odot_core
 .ifdef BM_XOR                           ; (SOLARSYS: the IP groups' icons)
         .export _bm_xor_core
 .endif
@@ -115,7 +115,9 @@ dcell:  lda _bm_dy
         lsr
         jmp cell
 
-; an oval's point: nothing in a cell of a higher priority
+; an oval's point: nothing in a cell of a higher priority (bitmap64.h's
+; bm_odot_core: the point bm_dx, bm_dy)
+_bm_odot_core:
 odot:   jsr dcell
         bcs plot
         rts

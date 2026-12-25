@@ -15,6 +15,8 @@
 #include "bitmap64.h"
 #include "text64.h"
 
+#if defined (__CC65__) && defined (PRG_ORBIT)
+/* (ORBIT's: a world's picture in its report; no room for the other) */
 void
 ip_stamp (ph_u8 f, ph_i16 x, ph_i16 y, ph_u8 fg, ph_u8 prio)
 {
@@ -42,6 +44,61 @@ ip_stamp (ph_u8 f, ph_i16 x, ph_i16 y, ph_u8 fg, ph_u8 prio)
             }
     }
 }
+#else
+#ifdef __CC65__
+#pragma static-locals (push, on)    /* (often; not recursive) */
+#endif
+void
+ip_stamp (ph_u8 f, ph_i16 x, ph_i16 y, ph_u8 fg, ph_u8 prio)
+{
+    const ph_u8 *m;
+    ph_u16 off = ip_frame_off[f];
+    ph_u8 w = ip_frame_w[f], h = ip_frame_h[f], bpr = (ph_u8) ((w + 7) >> 3);
+    ph_u8 r, c, b, bit, pr = prio;
+    ph_i16 sx, sy, py = -1, x0, y0;
+
+    /* each pixel bm_cell's, then bm_plot's (PRIO_STAR: always; else if
+     * the cell took the colour): the cores' (bitmap64.h), in the clip
+     * and below x 256 */
+    bm_fgs = (ph_u8) (fg << 4);
+    bm_pr = pr;
+    x0 = (ph_i16) (x - ip_frame_hx[f] + SSR_X0);
+    y0 = (ph_i16) (y - ip_frame_hy[f]);
+    for (r = 0; r < h; ++r, off += bpr)
+    {
+        /* the 7/8: a row drawn once (the star background's: both of
+         * two rows on one) */
+        sy = SSR_Y (y0 + r);
+        if ((sy == py && pr != PRIO_STAR) || sy < bm_y0 || sy >= bm_y1)
+            continue;
+        py = sy;
+        bm_dy = (ph_u8) sy;
+        m = ip_mask_row (off);
+        b = bit = 0;
+        for (c = 0, sx = x0; c < w; ++c, ++sx)
+        {
+            if (!bit)
+            {
+                b = *m++;
+                bit = 0x80;
+            }
+            if ((b & bit) && sx >= bm_x0 && sx < bm_x1
+                    && !((ph_u16) sx >> 8))
+            {
+                bm_dx = (ph_u8) sx;
+                if (pr == PRIO_STAR)
+                    bm_star_dot_core ();
+                else
+                    bm_odot_core ();
+            }
+            bit >>= 1;
+        }
+    }
+}
+#ifdef __CC65__
+#pragma static-locals (pop)
+#endif
+#endif
 
 ph_u8
 ip_world_color (const sys_desc *world)
