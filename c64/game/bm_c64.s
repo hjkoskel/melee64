@@ -17,7 +17,7 @@
         .export _bm_oval_core, _bm_hline_core, _bm_vline_core
         .export _bm_text_core, _bm_star_dot_core, _bm_odot_core
 .ifdef BM_XOR                           ; (SOLARSYS: the IP groups' icons)
-        .export _bm_xor_core
+        .export _bm_xor_core, row_bm_lo, row_bm_hi
 .endif
 .ifndef NO_STARMAP
         .export _sm_stars_core

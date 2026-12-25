@@ -37,13 +37,14 @@ static ph_u8 el_wait[MAX_BATTLE_GROUPS];    /* thrust_wait             */
 static ph_u8 flip_wait;                     /* the flagship's          */
 /* drawn the frame before */
 static ph_u8 ipg_pxl[MAX_BATTLE_GROUPS], ipg_pxh[MAX_BATTLE_GROUPS];
-/* COSINE and SINE of the facings at ORBIT_RADIUS (0) and STATION_RADIUS
- * (1): where an orbiting group heads (the same calls, made at entry:
- * ipg_tables) */
+/* COSINE and SINE of the facings at ORBIT_RADIUS and STATION_RADIUS:
+ * where an orbiting group heads (the same calls, made at entry:
+ * ipg_tables), at k * NUM_FACINGS + facing (k 0, 1), as bytes */
 #if defined (__CC65__) && defined (PRG_SOLARSYS)
 #pragma bss-name (push, "TOPBSS")   /* ($FF40, prg.cfg) */
 #endif
-static ph_i16 orb_c[2][NUM_FACINGS], orb_s[2][NUM_FACINGS];
+static ph_u8 orb_cl[2 * NUM_FACINGS], orb_ch[2 * NUM_FACINGS];
+static ph_u8 orb_sl[2 * NUM_FACINGS], orb_sh[2 * NUM_FACINGS];
 #if defined (__CC65__) && defined (PRG_SOLARSYS)
 #pragma bss-name (pop)
 #endif
@@ -148,6 +149,19 @@ reaches (void)
      * the speeds': |dx| < 182) */
     if ((ax | ay) >= 256)
         return 0;
+    /* (exact bounds first, no products: with a, b the speeds' bytes as
+     * sq takes them, a² + b² <= (a + b)² and >= max (a, b)²; the
+     * distance's ax² + ay² >= max (ax, ay)² and <= (ax + ay)²) */
+    {
+        ph_u8 a8 = (ph_u8) (dx < 0 ? -dx : dx);
+        ph_u8 b8 = (ph_u8) (dy < 0 ? -dy : dy);
+        ph_u16 m = ax > ay ? ax : ay;
+
+        if (m > (ph_u16) a8 + b8)
+            return 0;
+        if ((a8 > b8 ? a8 : b8) >= ax + ay)
+            return 1;
+    }
     /* the sums of two squares: 17 bits, the carries cv, cd */
     sq_v = dx;
     a = sq ();
@@ -203,8 +217,10 @@ ipg_tables (void)
         for (i = 0; i < NUM_FACINGS; ++i)
         {
             a = FACING_TO_ANGLE (i);
-            orb_c[k][i] = COSINE (a, r[k]);
-            orb_s[k][i] = SINE (a, r[k]);
+            uvx.w = COSINE (a, r[k]);
+            PH_WPUT (orb_cl, orb_ch, k * NUM_FACINGS + i, uvx);
+            uvx.w = SINE (a, r[k]);
+            PH_WPUT (orb_sl, orb_sh, k * NUM_FACINGS + i, uvx);
         }
 }
 #if defined (__CC65__) && defined (PRG_SOLARSYS)
@@ -258,17 +274,30 @@ ipg_flip (void)
     }
 }
 
+/* (ox, oy) + the orbit's point j (k * NUM_FACINGS + facing) in dpx,
+ * dpy (uvx: to_view sets it later) */
+#define ORB_POINT(j) (PH_WGET (uvx, orb_cl, orb_ch, j), \
+        dpx = (ph_i16) (ox + uvx.w), PH_WGET (uvx, orb_sl, orb_sh, j), \
+        dpy = (ph_i16) (oy + uvx.w))
+
 /* ip_group_preprocess on group gi; 0: the group left the system */
 static ph_u8
 preprocess (void)
 {
-    ph_u8 i = gi, transition;
+    ph_u8 i = gi, transition, t8;
 
-    ipg_pxl[i] = ipg_xl[i];
-    ipg_pxh[i] = ipg_xh[i];
-    ipg_pyl[i] = ipg_yl[i];
-    ipg_pyh[i] = ipg_yh[i];
-    ipg_flags[i] &= (ph_u8) ~EL_NONSOLID;
+    /* (each byte through t8: cc65 then indexes both arrays, no
+     * pointer) */
+    t8 = ipg_xl[i];
+    ipg_pxl[i] = t8;
+    t8 = ipg_xh[i];
+    ipg_pxh[i] = t8;
+    t8 = ipg_yl[i];
+    ipg_pyl[i] = t8;
+    t8 = ipg_yh[i];
+    ipg_pyh[i] = t8;
+    t8 = (ph_u8) (ipg_flags[i] & ~EL_NONSOLID);
+    ipg_flags[i] = t8;
     group_loc = grp_sys_loc[i];
     PH_WGET (ulx, grp_b[2 * GRP_W_X], grp_b[2 * GRP_W_X + 1], i);
     PH_WGET (uly, grp_b[2 * GRP_W_Y], grp_b[2 * GRP_W_Y + 1], i);
@@ -370,13 +399,12 @@ preprocess (void)
                 }
                 else
                 {
-                    k = 1;
+                    k = NUM_FACINGS;
                     planetOuterLocation ((ph_u8) (target_loc - 1), &ox, &oy);
                 }
                 f = NORMALIZE_FACING (grp_orbit_pos[i] + 1);
                 angle = FACING_TO_ANGLE (grp_orbit_pos[i] + 1);
-                dpx = (ph_i16) (ox + orb_c[k][f]);
-                dpy = (ph_i16) (oy + orb_s[k][f]);
+                ORB_POINT (k + f);
                 if (lx == dpx && ly == dpy)
                 {
                     ph_u8 next_loc;
@@ -384,8 +412,7 @@ preprocess (void)
                     grp_orbit_pos[i] = NORMALIZE_FACING (ANGLE_TO_FACING (angle));
                     angle = (ph_u8) (angle + FACING_TO_ANGLE (1));
                     f = NORMALIZE_FACING (f + 1);
-                    dpx = (ph_i16) (ox + orb_c[k][f]);
-                    dpy = (ph_i16) (oy + orb_s[k][f]);
+                    ORB_POINT (k + f);
 
                     el_wait[i] = 0xFF;
                     PH_WGET (ucounter, grp_b[2 * GRP_W_COUNTER],
@@ -539,18 +566,17 @@ CheckGetAway:
     PH_WPUT (ipg_yl, ipg_yh, i, uvy);
 
     /* not drawn away from the flagship, flashing while it reforms */
+    t8 = ipg_flags[i];
     if (group_loc != flagship_loc
             || ((task & REFORM_GROUP) && (grp_b[2 * GRP_W_COUNTER][i] & 1)))
-    {
-        ipg_flags[i] &= (ph_u8) ~EL_SHOWN;
-        ipg_flags[i] |= EL_NONSOLID;
-    }
+        t8 = (ph_u8) ((t8 & ~EL_SHOWN) | EL_NONSOLID);
     else
     {
-        ipg_flags[i] |= EL_SHOWN;
+        t8 |= EL_SHOWN;
         if (task & REFORM_GROUP)
-            ipg_flags[i] |= EL_NONSOLID;
+            t8 |= EL_NONSOLID;
     }
+    ipg_flags[i] = t8;
     return 1;
 }
 

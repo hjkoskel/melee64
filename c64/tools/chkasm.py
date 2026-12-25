@@ -179,6 +179,7 @@ TABLE = {
     "topo_c64.s:DITHER": "1 << (6 - 3)", "topo_c64.s:NONE": "=topo64.c:NONE",
     # the IP groups' icons (ipdraw64.h): ssr_c64.s
     "ssr_c64.s:SSR_X0": "SSR_X0", "ssr_c64.s:SS_W": "SS_W",
+    "ssr_c64.s:FAR": "=ss64.c:FAR", "ssr_c64.s:BM_HEIGHT": "BM_HEIGHT",
 }
 
 # the assembler's own: hardware addresses, opcodes, local tuning

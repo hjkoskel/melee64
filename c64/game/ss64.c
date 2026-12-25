@@ -4,6 +4,9 @@
  */
 
 #include <string.h>
+#ifdef __CC65__
+#include <cc65.h>
+#endif
 
 #include "ss64.h"
 #include "ipdraw64.h"
@@ -42,7 +45,7 @@ ss_state g_ss;
  * sign * ((|v| * 7) >> s), without a 32-bit multiplication or division
  * (the same for every v: test_ssscale.c) */
 #if !defined (__CC65__) || !defined (PH_SINE_ASM)
-/* (SOLARSYS: in assembler, game/sine_c64.s; ss64.h) */
+/* (SOLARSYS: in assembler, game/scale_c64.s; ss64.h) */
 ph_i16
 ss_scale (ph_i16 v, ph_u8 s)
 {
@@ -265,19 +268,59 @@ mask_bit (ph_u8 f, ph_u8 x, ph_u8 y)
             & (0x80 >> (x & 7)));
 }
 
-/* ss_intersect's frames and their hot spots' places (its arguments);
- * the collisions' variables in TOPBSS (no room in BSS; each set before
- * it is used: TOPBSS is not zeroed) */
+/* ss_intersect's frames and their hot spots' places (its arguments), then
+ * the frames' top left corners and the boxes' overlap: l <= x < r, t <= y
+ * < b (ss_box's) */
+#ifdef __CC65__
+/* (game/ssr_c64.s: in TOPBSS, no room in BSS; each set before it is
+ * used, TOPBSS is not zeroed) */
+extern ph_u8 si_f0, si_f1;
+extern ph_i16 si_x0, si_y0, si_x1, si_y1, si_l, si_t, si_r, si_b;
+ph_u8 ss_box (void);
+#else
+static ph_u8 si_f0, si_f1;
+static ph_i16 si_x0, si_y0, si_x1, si_y1, si_l, si_t, si_r, si_b;
+
+/* hot spots too far apart for any two frames to overlap (the widest is
+ * 53 pixels, the ship's 15) */
+#define FAR 80
+
+/* the frames' boxes: 0 if they do not overlap (too far first); else the
+ * corners in si_x0 .. si_y1 and the overlap in si_l .. si_b */
+static ph_u8
+ss_box (void)
+{
+    ph_i16 e;
+
+    e = (ph_i16) (si_x0 - si_x1);
+    if ((ph_u16) (e + FAR) > 2 * FAR)
+        return 0;
+    e = (ph_i16) (si_y0 - si_y1);
+    if ((ph_u16) (e + FAR) > 2 * FAR)
+        return 0;
+    si_x0 = (ph_i16) (si_x0 - ip_frame_hx[si_f0]);
+    si_y0 = (ph_i16) (si_y0 - ip_frame_hy[si_f0]);
+    si_x1 = (ph_i16) (si_x1 - ip_frame_hx[si_f1]);
+    si_y1 = (ph_i16) (si_y1 - ip_frame_hy[si_f1]);
+    si_l = si_x0 > si_x1 ? si_x0 : si_x1;
+    si_r = (ph_i16) (si_x0 + ip_frame_w[si_f0]);
+    e = (ph_i16) (si_x1 + ip_frame_w[si_f1]);
+    if (e < si_r)
+        si_r = e;
+    if (si_l >= si_r)
+        return 0;
+    si_t = si_y0 > si_y1 ? si_y0 : si_y1;
+    si_b = (ph_i16) (si_y0 + ip_frame_h[si_f0]);
+    e = (ph_i16) (si_y1 + ip_frame_h[si_f1]);
+    if (e < si_b)
+        si_b = e;
+    return si_t < si_b;
+}
+#endif
+
 #if defined (__CC65__) && defined (PRG_SOLARSYS)
 #pragma bss-name (push, "TOPBSS")
 #endif
-static ph_u8 si_f0, si_f1;
-static ph_i16 si_x0, si_y0, si_x1, si_y1;
-
-/* hot spots too far apart for any two frames to overlap (the widest is
- * 53 pixels, the ship's 15): 0 at once */
-#define FAR 80
-
 #ifdef __CC65__
 #pragma static-locals (push, on)    /* (often; not recursive) */
 #endif
@@ -286,35 +329,12 @@ static ph_i16 si_x0, si_y0, si_x1, si_y1;
 static ph_u8
 ss_intersect (void)
 {
-    ph_i16 l, t, r, b, x, y, e;
+    ph_i16 x, y;
 
-    e = (ph_i16) (si_x0 - si_x1);
-    if ((ph_u16) (e + FAR) > 2 * FAR)
+    if (!ss_box ())
         return 0;
-    e = (ph_i16) (si_y0 - si_y1);
-    if ((ph_u16) (e + FAR) > 2 * FAR)
-        return 0;
-    /* (each sum stored before it is compared: cc65 makes int +
-     * unsigned char unsigned, and a planet left of or above the screen
-     * would then overlap everything) */
-    si_x0 = (ph_i16) (si_x0 - ip_frame_hx[si_f0]);
-    si_y0 = (ph_i16) (si_y0 - ip_frame_hy[si_f0]);
-    si_x1 = (ph_i16) (si_x1 - ip_frame_hx[si_f1]);
-    si_y1 = (ph_i16) (si_y1 - ip_frame_hy[si_f1]);
-    l = si_x0 > si_x1 ? si_x0 : si_x1;
-    r = (ph_i16) (si_x0 + ip_frame_w[si_f0]);
-    e = (ph_i16) (si_x1 + ip_frame_w[si_f1]);
-    if (e < r)
-        r = e;
-    if (l >= r)
-        return 0;
-    t = si_y0 > si_y1 ? si_y0 : si_y1;
-    b = (ph_i16) (si_y0 + ip_frame_h[si_f0]);
-    e = (ph_i16) (si_y1 + ip_frame_h[si_f1]);
-    if (e < b)
-        b = e;
-    for (y = t; y < b; ++y)
-        for (x = l; x < r; ++x)
+    for (y = si_t; y < si_b; ++y)
+        for (x = si_l; x < si_r; ++x)
             if (mask_bit (si_f0, (ph_u8) (x - si_x0), (ph_u8) (y - si_y0))
                     && mask_bit (si_f1, (ph_u8) (x - si_x1),
                     (ph_u8) (y - si_y1)))
@@ -821,8 +841,19 @@ sq32 (ph_i16 v)
 
     if (a < 256)
         return (ph_u16) ((ph_u16) (ph_u8) a * (ph_u8) a);
+#ifdef __CC65__
+    return umul16x16r32 (a, a);     /* (not the 32-bit product's) */
+#else
     return (ph_u32) a * a;
+#endif
 }
+
+/* inertial_thrust's values for one angle and top speed (they change
+ * only when the ship turns): the top speed's square and components, the
+ * thrust's and half the thrust's components */
+static ph_u8 th_ok, th_angle;
+static ph_i16 th_max, th_mx, th_my, th_tx, th_ty, th_hx, th_hy;
+static ph_u32 th_sq;
 
 /* flagship_inertial_thrust */
 static void
@@ -832,37 +863,45 @@ inertial_thrust (ph_u8 cur_angle)
     ph_i16 max = g_ss.max_speed;
     ph_i16 cdx, cdy, dx, dy;
     ph_u8 travel;
-    ph_u32 desired, max_sq = (ph_u32) ((ph_u16) max * (ph_u16) max);
+    ph_u32 desired;
 
+    if (!th_ok || th_angle != cur_angle || th_max != max)
+    {
+        th_ok = 1;
+        th_angle = cur_angle;
+        th_max = max;
+        th_sq = (ph_u32) ((ph_u16) max * (ph_u16) max);
+        th_mx = COSINE (cur_angle, max);
+        th_my = SINE (cur_angle, max);
+        th_tx = COSINE (cur_angle, IP_SHIP_THRUST_INCREMENT);
+        th_ty = SINE (cur_angle, IP_SHIP_THRUST_INCREMENT);
+        th_hx = COSINE (cur_angle, IP_SHIP_THRUST_INCREMENT >> 1);
+        th_hy = SINE (cur_angle, IP_SHIP_THRUST_INCREMENT >> 1);
+    }
     ph_velocity_get_current (v, &cdx, &cdy);
     travel = ph_velocity_travel_angle (v);
-    if (travel == cur_angle && cdx == COSINE (cur_angle, max)
-            && cdy == SINE (cur_angle, max))
+    if (travel == cur_angle && cdx == th_mx && cdy == th_my)
         return;                     /* SHIP_AT_MAX_SPEED */
 
-    dx = (ph_i16) (cdx + COSINE (cur_angle, IP_SHIP_THRUST_INCREMENT));
-    dy = (ph_i16) (cdy + SINE (cur_angle, IP_SHIP_THRUST_INCREMENT));
+    dx = (ph_i16) (cdx + th_tx);
+    dy = (ph_i16) (cdy + th_ty);
     desired = sq32 (dx) + sq32 (dy);
-    if (desired <= max_sq)
+    if (desired <= th_sq)
         ph_velocity_set_components (v, dx, dy);
     else if (travel == cur_angle)
-        ph_velocity_set_components (v, COSINE (cur_angle, max),
-                SINE (cur_angle, max));
+        ph_velocity_set_components (v, th_mx, th_my);
     else
     {
         ph_velocity t;
 
         t = *v;                     /* (cc65: no struct initializers) */
         ph_velocity_delta (&t,
-                (ph_i16) (COSINE (cur_angle, IP_SHIP_THRUST_INCREMENT >> 1)
-                - COSINE (travel, IP_SHIP_THRUST_INCREMENT)),
-                (ph_i16) (SINE (cur_angle, IP_SHIP_THRUST_INCREMENT >> 1)
-                - SINE (travel, IP_SHIP_THRUST_INCREMENT)));
+                (ph_i16) (th_hx - COSINE (travel, IP_SHIP_THRUST_INCREMENT)),
+                (ph_i16) (th_hy - SINE (travel, IP_SHIP_THRUST_INCREMENT)));
         ph_velocity_get_current (&t, &cdx, &cdy);
         desired = sq32 (cdx) + sq32 (cdy);
-        if (desired > max_sq)
-            ph_velocity_set_components (v, COSINE (cur_angle, max),
-                    SINE (cur_angle, max));
+        if (desired > th_sq)
+            ph_velocity_set_components (v, th_mx, th_my);
         else
             *v = t;
     }
@@ -926,8 +965,14 @@ flag_ship_preprocess (void)
     }
     g_uqm.ip_x = (ph_i16) (g_uqm.ip_x + vdx);
     g_uqm.ip_y = (ph_i16) (g_uqm.ip_y + vdy);
-    ss_to_display (g_uqm.ip_x, g_uqm.ip_y, radius,
-            &g_uqm.ship_x, &g_uqm.ship_y);
+    if ((ec = ss_rshift (radius)) != 0)
+    {   /* (ss_to_display's, without its pointers) */
+        g_uqm.ship_x = (ph_i16) (SS_CX + ss_scale (g_uqm.ip_x, ec));
+        g_uqm.ship_y = (ph_i16) (SS_CY + ss_scale (g_uqm.ip_y, ec));
+    }
+    else
+        ss_to_display (g_uqm.ip_x, g_uqm.ip_y, radius,
+                &g_uqm.ship_x, &g_uqm.ship_y);
 
     if (g_ss.sys_loc == loc)
         g_ss.nonsolid = 0;

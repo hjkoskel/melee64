@@ -1551,10 +1551,33 @@ entered and left):**
     `bm_odot_core`), with static locals; its modulos by `ssr_mod`.
   - **Memory:** SOLARSYS has 489 bytes free below the resident block
     (it had 1); unused `gstate64.c` functions are left out of it.
-  - **Open (25 Hz needs 39,408 cycles):** the groups' pass (about 4.9k
-    cycles a group moved: `ph_arctan`, the display point, the C's
-    overhead), the flagship's planet checks, and the redraw's orbits
-    (`bm_oval`) and random numbers.
+- **25 Hz in flight** (2026-12-25, second round; exact as the first):
+  - **Measured** over the 54 systems: steady flight at 26.4 Hz
+    (`ss_step` 32,883 + drawing 4,485 cycles a frame, within 25 Hz's
+    39,408). `vicess.sh` now times `ss_step` alone and takes the check's
+    own timers off (calibrated at the start, about 4,100 cycles a step):
+    the rates are the game's, not the check's.
+  - **The icons:** the 7/8 scaling puts the rows on consecutive screen
+    rows with rows m and m + 1 (m = 7 y & 7) on one, so `ssr_icon_xor`
+    steps the bitmap address row by row and shifts each row at most 4
+    bits; an icon wholly outside the window is skipped (it went through
+    `bm_xor_row` row by row): about 4,400 cycles an icon before.
+  - **The collisions:** `ss_box` (`ssr_c64.s`) is `ss_intersect`'s
+    far test and boxes in assembler; the masks' pixels stay C.
+  - **The groups:** `reaches` answers from exact bounds before its
+    squares (checked against the full comparison on 2.9 million cases);
+    the orbit points as byte tables; byte copies without pointers.
+  - **The flagship:** `inertial_thrust` keeps the angle's and top
+    speed's sines until the ship turns; `sq32` by `umul16x16r32`; the
+    display point without `ss_to_display`'s pointers.
+  - **`planetIndex`** without cc65's division (14 k bytes: 7 k × 37 >>
+    8 is k for k < 86; the host keeps the division).
+  - **`ss_scale7`** in `game/scale_c64.s`, unrolled (144 cycles, was
+    193): `make scalecheck` (in `make test`) runs it in `tools/m6502.py`
+    against the C for all 65,536 values at each shift.
+  - **Memory:** SOLARSYS has 41 bytes free; ORBIT 79. **Open:** room
+    (entry-only code that could go to `ENTCODE`), then the other modes'
+    rates (LANDER, ORBIT's sphere, HYPER at about 25).
 - **Checks added (stage 2):** `make syscheck` flies each system's groups
   600 frames with the flagship at rest in the outer view, then 600 in
   planet 0's view (a new display list, as UQM makes it), with UQM's

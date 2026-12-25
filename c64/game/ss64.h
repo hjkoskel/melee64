@@ -86,7 +86,7 @@ void ss_to_display (ph_i16 lx, ph_i16 ly, ph_i16 radius,
 #define SS_CY (SS_H >> 1)
 ph_u8 ss_rshift (ph_i16 radius);
 #if defined (__CC65__) && defined (PH_SINE_ASM)
-extern ph_u8 ss_shift;              /* (game/sine_c64.s) */
+extern ph_u8 ss_shift;              /* (game/scale_c64.s) */
 ph_i16 __fastcall__ ss_scale7 (ph_i16 v);
 #define ss_scale(v, s) (ss_shift = (s), ss_scale7 (v))
 #else
@@ -114,6 +114,7 @@ void ss_encounter_end (void);
 /* the check's timing of the groups' pass (game/main_solarsys.c) */
 void rchk_grp_t0 (void);
 void rchk_grp_t1 (ph_u8 n);
+void rchk_step_t0 (void);
 #endif
 
 /* IP_frame: a frame of flight; SE_* (SE_ORBIT: the world for ORBIT in

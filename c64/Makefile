@@ -56,7 +56,7 @@ all: test prg prgs
 
 test: viciitest test_physics test_menu test_fuzz test_camp test_starbase \
       test_sbui test_save svoff.s test_ship test_lander game_main_host \
-      c64check chkasm uqm-test unlzbcheck
+      c64check chkasm uqm-test unlzbcheck scalecheck
 	./viciitest
 	./test_physics
 	./test_menu
@@ -348,6 +348,13 @@ unlzbcheck: unlzb_host.bin $(UNLZB_PKS) tools/unlzbcheck.py tools/m6502.py \
             tools/lzb.py
 	$(PYTHON) tools/unlzbcheck.py unlzb_host.bin $(UNLZB_PKS)
 
+# SOLARSYS's ss_scale7 (game/scale_c64.s) in the 6502 emulator against
+# ss64.c's ss_scale, every value at every shift (tools/scalecheck.py)
+scale_host.bin: tools/scale_host.s game/scale_c64.s res.cfg tools/aslink.sh
+	$(ASLINK) res.cfg $@ tools/scale_host.s
+scalecheck: scale_host.bin tools/scalecheck.py tools/m6502.py
+	$(PYTHON) tools/scalecheck.py scale_host.bin
+
 drive.bin: game/drive.s drive.cfg tools/aslink.sh
 	$(ASLINK) drive.cfg $@ game/drive.s -D DRIVE=1541
 drive81.bin: game/drive.s game/hseed.inc drive.cfg tools/aslink.sh
@@ -484,7 +491,7 @@ SOLARSYS_SRC = game/main_solarsys.c $(SS_SRC) game/physics64.c \
               game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
               game/keys_c64.s game/bm_c64.s game/rand_c64.s \
               game/phys_c64.s game/disk_c64.s game/io_c64.s game/sqrt_c64.s \
-              game/sine_c64.s game/ssr_c64.s
+              game/sine_c64.s game/scale_c64.s game/ssr_c64.s
 SS_DATA     = $(UQM_DATA) data/ip64.h data/ipicon64.h data/ssstar64.h
 # (IP64_MASK_IO, PLAN64_IO, IO_STAGE: the masks and the planet data in
 # the RAM under the I/O, prg.cfg IODATA; the file's part for it:
@@ -858,7 +865,7 @@ uqmbld.prg: game/boot_c64.s resuqm.bin drive81.bin boot.cfg tools/aslink.sh
 uqmbldp.prg: uqmbld.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
 	$(PYTHON) tools/pack.py uqmbld.prg $@
 # (made each time: the world LND_WORLD's, make vice-lander LND_WORLD=...)
-.PHONY: hseed vice-trip-kernal unlzbcheck
+.PHONY: hseed vice-trip-kernal unlzbcheck scalecheck
 .PHONY: lndho.prg
 lndho.prg: test_lander
 	./test_lander -w $(LND_WORLD) -o $@ > /dev/null

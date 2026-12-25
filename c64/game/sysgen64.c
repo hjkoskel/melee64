@@ -34,12 +34,28 @@ TFB_SeedRandom (ph_u32 new_seed)
 
 /* --- solarsys.c ----------------------------------------------------- */
 
+#ifdef __CC65__
+/* (cc65's sys_desc: 14 bytes) */
+typedef char sys_desc_14[1 / !(sizeof (sys_desc) - 14)];
+#endif
+
 ph_u8
 planetIndex (const sys_desc *world)
 {
     const sys_desc *planet = worldIsPlanet (world)
             ? world : (const sys_desc *) world->prev;
+#ifdef __CC65__
+    static ph_u8 d;
+
+    /* (planet - g_sys.planet without cc65's division: the bytes 14 k,
+     * k < MAX_PLANETS; 7 k * 37 >> 8 is k for k < 86) */
+    d = (ph_u8) ((ph_u8) ((const ph_u8 *) planet
+            - (const ph_u8 *) g_sys.planet) >> 1);
+    return (ph_u8) (((ph_u16) d + ((ph_u16) d << 2) + ((ph_u16) d << 5))
+            >> 8);
+#else
     return (ph_u8) (planet - g_sys.planet);
+#endif
 }
 
 ph_u8

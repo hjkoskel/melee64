@@ -72,7 +72,12 @@ mark (const char *name, ph_u16 osum)
 static ph_u8
 step (ph_u8 input)
 {
-    ph_u8 ev = ss_step (input);
+    ph_u8 ev;
+
+#if defined (SS_RCHK) && defined (__CC65__)
+    rchk_step_t0 ();                /* (the step's time: from here) */
+#endif
+    ev = ss_step (input);
     ++frames;
     if (ev & SE_MEET)
         ss_encounter_end ();        /* (as the player's flight) */

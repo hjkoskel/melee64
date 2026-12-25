@@ -50,7 +50,7 @@ done
 [ -n "$OUT" ] || { echo "vicess: the C64 run did not finish"; exit 1; }
 echo "vicess: done after $(( $(date +%s) - T0 )) s (warp)"
 RP=""
-[ -n "$P" ] && RP=$(printf 'm %04x %04x\nx\n' $((0x$P)) $((0x$P + 35)) | timeout 5 nc -q 1 127.0.0.1 $PORT 2>/dev/null)
+[ -n "$P" ] && RP=$(printf 'm %04x %04x\nx\n' $((0x$P)) $((0x$P + 43)) | timeout 5 nc -q 1 127.0.0.1 $PORT 2>/dev/null)
 
 python3 - "$MODE" "$OUT" "$HOST" "$RP" <<'PY'
 import re, sys
@@ -99,9 +99,17 @@ if len(p) >= 24:
     v = [p[4 * k] | p[4 * k + 1] << 8 | p[4 * k + 2] << 16 | p[4 * k + 3] << 24
          for k in range(6)]
     f = max(v[2], 1)
+    t = [0, 0]
     if mode == "ss":                # (SOLARSYS sums cycles / 16)
         v[0] *= 16
         v[1] *= 16
+        if len(p) >= 44:            # the timers' own cycles taken off
+            t = [p[4 * k] | p[4 * k + 1] << 8 | p[4 * k + 2] << 16
+                 | p[4 * k + 3] << 24 for k in (9, 10)]
+            v[0] -= (t[0] + t[1]) * f
+            v[1] -= t[0] * f
+            print("vicess: the check's timers taken off: %d cycles a step, "
+                  "%d a drawing" % (t[0] + t[1], t[0]))
     print("vicess: %d frames: ss_step %d, drawing %d cycles a frame "
           "(%.1f Hz); the slowest %d, %d with a redraw (%d redraws)"
           % (v[2], v[0] // f, v[1] // f, 985248.0 / max((v[0] + v[1]) / f, 1),
@@ -109,12 +117,12 @@ if len(p) >= 24:
 if len(p) >= 32:
     g = [p[4 * k] | p[4 * k + 1] << 8 | p[4 * k + 2] << 16 | p[4 * k + 3] << 24
          for k in (6, 7)]
-    g[0] *= 16
+    g[0] = g[0] * 16 - t[0] * f
     if g[1]:
         print("vicess: the IP groups: %d cycles a frame, %d a group moved "
               "(%d moves)" % (g[0] // max(v[2], 1), g[0] // g[1], g[1]))
 if mode == "ss" and len(p) >= 36:
-    r = (p[32] | p[33] << 8 | p[34] << 16 | p[35] << 24) * 16
+    r = (p[32] | p[33] << 8 | p[34] << 16 | p[35] << 24) * 16 - t[0] * v[5]
     q = max(v[2] - v[5], 1)
     d = (v[1] - r) // q
     print("vicess: without a redraw: drawing %d cycles a frame (%.1f Hz "

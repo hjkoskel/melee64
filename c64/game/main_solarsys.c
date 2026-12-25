@@ -86,8 +86,10 @@ cyc (void)
  * sum of 88,000 frames' would overflow), the frames,
  * the most a frame took without a redraw, the most with one, the
  * redraws; the IP groups' passes summed (/ 16; ss64.c), the groups moved;
- * the redraws' ssr_frame summed (/ 16) */
-unsigned long g_ss_prof[9];
+ * the redraws' ssr_frame summed (/ 16); the timers' own cycles: an empty
+ * interval (cyc to cyc), the IP groups' timers in a step (tools/vicess.sh
+ * takes them off) */
+unsigned long g_ss_prof[11];
 static unsigned long step_start;
 static ph_i16 last_radius;
 static ph_u8 last_inner;
@@ -130,6 +132,13 @@ rchk_grp_t0 (void)
     grp_t0 = cyc ();
 }
 
+/* (sstest64.c: just before ss_step) */
+void
+rchk_step_t0 (void)
+{
+    step_start = cyc ();
+}
+
 void
 rchk_grp_t1 (ph_u8 n)
 {
@@ -167,6 +176,37 @@ rchk_stepped (ph_u8 ev)
     last_inner = g_ss.inner;
     step_start = cyc ();
 }
+
+/* the timers' own cycles: the least of 8 tries (interrupts) */
+#ifdef __CC65__
+#pragma code-name (push, "ENTCODE")  /* run only as the program starts */
+#endif
+static void
+rchk_calib (void)
+{
+    unsigned long a, e = ~0UL, g = ~0UL;
+    ph_u8 k;
+
+    for (k = 0; k < 8; ++k)
+    {
+        a = cyc ();
+        a = cyc () - a;
+        if (a < e)
+            e = a;
+        a = cyc ();
+        rchk_grp_t0 ();
+        rchk_grp_t1 (0);
+        a = cyc () - a;
+        if (a < g)
+            g = a;
+    }
+    g_ss_prof[9] = e;
+    g_ss_prof[10] = g - e;
+    g_ss_prof[6] = 0;
+}
+#ifdef __CC65__
+#pragma code-name (pop)
+#endif
 #endif
 
 #ifdef __CC65__
@@ -208,8 +248,9 @@ main (void)
     memset (g_ss_prof, 0, sizeof g_ss_prof);
     uqm_new_game ();
     memset (g_ss_out, 0, 4 + SS_MARKS * SS_REC);
-    ssr_init ();
     cyc_start ();
+    rchk_calib ();                  /* (ENTCODE: before the bitmap) */
+    ssr_init ();
     step_start = cyc ();
     last_radius = -1;
     ss_selftest (rchk_marked, rchk_stepped);
