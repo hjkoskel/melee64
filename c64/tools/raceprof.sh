@@ -12,10 +12,10 @@ T2=${3:+-DGAME_BENCH_TYPE2=$3}
 P=melee64_rprof
 G=game
 SRC="$G/battle64.c $G/physics64.c $G/weapons64.c $G/ai64.c $G/ships64.c
- $G/menu64.c $G/render64.c $G/sound64.c $G/game64.c $G/race64.c $G/music64.c
+ $G/menu64.c $G/render64.c $G/sound64.c $G/game64.c $G/race64.c $G/music64.c $G/text64.c
  $G/input_c64.c display_c64.c $G/main_c64.c $G/render_c64.s $G/move_c64.s
  $G/coll_c64.s $G/math_c64.s $G/sqrt_c64.s $G/phys_c64.s $G/stack_c64.s $G/irq_c64.s $G/disk_c64.s
- $G/music_c64.s $G/keys_c64.s $G/sound_c64.s $G/digi_c64.s $G/perf_c64.s"
+ $G/music_c64.s $G/keys_c64.s $G/sound_c64.s $G/digi_c64.s $G/text_c64.s $G/perf_c64.s"
 rm -f $P.prg
 sh tools/cl65.sh -t c64 -C melee64.cfg -Ors -I. -m $P.map -Ln $P.lbl -DMELEE64_PERF \
     -DMELEE64_RBENCH=1 -DMELEE64_NOPIC -DGAME_BENCH_TYPE=$T $T2 -DGAME_BENCH_STEPS=$N $RP_FLAGS \

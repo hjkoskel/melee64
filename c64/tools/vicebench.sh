@@ -93,6 +93,9 @@ names = ["wait+flip", "ship pre", "weapon pre", "gravity", "move+list",
 print("C64 benchmark: %d sim steps, %.2f frames per step (%.1f Hz, 2.0 = 25 Hz)"
       % (w[3], w[1] / 100, 50 / (w[1] / 100)))
 timed = any(w[4:14])
+if "rchk" not in sys.argv[2]:
+    print("  drawings left out (behind the schedule): %d of %d steps"
+          % (w[14], w[3]))
 if not timed:
     print("  (phase timers off: the frame rate of the release build)")
 for i, (n, v) in enumerate(zip(names, w[4:14]) if timed else []):

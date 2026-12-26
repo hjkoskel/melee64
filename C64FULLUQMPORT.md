@@ -1652,6 +1652,19 @@ entered and left):**
   - **Memory:** ORBIT 979 bytes free (the trip 1,441, the check 359);
     the overlays' variables are not in their files (their head clears
     them); the lander's overlay is byte for byte as before.
+- **Battles: drawings left out when behind** (2026-12-26; the user
+  chose this with exact work on the simulation): a battle step that
+  ends behind its 2-frame schedule skips its drawing and flip
+  (`game64.c` `draw_skip`), never two in a row, so the game keeps its
+  speed in heavy fights; far behind (a ship loaded) the schedule starts
+  over. Not in the render check, whose hashes need every step drawn.
+  The benchmarks now print how many drawings were left out: SuperMelee's
+  24.5 → 25.3 Hz (42 of 500 left out), the race ones 17.3 → 19.3 and
+  18.1 → 20.1 Hz (about 31 % left out); the simulations are the host's.
+  The Androsynth mirror match still needs 278 x 256 cycles a step (153 is
+  25 Hz): render 82, weapons 41, moving 33, input and AI 31, collisions
+  27. **Open:** the exact work on the simulation. battlec has 104 bytes
+  free (250 before); `tools/raceprof.sh` builds again (text code).
 - **Checks added (stage 2):** `make syscheck` flies each system's groups
   600 frames with the flagship at rest in the outer view, then 600 in
   planet 0's view (a new display list, as UQM makes it), with UQM's

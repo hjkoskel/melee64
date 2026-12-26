@@ -143,7 +143,9 @@ static unsigned char g_perf_fc;
 #ifdef MELEE64_RBENCH
 /* race benchmark: frames and steps per ship type in play (both sides
  * count), read by tools/vicebench.sh */
+#pragma bss-name (push, "LOWBSS")   /* (the program area is full) */
 unsigned short g_race_fr[B64_NUM_SHIPS], g_race_st[B64_NUM_SHIPS];
+#pragma bss-name (pop)
 #endif
 
 static void perf_frames (unsigned char took)
@@ -226,6 +228,8 @@ static void trace (const b64_battle *b)
 #if defined(MELEE64_PERF) && defined(__CC65__)
 #ifdef MELEE64_RCHK
 extern unsigned short g_rchk;
+#else
+extern unsigned short g_draw_skips;
 #endif
 
 static void perf_results (void)
@@ -259,6 +263,8 @@ static void perf_results (void)
         g_bench_out[4 + i] = (unsigned short) (g_perf_t[i] / g_perf_steps);
 #ifdef MELEE64_RCHK
     g_bench_out[14] = g_rchk;
+#else
+    g_bench_out[14] = g_draw_skips;     /* (DRAW_SKIP below) */
 #endif
     g_bench_out[0] = 0x4E42;                     /* "BN": done */
     r64_print (4, 18, "WORK (ALL BUT WAIT)", C_GREY);
@@ -556,6 +562,42 @@ unsigned short g_rchk_until = GAME_BENCH_STEPS;
 #define RCHK(b)
 #endif
 
+/* C64: a step that ends behind its schedule (GAME_FRAMES_PER_STEP frames
+ * a step from the battle's start) leaves its drawing out, so the game
+ * keeps its speed when the work is heavy; never two in a row (the screen
+ * shows at least every other step; the status panel's sides, which go
+ * by the step's frame, both come within 4 steps).  Far behind (a ship
+ * loaded, the computer busy elsewhere): the schedule starts over.  Not
+ * in the render check (its hashes are the host's, every step drawn) */
+#if defined(__CC65__) && !defined(MELEE64_RCHK)
+#define DRAW_SKIP
+#define DRAW_SKIP_LAG 12            /* (irq_c64.s MAX_LAG) */
+extern volatile unsigned char frame_count;  /* irq_c64.s */
+static unsigned char g_step_due, g_skipped;
+unsigned short g_draw_skips;        /* (the benchmarks: how many) */
+
+/* 1: leave this step's drawing out */
+static ph_u8 draw_skip (void)
+{
+    signed char late = (signed char) (frame_count - g_step_due);
+
+    if (late > DRAW_SKIP_LAG || late < -DRAW_SKIP_LAG)
+    {
+        g_step_due = frame_count;
+        late = 0;
+    }
+    g_step_due += GAME_FRAMES_PER_STEP;
+    if (late > 0 && !g_skipped)
+    {
+        g_skipped = 1;
+        ++g_draw_skips;
+        return 1;
+    }
+    g_skipped = 0;
+    return 0;
+}
+#endif
+
 /* after a ship was loaded, with a human playing: "READY - PRESS FIRE"
  * on the loading screen, so the battle does not start or go on while
  * nobody watches (the disk is slow).  C64 only: the host's scripted
@@ -601,6 +643,11 @@ int game_battle (b64_menu *m, int demo)
     m->seed = (ph_u16) (m->seed * 75u + 74u);
     stop = ready_wait (m, demo);        /* the first ships were loaded */
     r64_battle_begin (b);
+#ifdef DRAW_SKIP
+    g_step_due = (unsigned char) (frame_count + GAME_FRAMES_PER_STEP);
+    g_skipped = 0;
+    g_draw_skips = 0;
+#endif
     snd_init ();
     g_snd_music = m->music;
     snd_music ();
@@ -612,7 +659,7 @@ int game_battle (b64_menu *m, int demo)
 
     for (;;)
     {
-        unsigned char j1, j2, took;
+        unsigned char j1, j2, took, skip = 0;
 
         j1 = in_joy (1);
         j2 = in_joy (2);
@@ -687,7 +734,10 @@ int game_battle (b64_menu *m, int demo)
         /* the previous frame must be on screen before drawing the next
          * one into its (now hidden) buffer: on the C64 the step above ran
          * while it waited for the vertical blank */
-        took = plat_flip_wait ();
+#ifdef DRAW_SKIP
+        skip = draw_skip ();
+#endif
+        took = skip ? 0 : plat_flip_wait ();
 #ifdef MELEE64_PERF
         /* frames per sim step and the cost of each phase in 256-cycle
          * units (see perf_mark); the results after GAME_BENCH_STEPS */
@@ -699,8 +749,11 @@ int game_battle (b64_menu *m, int demo)
         (void) took;
 #endif
         B64_PERF (0);                   /* waiting for the flip */
-        r64_battle_draw (b);
-        plat_flip_request ();
+        if (!skip)
+        {
+            r64_battle_draw (b);
+            plat_flip_request ();
+        }
         B64_PERF (9);                   /* render */
         RCHK (b);
 
