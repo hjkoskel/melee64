@@ -123,3 +123,5 @@ __pycache__/
 /orbitovl/
 /orbit_tovl/
 /orbit_tripovl/
+# make portraits: the converter (tools/mkportrait)
+/mkportrait

@@ -925,7 +925,7 @@ uqmbld.prg: game/boot_c64.s resuqm.bin drive81.bin boot.cfg tools/aslink.sh
 uqmbldp.prg: uqmbld.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
 	$(PYTHON) tools/pack.py uqmbld.prg $@
 # (made each time: the world LND_WORLD's, make vice-lander LND_WORLD=...)
-.PHONY: hseed vice-trip-kernal unlzbcheck scalecheck lndcheck
+.PHONY: hseed vice-trip-kernal unlzbcheck scalecheck lndcheck portraits commdict
 .PHONY: lndho.prg
 lndho.prg: test_lander
 	./test_lander -w $(LND_WORLD) -o $@ > /dev/null
@@ -1280,18 +1280,19 @@ COMM_PRG_SRC = game/main_comm.c game/commglue64.c game/sis64.c game/campcall64.c
               $(filter-out game/gnew64.c,$(GSTATE_SRC)) \
               game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
               game/keys_c64.s game/kbd_c64.s game/rand_c64.s \
-              game/disk_c64.s game/sqrt_c64.s game/unpk_c64.s
+              game/disk_c64.s game/sqrt_c64.s game/unpk_c64.s \
+              game/ctext_c64.s
 COMM_FLAGS  = -DPRG_COMM $(COMM_SHIM) --asm-include-dir game \
               --asm-define NO_BATTLE --asm-define NO_MUSIC \
-              --asm-define RESIDENT
+              --asm-define RESIDENT --asm-define COMM_SPLIT
 comm.prg: $(COMM_PRG_SRC) $(COMM_HDR) $(GAME_HDR) $(UQM_DATA) prg.cfg \
-          drive81.bin data/lrep64.h
+          drive81.bin data/lrep64.h data/commdict64.h
 	$(CL65) $(PRG_FLAGS) $(COMM_FLAGS) -Wl -D,__HIMEM__=0x7400 \
 	    -m comm.map -Ln comm.lbl -o $@ $(COMM_PRG_SRC)
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ comm.map 0x7400
 comm_t.prg: $(COMM_PRG_SRC) game/gnew64.c $(COMM_HDR) $(GAME_HDR) \
-            $(UQM_DATA) prg.cfg drive81.bin
+            $(UQM_DATA) prg.cfg drive81.bin data/commdict64.h
 	$(CL65) $(PRG_FLAGS) $(COMM_FLAGS) -DCOMM_AUTO -Wl -D,__HIMEM__=0x7400 \
 	    -m comm_t.map -Ln comm_t.lbl -o $@ $(COMM_PRG_SRC) game/gnew64.c
 	@rm -f game/*.o *.o
@@ -1336,14 +1337,29 @@ lrep/stamp: tools/mklrep.py tools/mktext.py tools/pack.py game/commrt64.h \
 	    data/lrep64.h
 	@touch $@
 # the text (from ../uqm; slow: some 45 s)
-commtext/stamp: tools/mktext.py tools/pack.py game/commrt64.h | test_commwalk
+commtext/stamp: tools/mktext.py tools/pack.py game/commrt64.h \
+                data/commdict64.h | test_commwalk
 	rm -rf commtext
 	./test_commwalk --texts $(UQM_DIR)/content | $(PYTHON) tools/mktext.py commtext
 	@touch $@
-commovl/stamp: comm.prg commtext/stamp commsrc/stamp tools/mkcomm.py \
-               commovl.cfg tools/mksyms.py
+# the dialogue's portraits, data/portraits/v<id> (in git; in the scripts'
+# overlay files), from ../uqm with mc64convert (Go; tools/mkportrait/go.mod
+# names its copy); a sheet of them all, portraits.png
+portraits:
+	cd tools/mkportrait && GOFLAGS=-mod=mod go build -o ../../mkportrait .
+	$(PYTHON) tools/mkportraits.py $(UQM_DIR)/content/base ./mkportrait \
+	    data/portraits portraits.png
+# the dialogue's dictionary, data/commdict64.h (in git), made again from
+# the text (slow: some minutes)
+commdict: test_commwalk
+	rm -rf commtext
 	./test_commwalk --texts $(UQM_DIR)/content | \
-	    $(PYTHON) tools/mkcomm.py comm.lbl commtext commovl
+	    $(PYTHON) tools/mktext.py --dict commtext
+	@touch commtext/stamp
+commovl/stamp: comm.prg commtext/stamp commsrc/stamp tools/mkcomm.py \
+               commovl.cfg tools/mksyms.py $(wildcard data/portraits/v??)
+	./test_commwalk --texts $(UQM_DIR)/content | \
+	    $(PYTHON) tools/mkcomm.py comm.lbl commtext commovl data/portraits
 	@touch $@
 # the starbase's overlay (outfit, shipyard): commovl/sb
 SBOVL_SRC = game/sbovl64.c game/sb64.c game/ovlui64.c

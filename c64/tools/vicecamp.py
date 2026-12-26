@@ -54,14 +54,19 @@ STUB = 0xFFC0                       # SOLARSYS's TOPRAM, free past $FFBF
 
 def watch_comm(shot, done, limit=120, titles=()):
     """COMM's text screen ($C000) as it runs, until done(res_state): the
-    alien's lines seen (rows 2-15; the responses are picked at once); a
-    shot (SHOT_comm.png, if shot) of the first screen with three lines"""
+    alien's lines seen (rows 2-15, or 14-19 under a portrait: COMM's
+    comm_split; the responses are picked at once); a shot (SHOT_comm.png,
+    if shot) of the first screen with three lines"""
     seen, shot_c, t2, slow = [], None, time.time(), False
+    split = label("comm.lbl", "_comm_split")
     while time.time() - t2 < limit:
         time.sleep(0.25)
         s = connect()
-        r = mem(s, RES_STATE, 96)
+        r = state(s)
         if len(r) == 96 and done(r):
+            if os.environ.get("CAMP_DEBUG"):
+                print("vicecamp: %5.1f s: done: next %d prev %d"
+                      % (time.time() - t2, r[RS_NEXT], r[RS_PREV]))
             if slow:
                 cmd(s, "warp on")
             cmd(s, "x")
@@ -73,26 +78,36 @@ def watch_comm(shot, done, limit=120, titles=()):
             cmd(s, "warp %s" % ("off" if slow else "on"))
         d018 = mem(s, 0xD018, 1)           # (bit 0 reads 1)
         d011 = mem(s, 0xD011, 1)
+        if os.environ.get("CAMP_DEBUG") and len(r) != 96:
+            print("vicecamp: %5.1f s: the state read %d bytes"
+                  % (time.time() - t2, len(r)))
         if os.environ.get("CAMP_DEBUG") and len(r) == 96:
             pc = re.search(r"\.;([0-9a-f]{4})", cmd(s, "r"))
             print("vicecamp: %5.1f s: next %d prev %d d018 %s d011 %s pc %s"
                   % (time.time() - t2, r[RS_NEXT], r[RS_PREV], d018, d011,
                      pc.group(1) if pc else "?"))
-        if not d018 or d018[0] & 0xFE != 0x02 or not d011 \
+        portrait = slow and mem(s, split, 1) == [1]
+        if portrait:                        # (the IRQ's split: either)
+            if not d018 or d018[0] & 0xFE not in (0x02, 0x08) or not d011 \
+                    or d011[0] & 0x10 != 0x10:
+                cmd(s, "x")
+                continue
+        elif not d018 or d018[0] & 0xFE != 0x02 or not d011 \
                 or d011[0] & 0x30 != 0x10:  # (not COMM's text screen)
             cmd(s, "x")
             continue
         rows = screen_rows(mem(s, 0xC000, 1000))
-        for t in titles:
+        win = rows[14:20] if portrait else rows[2:16]
+        for t in titles if not portrait else ():
             # a screen by its title (row 0): a shot of it, once
             if rows[0].strip() == t and t not in watch_comm.shots:
                 f = re.sub(r"\.png$", "", shot) + "_%s.png" % t.split()[0]
                 cmd(s, 'screenshot "%s" 2' % f)
                 watch_comm.shots[t] = rows
-        for ln in rows[2:16]:
+        for ln in win:
             if ln and ln not in seen:
                 seen.append(ln)
-        if shot and shot_c is None and sum(1 for ln in rows[2:16] if ln) >= 3:
+        if shot and shot_c is None and sum(1 for ln in win if ln) >= 3:
             shot_c = re.sub(r"\.png$", "", shot) + "_comm.png"
             cmd(s, 'screenshot "%s" 2' % shot_c)
         cmd(s, "x")
@@ -241,6 +256,16 @@ def mem(s, addr, n):
     return b[:n]
 
 
+def state(s):
+    """res_state, from the RAM: $B680 is under the BASIC ROM, which the
+    loader may have in as the C64 is stopped (its bytes then read as a
+    state that is done)"""
+    cmd(s, "bank ram")
+    r = mem(s, RES_STATE, 96)
+    cmd(s, "bank cpu")
+    return r
+
+
 def poke(s, addr, data):
     cmd(s, "> %04x %s" % (addr, " ".join("%02x" % v for v in data)))
 
@@ -295,7 +320,7 @@ def starbase_route(s, at, lbl, shot, outfit=False):
                       and r[RS_GAME_OK], limit=300,
                       titles=("Starbase", "Outfit Starship", "Shipyard"))
     s = connect()
-    r = mem(s, RES_STATE, 96)
+    r = state(s)
     bad = 0
     if outfit:
         # the overlay's sb_auto against the host's
@@ -388,7 +413,7 @@ def main():
         while True:
             time.sleep(2)
             s = connect()
-            r = mem(s, RES_STATE, 96)
+            r = state(s)
             if len(r) == 96 and r[0] == 0x55 and r[RS_NEXT] == 4 \
                     and r[RS_PREV] == 3 and r[RS_GAME_OK]:
                 break
@@ -468,7 +493,7 @@ def main():
         while True:
             time.sleep(3)
             s = connect()
-            r = mem(s, RES_STATE, 96)
+            r = state(s)
             if len(r) == 96 and r[RS_NEXT] == 4 and r[RS_PREV] in (1, 3) \
                     and r[RS_BATTLE] == 0 and r[RS_GAME_OK]:
                 break

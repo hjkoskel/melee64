@@ -780,13 +780,13 @@ reductions and how it is checked.
 - **UQM:** `comm.c`, `commglue.c`, `commanim.c`, `oscill.c`, `comm/*/`
   (27 directories, 23.4k lines).
 - **Screen:**
-  - **Top: portrait**, 256 x 112 hires (128 x 112 multicolour pixels,
-    32 x 14 cells), converted from the 243 x 107 background by
-    `tools/mkcomm.py`. The aspect ratio is corrected for 320x200, and
-    the colours are matched to the C64 palette per cell, as `mkpic.py`
-    does.
-  - A raster split to **text mode, rows 15–24**, for subtitles and the
-    response list.
+  - **Top: portrait**, 128 x 104 multicolour pixels (32 x 13 cells,
+    rows 0–12, black left and right), converted from the 243 x 107
+    background by `tools/mkportrait` (Go, with mc64convert's engine:
+    YUV matching, blur 15, saturation 70; the source's rows cropped to
+    keep the aspect ratio). Built: see "Portraits" in Phase 5's status.
+  - A raster split in row 13 (black) to **text mode, rows 14–24**: the
+    alien's window rows 14–19, the responses rows 20–24.
   - The status panel is not shown during a conversation; it comes back
     after.
 - **Animation** (`.ani` ambient and talking sequences):
@@ -1872,6 +1872,57 @@ as on the host, and encounters lead to dialogue, then battle):**
     the ORBIT → COMM → ORBIT way (the orbit loaded again, the ships
     handed back). 19 conversations are reached, and the checksums
     (`86dc`) did not change.
+- **Portraits** (2026-12-26; C64FULLUQMPORT.md §7.9):
+  - **The text packed tighter to make room:** `tools/mktext.py` now
+    codes all the dialogue with byte pairs (194 pairs, trained on all
+    scripts with `make commdict`: `data/commdict64.h`, in git; ESC
+    $01 before the 20 rarest bytes) before packing. A bank holds up to
+    4,096 bytes of tokens, unpacked under the I/O at $D000
+    (`comm_unpack_io`); its file loads to end at $FF40, and never
+    below $F180 (the portrait's black row ends there). A phrase is
+    expanded when it is shown (`game/ctext_c64.s` `comm_phrase`, reading
+    under the I/O) into $F180 (at most 3,520 bytes). The player's
+    phrases are in the overlay as tokens, expanded in place as it
+    loads (`comm_expand`). The banks went from 1,058 to 915 blocks
+    (82 files), the overlays' text from 395 blocks to 371.
+  - **The pictures:** `make portraits` builds `tools/mkportrait` (Go;
+    `go.mod` points at the local mc64convert) and runs
+    `tools/mkportraits.py`: 25 pictures, packed, as
+    `data/portraits/v00`–`v26` (in git; the Yehat rebels have the
+    Yehat's picture, the starbase the commander's), 62 KB in all;
+    `portraits.png` is a sheet of them (with PIL).
+  - **No new files on the disk:** a D81's directory holds 296 files and
+    the game's disk had 280; the portraits would have made 305. Each
+    portrait goes in its script's overlay file instead (`mkcomm.py`
+    with a portraits directory): the portrait's packed data, then the
+    overlay's, the portrait's start in the word before the overlay's.
+    `load_script` unpacks the portrait to $E000 first, then the overlay
+    in place over the file.
+  - **The screen:** `portrait_show` sets the 32 x 13 cells out in the
+    bitmap at $E000 (the screen colours at $C000, colour RAM), row 13
+    black in both modes, and turns `comm_split` on: COMM's IRQ
+    (`irq_c64.s`, `COMM_SPLIT`) makes the frame a multicolour bitmap
+    at line 251 and text again at line 156. The window's rows are
+    variables: the old layout for the lander's reports, the starbase's
+    menus and the credits (a clear of row 0–12 turns the portrait off).
+    `COMM_AUTO` (the check's build) has no portraits.
+  - The fast loader stops the raster IRQ while it loads, so the screen
+    would stay in one mode (half of it wrong): a text bank's load with
+    a portrait up turns the display off for its time (about half a
+    second).
+  - **Disk:** the game's D81 has 17 blocks free, 280 files. COMM has
+    355 bytes free below $7400.
+  - **Checks:** `make vice-comm` (27 of 27 as the host, the new
+    banks); `vice-camp` (all five routes; `--talk` reads the window
+    under the portrait: COMM's `_comm_split` from `comm.lbl`; its shot
+    `camp_comm.png` shows the Ilwrath), `vice-slice` and `make test`
+    pass; MELEE64's `res.bin` and `drive.bin` are unchanged.
+  - **Found:** `vice-camp --talk` failed now and then with "no
+    conversation seen" (once before the portraits too): the state at
+    $B680 is under the BASIC ROM, and when VICE's monitor stopped the
+    C64 while the loader had the ROM in, the ROM's bytes (next 200,
+    prev 177) read as a finished COMM. `vicecamp.py` now reads the
+    state with `bank ram` (six of six since; it was about one in two).
 - **Found by the checks:**
   - The Druuge's fuel loop never ended in the walker when the fuzzed
     fuel was over the capacity: the fuzz keeps within the modules.
@@ -1888,8 +1939,8 @@ as on the host, and encounters lead to dialogue, then battle):**
 - **Memory:** COMM 5,684 bytes free below $7400; HYPER 307, SOLARSYS 17,
   ORBIT 2,672, `battlec` 384 (`campovl64.c`'s encounter screen went to
   COMM).
-- **Not done:** portraits, animations and the oscilloscope; the races'
-  music; the conversation summary and replay; ORBIT's other encounters
+- **Not done:** animations and the oscilloscope (the portraits: done
+  2026-12-26, below); the races' music; the conversation summary and replay; ORBIT's other encounters
   (the zap to hyperspace, the last battle); the starbase's menu
   (Phase 6: done).
 

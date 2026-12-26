@@ -9,7 +9,13 @@ them filled in (game/commrt64.h comm_ovl), and all packed to unpack in
 place: the file c<id> loads to end at COMM_SLOT_END + COMM_MARGIN, its
 load address again in its last two bytes.
 
+With PORTRAITS (the COMM program's, not COMM_AUTO's): the script's
+portrait (PORTRAITS/v<id>: tools/mkportraits.py, packed) before the
+overlay, the file's load address (the portrait's) between them;
+game/main_comm.c load_script unpacks it to $E000 first.
+
 usage: test_commwalk --texts CONTENT | mkcomm.py COMM_LBL TEXTDIR OUTDIR
+                                                 [PORTRAITS]
        mkcomm.py --sb COMM_LBL OUTDIR SOURCE.c...
        mkcomm.py --mn COMM_LBL OUTDIR SOURCE.c...
 (run from c64/)
@@ -116,9 +122,10 @@ def main():
     if len(sys.argv) >= 4 and sys.argv[1] == "--mn":
         return starbase(sys.argv[2], sys.argv[3], sys.argv[4:], "mn",
                         "_menu_run")
-    if len(sys.argv) != 4:
+    if len(sys.argv) not in (4, 5):
         sys.exit(__doc__)
-    lbl, textdir, out = sys.argv[1:]
+    lbl, textdir, out = sys.argv[1:4]
+    portraits = sys.argv[4] if len(sys.argv) == 5 else None
     os.makedirs(out, exist_ok=True)
     obj = os.path.join(out, "obj")
     os.makedirs(obj, exist_ok=True)
@@ -138,7 +145,7 @@ def main():
             f.write("; %s's overlay header (comm_ovl)\n"
                     "        .import _%s\n"
                     "        .segment \"CHDR\"\n"
-                    "        .addr _%s, 0, 0\n" % (name, init, init))
+                    "        .addr _%s, 0, 0, 0, 0\n" % (name, init, init))
         run("ca65", "-t", "c64", "-o", o + "h.o", o + "h.s")
         run("ld65", "-C", "commovl.cfg", "-D", "__SLOT__=0x%04X" % SLOT,
             "-D", "__SLOTEND__=0x%04X" % SLOT_END, "-m", o + ".map",
@@ -147,15 +154,29 @@ def main():
         code = bytearray(open(o + ".bin", "rb").read())
         index = open(os.path.join(textdir, "x%02d" % sid), "rb").read()
         player = open(os.path.join(textdir, "p%02d" % sid), "rb").read()
+        free = player[0] | player[1] << 8
+        player = player[2:]             # (the room: zeros, then the tokens)
         ia = SLOT + len(code)
         pa = ia + len(index)
+        pt = pa + free
+        pe = pa + len(player)
         code[2:4] = bytes((ia & 255, ia >> 8))
         code[4:6] = bytes((pa & 255, pa >> 8))
+        code[6:8] = bytes((pt & 255, pt >> 8))
+        code[8:10] = bytes((pe & 255, pe >> 8))
         data = bytes(code) + index + player
         if SLOT + len(data) > SLOT_END:
             sys.exit("mkcomm: %s: %d bytes, over the slot's %d"
                      % (name, len(data), SLOT_END - SLOT))
         f = mt.pack_in_place(data, SLOT, SLOT_END + MARGIN)
+        if portraits:
+            v = open(os.path.join(portraits, "v%02d" % sid), "rb").read()
+            load = (f[0] | f[1] << 8) - 2 - len(v)
+            if load < SLOT:
+                sys.exit("mkcomm: %s: with its portrait, over the slot"
+                         % name)
+            a = bytes((load & 255, load >> 8))
+            f = a + v + a + f[2:]
         with open(os.path.join(out, "c%02d" % sid), "wb") as g:
             g.write(f)
         total += len(f) - 2

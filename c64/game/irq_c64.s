@@ -11,6 +11,15 @@
 ;  as the SuperMelee menu, game/res64.h): no screen flips, no digitized
 ;  sounds, no HIBSS / LOWBSS to clear.
 ;
+;  COMM_SPLIT (the COMM program: a conversation's portrait): with
+;  _comm_split set, the IRQ at line 251 makes the screen a multicolour
+;  bitmap (at $E000, its colours at $C000, the background _comm_bg) for
+;  the next frame and asks for one more IRQ at SPLIT_LINE, in character
+;  row 13 (black in both: game/main_comm.c portrait_show), which makes it
+;  text again ($C000, the font at $C800).  The display's on/off bit is
+;  kept as the program last wrote it.  (disk_c64.s stops the IRQ while
+;  it loads: COMM turns the display off for it.)
+;
 ;  One raster IRQ per frame at line 251 (first line of the PAL lower
 ;  border) increments _frame_count, which paces the game at 50 Hz / 25 sim
 ;  steps per second and flips the screen buffers while the beam is in the
@@ -29,6 +38,10 @@
 .endif
 
 RASTER_LINE = 251
+.ifdef COMM_SPLIT
+SPLIT_LINE  = 51 + 13 * 8 + 1       ; in character row 13
+        .export _comm_split, _comm_bg
+.endif
 ptr     = $FB               ; free zero page (render_c64.s uses it later)
 
         .bss
@@ -39,6 +52,11 @@ flip_last:      .res 1          ; frame_count at the last flip
 flip_due:       .res 1          ; frame_count the next flip is due at
 npages:         .res 1
 rest:           .res 1
+.ifdef COMM_SPLIT
+_comm_split:    .res 1          ; a portrait above (rows 0-12)
+_comm_bg:       .res 1          ; its background
+split_at:       .res 1          ; 1: this IRQ is SPLIT_LINE's
+.endif
 
         .code
 _irq_install:
@@ -129,6 +147,40 @@ irq:
         pha
         lda #$FF
         sta $D019           ; acknowledge VIC IRQ
+.ifdef COMM_SPLIT
+        lda split_at
+        beq @frame
+        lda #0              ; SPLIT_LINE: text from here
+        sta split_at
+        sta $D021           ; (first: row 13's black is the bitmap's)
+        lda $D011
+        and #$10
+        ora #$0B
+        sta $D011
+        lda #$08
+        sta $D016
+        lda #$02
+        sta $D018
+        lda #RASTER_LINE
+        sta $D012
+        jmp @out
+@frame: lda _comm_split
+        beq @text
+        lda $D011           ; the next frame's portrait
+        and #$10
+        ora #$2B
+        sta $D011
+        lda #$18
+        sta $D016
+        lda #$08
+        sta $D018
+        lda _comm_bg
+        sta $D021
+        lda #SPLIT_LINE
+        sta $D012
+        inc split_at
+@text:
+.endif
         inc _frame_count
 .ifndef NO_MUSIC
         jsr _mus_tick       ; music: one tick per frame

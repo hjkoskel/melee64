@@ -45,6 +45,14 @@ unsigned char kb_scan (void);               /* kbd_c64.s */
 unsigned char in_keys (void);               /* keys_c64.s */
 ph_u8 __fastcall__ disk_load (const char *name, ph_u16 addr);
 void __fastcall__ comm_unpack (void *dst, const void *src);  /* unpk */
+void __fastcall__ comm_unpack_io (void *dst, const void *src);
+/* the dialogue's tokens (ctext_c64.s; the dictionary: mktext.py) */
+void __fastcall__ comm_expand (ph_u8 *dst, const ph_u8 *src,
+                               const ph_u8 *end);
+void __fastcall__ comm_phrase (ph_u8 *dst, const ph_u8 *src);
+#include "data/commdict64.h"
+/* irq_c64.s (COMM_SPLIT): a portrait in rows 0-12, its background */
+extern volatile ph_u8 comm_split, comm_bg;
 
 #ifdef __CC65__
 #pragma static-locals (on)
@@ -163,16 +171,26 @@ static const ph_u8 script_color[NUM_SCRIPTS] =
 
 /* --- the screen ------------------------------------------------------- */
 
-#define WIN_TOP 2
-#define WIN_BOT 15
+/* the alien's window and the responses: rows 2-15 and 17-24 on a text
+ * screen (the title in row 0), 14-19 and 20-24 under a portrait (a
+ * conversation; rows 0-12 the picture, 13 black) */
 #define WIN_X 1
 #define WIN_W 38
-#define RESP_TOP 17
-#define RESP_BOT 24
 #define RESP_X 3
 #define RESP_W 36
+static ph_u8 win_top = 2, win_bot = 15, resp_top = 17, resp_bot = 24;
+#define WIN_TOP win_top
+#define WIN_BOT win_bot
+#define RESP_TOP resp_top
+#define RESP_BOT resp_bot
 
 static ph_u8 win_color;
+
+#ifndef COMM_AUTO
+static void portrait_off (void);
+static ph_u8 portrait_ok;           /* the script's portrait at $E000 */
+#define PORTRAIT ((ph_u8 *) 0xE000)
+#endif
 
 /* PETSCII (cc65's charmap) to the lower case set's screen codes */
 static ph_u8 scr_code (ph_u8 c)
@@ -202,6 +220,10 @@ void print (ph_u8 x, ph_u8 y, const char *s, ph_u8 col)
 
 void clear_rows (ph_u8 y0, ph_u8 y1)
 {
+#ifndef COMM_AUTO
+    if (y0 < 13 && comm_split)
+        portrait_off ();            /* (a screen of text over it) */
+#endif
     memset (SCR + (ph_u16) y0 * 40, ' ', (ph_u16) (y1 - y0 + 1) * 40);
 }
 
@@ -410,6 +432,10 @@ static void crc_text (const char *s)
  * unpacked in place to dst */
 static void load_packed (ph_u16 dst, ph_u16 end)
 {
+#ifndef COMM_AUTO
+    portrait_ok = 0;                /* (the lander's reports, the credits:
+                                     * at $E000) */
+#endif
     while (disk_load (file_name, 0) != 0)
         ;                           /* (the resident loader asks again) */
     comm_unpack ((void *) dst, *(void **) (end - 2));
@@ -422,8 +448,19 @@ static void load_bank (ph_u8 b)
     file_name[2] = (char) ('0' + cur_script % 10);
     file_name[3] = (char) ('0' + b);
     file_name[4] = 0;
-    load_packed (COMM_TEXT_BUF, COMM_TEXT_BUF + COMM_BANK + COMM_MARGIN);
+#ifndef COMM_AUTO
+    if (comm_split)                 /* (no split while it loads: the */
+        VIC[0x11] = 0x0B;           /* screen in one mode, half wrong) */
+#endif
+    while (disk_load (file_name, 0) != 0)
+        ;
+    comm_unpack_io ((void *) COMM_TBANK_BUF,
+            *(void **) (COMM_TLOAD_END - 2));
     cur_bank = b;
+#ifndef COMM_AUTO
+    if (comm_split)
+        VIC[0x11] = 0x1B;
+#endif
 }
 
 static void load_script (ph_u8 s)
@@ -434,7 +471,25 @@ static void load_script (ph_u8 s)
     file_name[1] = (char) ('0' + s / 10);
     file_name[2] = (char) ('0' + s % 10);
     file_name[3] = 0;
+#ifdef COMM_AUTO
     load_packed (COMM_SLOT, COMM_SLOT_END + COMM_MARGIN);
+#else
+    {
+        /* the portrait first (tools/mkcomm.py: its start before the
+         * overlay's), then the overlay over the file */
+        const ph_u8 *o;
+
+        if (comm_split)
+            portrait_off ();
+        while (disk_load (file_name, 0) != 0)
+            ;
+        o = *(const ph_u8 **) (COMM_SLOT_END + COMM_MARGIN - 2);
+        comm_unpack (PORTRAIT, *(void **) (o - 2));
+        comm_unpack ((void *) COMM_SLOT, (void *) o);
+        portrait_ok = 1;
+    }
+#endif
+    comm_expand ((ph_u8 *) OVL->player, OVL->ptok, OVL->pend);
     cur_script = s;
     cur_bank = 0xFF;
     n_phrases = OVL->index[0] | (ph_u16) OVL->index[1] << 8;
@@ -460,8 +515,79 @@ const char *comm_text (COUNT index)
         return OVL->player + off;
     if (b != cur_bank)
         load_bank (b);
-    return (const char *) COMM_TEXT_BUF + off;
+    comm_phrase ((ph_u8 *) COMM_PHRASE,
+            (const ph_u8 *) COMM_TBANK_BUF + off);
+    return (const char *) COMM_PHRASE;
 }
+
+#ifndef COMM_AUTO
+/* --- the portrait (C64FULLUQMPORT.md section 7.9) --------------------- */
+
+/* the script's (tools/mkportraits.py: 32 x 13 cells, the bitmap, the
+ * colours, the colour RAM, the background), unpacked to PORTRAIT ($E000,
+ * the bitmap's) by load_script, set out there in the middle of rows
+ * 0-12, black left and right; row 13 black (the IRQ's split: irq_c64.s) */
+#define P_COLS 32
+#define P_ROWS 13
+
+static void portrait_show (void)
+{
+    static ph_u8 r, *b;
+    static const ph_u8 *c;
+
+    if (!portrait_ok)
+        return;                     /* (not since the script's load) */
+    portrait_ok = 0;                /* (set out: it is no more) */
+    VIC[0x11] = 0x0B;               /* off while it is drawn */
+    c = PORTRAIT + P_COLS * P_ROWS * 8;
+    for (r = 0; r < P_ROWS; ++r)
+    {
+        memcpy (SCR + r * 40 + 4, c, P_COLS);
+        b = COL + r * 40;
+        memset (b, C_BLACK, 4);
+        memcpy (b + 4, c + P_COLS * P_ROWS, P_COLS);
+        memset (b + 36, C_BLACK, 4);
+        c += P_COLS;
+    }
+    comm_bg = c[P_COLS * P_ROWS];
+    r = P_ROWS;
+    do                              /* (the last row first: up) */
+    {
+        --r;
+        b = PORTRAIT + r * 320;
+        memmove (b + 32, PORTRAIT + r * 256, 256);
+        memset (b, 0xFF, 32);       /* %11: the colour RAM's black */
+        memset (b + 288, 0xFF, 32);
+    } while (r);
+    memset (PORTRAIT + P_ROWS * 320, 0xFF, 320);
+    memset (COL + P_ROWS * 40, C_BLACK, 40);
+    win_top = 14;
+    win_bot = 19;
+    resp_top = 20;
+    resp_bot = 24;
+    clear_rows (P_ROWS, 24);
+    comm_split = 1;
+    VIC[0x11] = 0x1B;
+}
+
+/* the text screen again (the window's rows as before; rows 0-13 clear) */
+static void portrait_off (void)
+{
+    ph_u8 f, on = (ph_u8) (VIC[0x11] & 0x10);  /* (as the caller has it) */
+
+    VIC[0x11] = 0x0B;
+    comm_split = 0;
+    f = frame_count;
+    while ((ph_u8) (frame_count - f) < 2)
+        ;                           /* (the split's last frame) */
+    win_top = 2;
+    win_bot = 15;
+    resp_top = 17;
+    resp_bot = 24;
+    clear_rows (0, P_ROWS);
+    VIC[0x11] = (ph_u8) (0x0B | on);
+}
+#endif
 
 ph_u8 comm_joins (COUNT index)
 {
@@ -724,6 +850,10 @@ static LOCDATA *init_race (ph_u8 which)
     else if (which == SPATHI_CONVERSATION
             && (GET_GAME_STATE (GLOBAL_FLAGS_AND_DATA) & (1 << 7)))
         s = S_SPAHOME;
+#ifndef COMM_AUTO
+    if (!portrait_ok)
+        cur_script = 0xFE;          /* (loaded again for its portrait) */
+#endif
     load_script (s);
     win_color = script_color[s];
     title (script_title[s], win_color);
@@ -785,6 +915,10 @@ static ph_u8 init_communication (ph_u8 which)
     }
     if (status == HAIL)
     {
+#ifndef COMM_AUTO
+        portrait_show ();
+        win_clear ();
+#endif
         comm_hail (loc);
         win_flush ();
         if (wx || wy != WIN_TOP)
@@ -906,6 +1040,8 @@ static ph_u8 run_sb (ph_u8 what)
     file_name[0] = what >= SB_RUN_MENU ? 'm' : 's';
     file_name[1] = what >= SB_RUN_MENU ? 'n' : 'b';
     file_name[2] = 0;
+    if (comm_split)
+        portrait_off ();
     load_packed (COMM_SLOT, COMM_SLOT_END + COMM_MARGIN);
     cur_script = 0xFE;              /* (the next script loaded again; the
                                      * text bank's buffer may hold a

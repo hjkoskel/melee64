@@ -26,9 +26,16 @@
  *   COMM_SCREEN      the text screen (VIC bank 3), COMM_CHARS its
  *                    characters (the ROM's lower case set, copied);
  *                    $C400-$C6FF: the loader's save (disk_c64.s)
- *   COMM_TEXT_BUF    a bank of the alien's phrases (t<id><b>: mktext.py),
- *                    unpacked in place as the overlay, in the RAM under
- *                    the KERNAL (TOPBSS after it)
+ *   COMM_TBANK_BUF   a bank of the alien's phrases, tokenized (t<id><b>:
+ *                    mktext.py), in the RAM under the I/O: its file
+ *                    loads to end at COMM_TLOAD_END and is unpacked there
+ *   COMM_PHRASE      the alien's phrase wanted, expanded (in the RAM
+ *                    under the KERNAL, TOPBSS after it)
+ *   COMM_TEXT_BUF    the lander's reports, the credits and a saved game,
+ *                    COMM_BANK bytes, unpacked in place as the overlay;
+ *                    or a conversation's portrait (the bitmap, rows
+ *                    0-13 to COMM_PHRASE: main_comm.c portrait_show; it
+ *                    comes in the script's overlay file)
  */
 #define COMM_SLOT 0x7400u
 #define COMM_SLOT_END 0xB1E0u
@@ -37,6 +44,11 @@
 #define COMM_TEXT_BUF 0xE000u
 #define COMM_BANK 7680
 #define COMM_MARGIN 32
+#define COMM_TBANK_BUF 0xD000u
+#define COMM_TBANK 4096
+#define COMM_PHRASE 0xF180u
+#define COMM_PHRASE_MAX 3520
+#define COMM_TLOAD_END 0xFF40u
 #define COMM_PLAYER_MAX 4096
 #define COMM_PLAYER_BANK 0x7F       /* an index entry's: the player part */
 
@@ -58,6 +70,8 @@ typedef struct comm_ovl
                                      * bank (bit 7: its own clip) and
                                      * offset (word)                    */
     const char *player;             /* the player's phrases            */
+    const ph_u8 *ptok, *pend;       /* their tokens, expanded over the
+                                     * room from player as it loads     */
 } comm_ovl;
 
 /* the responses on offer (DoResponsePhrase): ref, function, and the
