@@ -152,6 +152,9 @@ extern sys_state g_sys;
 
 /* LoadSolarSys's generating part: star_table[k]'s planets */
 void sys_load (ph_u16 k);
+#if defined (__CC65__) && defined (PRG_ORBIT)
+void spec_forget (void);            /* (sysspec64.c: its slot taken) */
+#endif
 /* GenerateMoons: the planet's moons (g_sys.moon) */
 void sys_moons (sys_desc *planet);
 /* (SS_FLIGHT, SOLARSYS: the orbit's parts are left out, the ORBIT

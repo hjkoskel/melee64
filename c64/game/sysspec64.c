@@ -2457,6 +2457,15 @@ spec_get (ph_u8 g)
     }
     return ((const sys_funcs *(*) (ph_u8)) SPEC_SLOT) (g);
 }
+
+#ifdef PRG_ORBIT
+/* the slot's RAM taken (the turning planet: game/orbsph64.h) */
+void
+spec_forget (void)
+{
+    slot_grp = 0;
+}
+#endif
 #endif
 
 /* the generator of each special system (*_DEFINED), 0xFF: the default

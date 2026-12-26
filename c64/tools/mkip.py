@@ -233,6 +233,9 @@ def main():
          % IP_SPR_HX,
          "#define IP_SPR_HY  %d" % IP_SPR_HY, ""]
     L += ["#ifdef IP64_DATA",
+          "/* (IP64_NAMES_ONLY: ORBIT's, its turning planet instead of the",
+          " * frames) */",
+          "#ifndef IP64_NAMES_ONLY",
           "/* a frame: w, h, hot x, hot y, offset of its rows in ip_mask */",
           "const unsigned char ip_frame_w[%d] = {" % len(frames)]
 
@@ -264,7 +267,7 @@ def main():
                       "#pragma rodata-name (pop)", "#endif"]
     L += ["/* colours: a world type's, by temperature, a sun's */",
           "const unsigned char ip_world_color_of[%d] = {" % len(colors)]
-    L += arr(colors) + ["};"]
+    L += arr(colors) + ["};", "#endif"]
     blob, offs = [], []
     for n in names:
         offs.append(len(blob))

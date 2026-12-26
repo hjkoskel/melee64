@@ -18,7 +18,7 @@ TEST=$4
 PORT=${SS_PORT:-6513}
 case "$MODE" in
     ss) SYM=._g_ss_out; MAGIC="53 4f"; REC=2; MAX=272 ;;
-    or) SYM=._g_or_out; MAGIC="4f 52"; REC=6; MAX=60 ;;
+    or) SYM=._g_or_out; MAGIC="4f 52"; REC=6; MAX=64 ;;
     *) echo "usage: vicess.sh ss|or D81 LABELS TEST"; exit 2 ;;
 esac
 

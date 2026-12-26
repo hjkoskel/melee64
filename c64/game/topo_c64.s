@@ -24,6 +24,16 @@
 ;      (topo_spans, its distance from the centre's row) rim, inner, rim,
 ;      the crater gone after its last row.
 ;
+;  TOPO_HALF (ORBIT's overlay orbtopo: topo64.c topo_half):
+;  The dither's and the validation's rows are RW cells (W / 2).
+;  void topo_faults_double (void): each line's step made two rows' (x +=
+;      q, + 1 when f < r, f = (f - r) mod DY twice is x += q2, + 1 when
+;      f < r2, f = (f - r2) mod DY: q2 = 2 q + 2 r / DY, r2 = 2 r mod
+;      DY), after row 1's.
+;  void topo_compact (void): topo_row[i] = topo_row[2 i], i < 121.
+;  ph_u8 topo_cr_skip: not 0, topo_craters_row's row not drawn (its
+;      craters only join and leave: an odd row).
+;
 ;  ptr1 .. ptr4 and tmp1 .. tmp4 are cc65's scratch zero page; TFB_Random
 ;  (RAND_FAST) uses ptr1 .. tmp3 too (the callers keep nothing there).
 ;
@@ -36,10 +46,18 @@
         .export _topo_asm_init, _topo_faults_init, _topo_faults_row
         .export _topo_dither_row
         .export _topo_validate_row, _topo_craters_row
+.ifdef TOPO_HALF
+        .export _topo_faults_double, _topo_compact, _topo_cr_skip
+.endif
 
 W  = 242                            ; MAP_WIDTH
 H  = 75                             ; MAP_HEIGHT
 DY = (H - 1) * 2                    ; DELTA_Y
+.ifdef TOPO_HALF
+RW = W / 2                          ; the half map's rows (121)
+.else
+RW = W
+.endif
 
 ; a fault's bits (topo64.c's; 2-3, 4-5 the steep lines' m, 7 -depth)
 LEFT0  = 1
@@ -70,6 +88,9 @@ dd:     .res 1
 cy:     .res 1                      ; the row (craters)
 ci:     .res 1                      ; ... topo_act's index
 cb:     .res 1                      ; ... the crater's centre row
+.ifdef TOPO_HALF
+_topo_cr_skip: .res 1               ; not 0: the row's craters not drawn
+.endif
 lf:     .res 1                      ; ... its span
 rt:     .res 1
 npix:   .res 1                      ; ... its rim's pixels
@@ -121,6 +142,10 @@ _topo_asm_init:
         patch r_vl
         patch r_vl2
         patch r_vs
+.ifdef TOPO_HALF
+        patch r_c1
+        patch r_c2
+.endif
         jsr dpatch
         ldx #W                      ; the sums cleared
         lda #0
@@ -640,6 +665,45 @@ s_cl:   tya
 :       lda #$80
         bne r_sum
 
+.ifdef TOPO_HALF
+; (before patch_fields: its fields' sites patched too)
+_topo_faults_double:
+        lda #<dbl
+        ldx #>dbl
+        jmp each
+
+dbl:    fld lda, F_R0
+        jsr dform
+        fld sta, F_R0
+        txa
+        clc
+        fld adc, F_Q0
+        fld adc, F_Q0
+        fld sta, F_Q0
+        fld lda, F_R1
+        jsr dform
+        fld sta, F_R1
+        txa
+        clc
+        fld adc, F_Q1
+        fld adc, F_Q1
+        fld sta, F_Q1
+        jmp fnext
+
+; r (A, <= DY) to 2 r: r2 = 2 r mod DY in A, 2 r / DY (0 .. 2) in X
+dform:  ldx #0
+        asl a
+        bcc :+
+        adc #255 - DY               ; (2 r >= 256: 2 r - DY, C was set)
+        inx
+:       cmp #DY
+        bcc :+
+        sbc #DY
+        inx
+:       rts
+
+.endif
+
 ; the fields' pages into the code: A the chunk's first page
 patch_fields:
         tax
@@ -686,7 +750,8 @@ d_head: tay                         ; the number's bytes left
         tya
         cpy #4
         bne d_head
-d_four: cpx #W - 3                  ; 4 cells more: a number for them
+d_four:
+        cpx #RW - 3                 ; 4 cells more: a number for them
         bcs d_tail
         stx cx
         jsr _TFB_Random
@@ -702,8 +767,8 @@ d_four: cpx #W - 3                  ; 4 cells more: a number for them
         lda sreg + 1
         dcell
         jmp d_four
-d_tail: lda #0                      ; the row's last cells (W & 3: 2)
-        cpx #W
+d_tail: lda #0                      ; the row's last cells (RW & 3)
+        cpx #RW
         beq d_end
         stx cx
         jsr _TFB_Random
@@ -722,7 +787,7 @@ d_last: sta cy
         ldy cy
         iny
         tya
-        cpx #W
+        cpx #RW
         bne d_last
 d_end:  sta _topo_dith_i
         rts
@@ -745,7 +810,7 @@ v_ok:
 r_vl2:  lda $FFFF,x
         sta tmp1
         inx
-        cpx #W
+        cpx #RW
         bne v_cell
         beq v_end
 v_big:  cmp #$80
@@ -753,7 +818,7 @@ v_big:  cmp #$80
         lda tmp1
 r_vs:   sta $FFFF,x
         inx
-        cpx #W
+        cpx #RW
         bne v_cell
 v_end:  lda tmp1
         sta _topo_last
@@ -825,6 +890,10 @@ c_each: ldx ci
         ldy #CB
         lda (ptr1),y
         sta cb
+.ifdef TOPO_HALF
+        lda _topo_cr_skip           ; (a row the half map leaves out)
+        bne c_last
+.endif
         lda cy                      ; |y - b|, twice: its span's offset
         sec
         sbc cb
@@ -859,7 +928,7 @@ c_each: ldx ci
         adc q1
         sta rt
         jsr span
-        ldy #CHALF                  ; its last row: b + half
+c_last: ldy #CHALF                  ; its last row: b + half
         lda (ptr1),y
         clc
         adc cb
@@ -913,6 +982,22 @@ s_end:  bne s_ret                   ; (lf == rt: the middle)
         ldy lf
         addrow inner
 s_ret:  rts
+
+.ifdef TOPO_HALF
+; --- the half map -------------------------------------------------------
+
+_topo_compact:
+        ldx #0
+        ldy #0
+r_c1:   lda $FFFF,y
+r_c2:   sta $FFFF,x
+        iny
+        iny
+        inx
+        cpx #RW
+        bne r_c1
+        rts
+.endif
 
 ; the row's address (A, X) into the dither's operands (after them: their
 ; count known)

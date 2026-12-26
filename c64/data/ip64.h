@@ -12,6 +12,9 @@
 #define IP_SPR_HY  10
 
 #ifdef IP64_DATA
+/* (IP64_NAMES_ONLY: ORBIT's, its turning planet instead of the
+ * frames) */
+#ifndef IP64_NAMES_ONLY
 /* a frame: w, h, hot x, hot y, offset of its rows in ip_mask */
 const unsigned char ip_frame_w[72] = {
     7, 8, 11, 14, 15, 14, 11, 8, 7, 8, 11, 14, 15, 14, 11, 8,
@@ -231,6 +234,7 @@ const unsigned char ip_world_color_of[59] = {
     10, 12, 6, 5, 12, 10, 9, 5, 13, 12, 14, 8, 9, 4, 4, 2,
     2, 2, 6, 3, 5, 12, 8, 4, 2, 4, 7,
 };
+#endif
 /* the world types' names (ASCII), at their offsets (not
  * SOLARSYS's: IP64_NO_NAMES) */
 #ifndef IP64_NO_NAMES

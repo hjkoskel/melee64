@@ -58,21 +58,26 @@ class_value (char *p, ph_u16 v)
     put_u32 (p + 6, (ph_u32) v + 1);
 }
 
+/* the report: two columns of 5 beside the planet (x 90 .. 159, y 2 ..
+ * 67: orbsph64.h ORB_SPR_X), its name under it; the counts under the
+ * scan menu (the map's room) */
 #define REP_L   (SSR_X0 + 5)
-#define REP_R   (SSR_X0 + SSR_W - 90)
-#define REP_Y   56                  /* (row 4 ends in cell row 13: the */
-#define REP_DY  11                  /* scan menu's is 14)              */
+#define REP_R   (SSR_X0 + 163)
+#define REP_Y   8
+#define REP_DY  12
+#define REP_NAME_Y 72
+#define REP_CNT_Y  133
+#define REP_CNT_DY 11
 
 static void
-rep_line (ph_i16 x, ph_u8 row, const char *title, const char *value)
+rep_line (ph_i16 x, ph_u8 y, const char *title, const char *value)
 {
     ph_i16 tx;
 
-    tx = bm_text (x, (ph_i16) (REP_Y + row * REP_DY), title, C_LTGREEN,
-            PRIO_WORLD);
-    bm_text (tx, (ph_i16) (REP_Y + row * REP_DY), value, C_WHITE,
-            PRIO_WORLD);
+    tx = bm_text (x, y, title, C_LTGREEN, PRIO_WORLD);
+    bm_text (tx, y, value, C_WHITE, PRIO_WORLD);
 }
+#define REP_ROW(r) ((ph_u8) (REP_Y + (r) * REP_DY))
 
 static void
 window_clear (void)
@@ -87,6 +92,22 @@ orbr_init (ph_u8 planet)
 {
     bm_init ();
     ip_panel (planet);
+}
+
+static ph_u8 counts[3];
+
+void
+orbr_count (sys_desc *world)
+{
+    /* (TFB_Random's seed kept, as the report changes nothing) */
+    ph_u32 seed = g_uqm.seed;
+
+    if (!g_sys.info.plan)
+        return;                     /* not a world (orbr_report: none) */
+    counts[0] = g_sys.gen->minerals (world, 0xFF);
+    counts[1] = g_sys.gen->energy (world, 0xFF);
+    counts[2] = g_sys.gen->life (world, 0xFF);
+    g_uqm.seed = seed;
 }
 
 void
@@ -104,18 +125,16 @@ orbr_report (sys_desc *world)
     {
         const char *name = ip_world_names + ip_world_name_off[t];
         w = bm_text_width (name);
-        bm_text (SSR_X0 + ((SSR_W - w) >> 1), 10, name, C_YELLOW,
+        bm_text (SSR_X0 + ((SSR_W - w) >> 1), REP_NAME_Y, name, C_YELLOW,
                 PRIO_WORLD);
     }
-    ip_stamp (ip_world_frame (world), SSR_W >> 1, 36,
-            ip_world_color (world), PRIO_WORLD);
 
     if (!si->plan)
         return;                     /* not a world: no scan */
     val = ((ph_u32) si->PlanetToSunDist * 100 + (EARTH_RADIUS >> 1))
             / EARTH_RADIUS;
     scan_value (buf, val, " a.u.");
-    rep_line (REP_L, 0, "Orbit: ", buf);
+    rep_line (REP_L, REP_ROW (0), "Orbit: ", buf);
     if (si->AtmoDensity == GAS_GIANT_ATMOSPHERE)
         strcpy (buf, "Super Thick");
     else if (si->AtmoDensity == 0)
@@ -123,7 +142,7 @@ orbr_report (sys_desc *world)
     else
         scan_value (buf, ((ph_u32) si->AtmoDensity * 100
                 + (EARTH_ATMOSPHERE >> 1)) / EARTH_ATMOSPHERE, " atm");
-    rep_line (REP_L, 1, "Atmo: ", buf);
+    rep_line (REP_L, REP_ROW (1), "Atmo: ", buf);
     if (si->SurfaceTemperature < 0)
     {
         buf[0] = '-';
@@ -132,46 +151,41 @@ orbr_report (sys_desc *world)
     else
         put_u32 (buf, (ph_u32) si->SurfaceTemperature);
     strcat (buf, " c");
-    rep_line (REP_L, 2, "Temp: ", buf);
+    rep_line (REP_L, REP_ROW (2), "Temp: ", buf);
     if (si->AtmoDensity == 0)
         strcpy (buf, "None");
     else
         class_value (buf, si->Weather);
-    rep_line (REP_L, 3, "Weather: ", buf);
+    rep_line (REP_L, REP_ROW (3), "Weather: ", buf);
     if (PLANSIZE (si->plan->type) == GAS_GIANT)
         strcpy (buf, "None");
     else
         class_value (buf, si->Tectonics);
-    rep_line (REP_L, 4, "Tectonics: ", buf);
+    rep_line (REP_L, REP_ROW (4), "Tectonics: ", buf);
 
     val = (ph_u32) si->PlanetRadius * si->PlanetRadius * si->PlanetRadius
             / 100 * si->PlanetDensity;
     val = (val + ((100uL * 100) >> 1)) / (100uL * 100);
     scan_value (buf, val ? val : 1, " e.s.");
-    rep_line (REP_R, 0, "Mass: ", buf);
+    rep_line (REP_R, REP_ROW (0), "Mass: ", buf);
     scan_value (buf, si->PlanetRadius, " e.s.");
-    rep_line (REP_R, 1, "Radius: ", buf);
+    rep_line (REP_R, REP_ROW (1), "Radius: ", buf);
     scan_value (buf, si->SurfaceGravity ? si->SurfaceGravity : 1, " g.");
-    rep_line (REP_R, 2, "Gravity: ", buf);
+    rep_line (REP_R, REP_ROW (2), "Gravity: ", buf);
     scan_value (buf, (ph_u32) si->RotationPeriod * 10 / 24, " days");
-    rep_line (REP_R, 3, "Day: ", buf);
+    rep_line (REP_R, REP_ROW (3), "Day: ", buf);
     put_u32 (buf, (ph_u32) (si->AxialTilt < 0 ? -si->AxialTilt
             : si->AxialTilt));
-    rep_line (REP_R, 4, "Tilt: ", buf);
+    rep_line (REP_R, REP_ROW (4), "Tilt: ", buf);
 
-    /* the scans: how many nodes of each kind (the maps: the lander;
-     * TFB_Random's seed kept, as the report changes nothing) */
-    {
-        ph_u32 seed = g_uqm.seed;
-
-        put_u32 (buf, g_sys.gen->minerals (world, 0xFF));
-        rep_line (REP_L, 7, "Minerals: ", buf);
-        put_u32 (buf, g_sys.gen->energy (world, 0xFF));
-        rep_line (REP_L, 8, "Energy: ", buf);
-        put_u32 (buf, g_sys.gen->life (world, 0xFF));
-        rep_line (REP_L, 9, "Life: ", buf);
-        g_uqm.seed = seed;
-    }
+    /* the scans: how many nodes of each kind (orbr_count's; the maps:
+     * the lander) */
+    put_u32 (buf, counts[0]);
+    rep_line (REP_L, REP_CNT_Y, "Minerals: ", buf);
+    put_u32 (buf, counts[1]);
+    rep_line (REP_L, REP_CNT_Y + REP_CNT_DY, "Energy: ", buf);
+    put_u32 (buf, counts[2]);
+    rep_line (REP_L, REP_CNT_Y + 2 * REP_CNT_DY, "Life: ", buf);
 }
 
 /* --- the scans ---------------------------------------------------------- */

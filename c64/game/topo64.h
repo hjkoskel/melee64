@@ -19,7 +19,8 @@
  *    added to each row it covers.  The adds wrap, as UQM's.
  *  - DitherMap, ValidateMap: UQM's, row by row.
  *
- *  Not the gas giants (MakeGasGiant): they are not landed on.
+ *  Not the gas giants (MakeGasGiant): they are not landed on (the half
+ *  map below has their bands).
  *
  *  Strict C89.
  */
@@ -64,5 +65,42 @@ ph_i16 topo_base (ph_u8 type);
 
 /* the spans' bytes the last map used */
 extern ph_u16 topo_spans_used;
+
+/* --- the half map (ORBIT's turning planet, game/orbsph64.h) --------- */
+
+/* not the LANDER program's overlay: the half map; ORBIT's overlay
+ * (game/orbtopo64.c) has the half map alone */
+#ifndef PRG_LANDER
+#define TOPO_HALF
+#endif
+#ifdef PRG_ORBIT
+#define TOPO_HALF_ONLY
+/* (ORBIT's overlay: the world type's plan_topo row and the row's RAM,
+ * its caller's) */
+extern const ph_u16 *topo_t;
+extern ph_s8 *topo_row;
+#endif
+
+#define TOPO_HW (MAP_WIDTH / 2)             /* 121 cells a row        */
+#define TOPO_HH ((MAP_HEIGHT + 1) / 2)      /* 38 rows                */
+
+/* the half map of world type type (a gas giant too) from seed: the map's
+ * even rows' even cells, its rows (0 .. TOPO_HH - 1, TOPO_HW cells) to
+ * row in order.  The faults and the craters exactly topo_generate's; the
+ * dither its own random numbers (a TFB_Random for 4 of its cells), so a
+ * cratered world's cells are the map's +-4 at most there; ValidateMap
+ * on its rows (the cell before a row's first: the last half row's last,
+ * which differs from the map only where a step went past 128).  A gas
+ * giant: MakeGasGiant's bands from its random numbers (their edges'
+ * faults, the storms and the dither left out); a cell is the band's
+ * value (0 .. 255, as a ph_s8).  0, or 1 as topo_generate */
+ph_u8 topo_half (ph_u32 seed, ph_u8 type, void *work_a, void *work_b,
+        topo_row_fn row);
+
+#ifndef __CC65__
+/* the host's checks (tools/topocheck -2): 0 leaves the dither out of
+ * both maps */
+extern ph_u8 topo_dither_on;
+#endif
 
 #endif

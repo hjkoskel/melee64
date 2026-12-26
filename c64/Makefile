@@ -555,22 +555,65 @@ ORBIT_SRC   = game/main_orbit.c $(OR_SRC) game/physics64.c game/bitmap64.c \
               $(filter-out game/gnew64.c,$(GSTATE_SRC)) \
               game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
               game/keys_c64.s game/kbd_c64.s game/bm_c64.s game/rand_c64.s \
-              game/phys_c64.s game/disk_c64.s game/io_c64.s game/sqrt_c64.s
-# (as SOLARSYS's: the masks and the planet data under the I/O, the
-# file's part orbit*.prg.hi)
+              game/phys_c64.s game/disk_c64.s game/io_c64.s game/sqrt_c64.s \
+              game/orbtick_c64.s
+# (as SOLARSYS's: the planet data under the I/O, the file's part
+# orbit*.prg.hi; no masks: the turning planet, game/orbsph64.h)
 OR_FLAGS    = -DPRG_ORBIT -DPH_C -DSTARS64_CUR -DIP64_MASK_IO -DPLAN64_IO
+OR_ASFLAGS  = --asm-define IO_NO_MASK
 
 orbit.prg: $(ORBIT_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg
-	$(CL65) $(PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN $(SS_ASFLAGS) $(SS_IOFLAGS) \
+	$(CL65) $(PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN $(SS_ASFLAGS) $(SS_IOFLAGS) $(OR_ASFLAGS) \
 	    -m orbit.map -Ln orbit.lbl -o $@ $(ORBIT_SRC)
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ orbit.map $(RES_BASE)
 orovl/ssgen1: orbit.prg $(SS_OVL_DEP)
 	sh tools/mkssovl.sh orbit.lbl orovl ssgen 0xC400 0xC00 $(OR_FLAGS)
 
+# the turning planet's overlays (game/orbsph64.h, orbovl.cfg), linked
+# against a program's labels: $(1) the program; $(1)ovl/orbtopo (the half
+# map: game/topo64.c, its own TFB_Random with the table) and orbsph
+define orb_ovl
+	mkdir -p $(1)ovl
+	$(PYTHON) tools/mksyms.py $(1).lbl $(1)ovl/syms.s _TFB_Random _tfb_step
+	ca65 -t c64 -o $(1)ovl/syms.o $(1)ovl/syms.s
+	ca65 -t c64 -o $(1)ovl/thdr.o game/orbovl_c64.s
+	ca65 -t c64 -D SPH -o $(1)ovl/shdr.o game/orbovl_c64.s
+	cc65 -t c64 -Ors -I. -DPRG_ORBIT -o $(1)ovl/otopo.s game/orbtopo64.c
+	ca65 -t c64 -o $(1)ovl/otopo.o $(1)ovl/otopo.s
+	cc65 -t c64 -Ors -I. -DPRG_ORBIT -o $(1)ovl/topo.s game/topo64.c
+	ca65 -t c64 -o $(1)ovl/topo.o $(1)ovl/topo.s
+	ca65 -t c64 -D TOPO_HALF -o $(1)ovl/topoa.o game/topo_c64.s
+	ca65 -t c64 -D RAND_FAST -D RAND_TAB=0xE000 -o $(1)ovl/rand.o game/rand_c64.s
+	ca65 -t c64 -o $(1)ovl/otopoa.o game/orbtopo_c64.s
+	ld65 -C orbovl.cfg -m $(1)ovl/orbtopo.map -o $(1)ovl/orbtopo \
+	    $(1)ovl/thdr.o $(1)ovl/otopo.o $(1)ovl/otopoa.o $(1)ovl/topo.o \
+	    $(1)ovl/topoa.o $(1)ovl/rand.o $(1)ovl/syms.o c64.lib
+	cc65 -t c64 -Ors -I. -DPRG_ORBIT -o $(1)ovl/osph.s game/orbsph64.c
+	ca65 -t c64 -o $(1)ovl/osph.o $(1)ovl/osph.s
+	ca65 -t c64 -o $(1)ovl/orend.o game/orbrend_c64.s
+	ca65 -t c64 -o $(1)ovl/osphr.o game/orbsphr_c64.s
+	ld65 -C orbsph.cfg -m $(1)ovl/orbsph.map -o $(1)ovl/orbsph \
+	    $(1)ovl/shdr.o $(1)ovl/osph.o $(1)ovl/osphr.o $(1)ovl/orend.o \
+	    $(1)ovl/syms.o c64.lib
+	@ls -l $(1)ovl/orbtopo $(1)ovl/orbsph
+endef
+ORB_OVL_DEP = game/orbtopo64.c game/orbtopo_c64.s game/orbsph64.c game/orbsph64.h \
+              game/orbsphr_c64.s \
+              game/orbovl_c64.s game/orbrend_c64.s game/topo64.c \
+              game/topo64.h game/topo_c64.s game/rand_c64.s orbovl.cfg \
+              orbsph.cfg \
+              data/sphere64.h data/lander64.h data/plan64.h
+orbitovl/orbtopo: orbit.prg $(ORB_OVL_DEP)
+	$(call orb_ovl,orbit)
+orbit_tovl/orbtopo: orbit_t.prg $(ORB_OVL_DEP)
+	$(call orb_ovl,orbit_t)
+orbit_tripovl/orbtopo: orbit_trip.prg $(ORB_OVL_DEP)
+	$(call orb_ovl,orbit_trip)
+
 # the orbit check (OR_RCHK: game/ortest64.c instead of the player)
 orbit_t.prg: $(ORBIT_SRC) game/ortest64.c $(GAME_HDR) $(SS_DATA) prg.cfg
-	$(CL65) $(PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN -DOR_RCHK $(SS_ASFLAGS) $(SS_IOFLAGS) \
+	$(CL65) $(PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN -DOR_RCHK $(SS_ASFLAGS) $(SS_IOFLAGS) $(OR_ASFLAGS) \
 	    -m orbit_t.map -Ln orbit_t.lbl -o $@ $(ORBIT_SRC) \
 	    game/ortest64.c game/gnew64.c
 	@rm -f game/*.o *.o
@@ -729,7 +772,8 @@ SS_OVLS  = $(foreach g,1 2 3 4 5 6,ssfl$(g)=ssovl/ssfl$(g))
 OR_OVLS  = $(foreach g,1 2 3 4 5 6,ssgen$(g)=orovl/ssgen$(g))
 UQM_PRGS = hyper=hyper.pk hyspr=hyper_spr.prg hyhi=hyper_hi.prg \
            starmap=starmap.pk solarsys=solarsys.pk orbit=orbit.pk \
-           $(SS_OVLS) $(OR_OVLS) lander=lander.pk lndtopo=lndtopo.prg \
+           $(SS_OVLS) $(OR_OVLS) orbtopo=orbitovl/orbtopo \
+           orbsph=orbitovl/orbsph lander=lander.pk lndtopo=lndtopo.prg \
            lndsp1=lndsp1.prg lndspr=lndspr.prg slides=slides.pk
 # (and BATTLE: battlec, the campaign's battles, with all 26 ships' files
 # and the campaign overlay, ovlc/: tools/mkd81.sh BATTLE_OVL; COMM, the
@@ -737,7 +781,8 @@ UQM_PRGS = hyper=hyper.pk hyspr=hyper_spr.prg hyhi=hyper_hi.prg \
 # (the game boots COMM: its title, a new game or a saved one; the
 # checks' copy, uqm64_v.d81, boots HYPER: a new game at once)
 UQM_DISK_DEP = hyper.pk hyper_spr.prg hyper_hi.prg starmap.pk \
-           solarsys.pk ssovl/ssfl1 orbit.pk orovl/ssgen1 battlec.pk ovlc \
+           solarsys.pk ssovl/ssfl1 orbit.pk orovl/ssgen1 orbitovl/orbtopo \
+           battlec.pk ovlc \
            comm.pk commovl/stamp commovl/sb commovl/mn commtext/stamp \
            lander.pk lndtopo.prg lndsp1.prg lndspr.prg lrep/stamp \
            slides.pk tools/mkd81.sh
@@ -773,7 +818,7 @@ solarsys_trip.prg: $(SOLARSYS_SRC) game/sstrip64.c $(GAME_HDR) $(SS_DATA) \
 ssovl_trip/ssfl1: solarsys_trip.prg $(SS_OVL_DEP)
 	sh tools/mkssovl.sh solarsys_trip.lbl ssovl_trip ssfl 0xC800 0x300 $(SS_FLAGS)
 orbit_trip.prg: $(ORBIT_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg
-	$(CL65) $(PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN -DOR_TRIP $(SS_ASFLAGS) $(SS_IOFLAGS) \
+	$(CL65) $(PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN -DOR_TRIP $(SS_ASFLAGS) $(SS_IOFLAGS) $(OR_ASFLAGS) \
 	    -m orbit_trip.map -Ln orbit_trip.lbl -o $@ $(ORBIT_SRC)
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ orbit_trip.map $(RES_BASE)
@@ -785,11 +830,14 @@ LND_TRIP_DISK = lander=lander_trip.pk lndtopo=lndtopo_trip.prg \
                 lndsp1=lndsp1.prg lndspr=lndspr.prg
 uqm64_trip.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg \
                 solarsys_trip.pk ssovl_trip/ssfl1 orbit_trip.pk \
-                orovl_trip/ssgen1 $(LND_TRIP_FILES) tools/mkd81.sh
+                orovl_trip/ssgen1 orbit_tripovl/orbtopo $(LND_TRIP_FILES) \
+                tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmbootp.prg hyper=hyper.pk hyspr=hyper_spr.prg \
 	    hyhi=hyper_hi.prg solarsys=solarsys_trip.pk orbit=orbit_trip.pk \
 	    $(subst ssovl/,ssovl_trip/,$(SS_OVLS)) \
-	    $(subst orovl/,orovl_trip/,$(OR_OVLS)) $(LND_TRIP_DISK)
+	    $(subst orovl/,orovl_trip/,$(OR_OVLS)) \
+	    orbtopo=orbit_tripovl/orbtopo orbsph=orbit_tripovl/orbsph \
+	    $(LND_TRIP_DISK)
 vice-trip: uqm64_trip.d81
 	sh tools/vicetrip.sh uqm64_trip.d81
 # the same with the KERNAL's LOAD (VICE's virtual drive: no fast loader,
@@ -895,9 +943,11 @@ vice-lander: uqm64_l.d81 test_lander
 vice-lander-all: test_lander
 	PYTHON=$(PYTHON) sh tools/vicelandall.sh
 
-uqm64_o.d81: uqmborp.prg orbit_t.pk orovl_t/ssgen1 tools/mkd81.sh
+uqm64_o.d81: uqmborp.prg orbit_t.pk orovl_t/ssgen1 orbit_tovl/orbtopo \
+             tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmborp.prg orbit=orbit_t.pk \
-	    $(subst orovl/,orovl_t/,$(OR_OVLS))
+	    $(subst orovl/,orovl_t/,$(OR_OVLS)) \
+	    orbtopo=orbit_tovl/orbtopo orbsph=orbit_tovl/orbsph
 
 # the dialogue's check (make vice-comm): COMM_AUTO's program, its
 # overlays and the text
@@ -1030,6 +1080,19 @@ topocheck: $(TOPO_PORT_SRC) topouqm.o topouqm_lib.o $(SYS_DEP) game/topo64.h
 	    topouqm_lib.o
 topo-check: topocheck
 	./topocheck
+# ORBIT's turning planet on the host (tools/orbcheck: the overlays' C and
+# a model of the turn's code; -p a picture)
+ORB_PORT_SRC = tools/orbcheck/orbcheck.c $(EV_DIR)/evrun.c $(EV_DIR)/evport.c \
+               $(GSTATE_SRC) $(SYS_SRC) game/physics64.c game/stars64.c \
+               game/ss64.c game/ipgrp64.c game/grpinit64.c game/ip64.c \
+               game/ipdraw64.c game/bitmap64.c game/side64.c game/topo64.c \
+               game/orbtopo64.c game/orbsph64.c tools/orbcheck/orbmodel.c
+orbcheck: $(ORB_PORT_SRC) $(SYS_DEP) game/topo64.h game/orbsph64.h \
+          tools/orbcheck/orbmodel.h \
+          data/sphere64.h data/lander64.h
+	$(CC) $(C89FLAGS) -O2 -I$(EV_DIR) -o $@ $(ORB_PORT_SRC)
+data/sphere64.h: tools/mksphere.py
+	$(PYTHON) tools/mksphere.py $@
 # each world type's elevations (tools/mklander.py's colours; in git: UQM's
 # sources needed to make it again, make topo-hist)
 topo-hist: topocheck
@@ -1155,10 +1218,12 @@ SSTEST_SRC  = test_solarsys.c game/sstest64.c game/ss64.c game/ipgrp64.c game/ss
               game/grpinit64.c $(SSTEST_C)
 ORTEST_SRC  = test_orbit.c game/ortest64.c game/orbit64.c game/orbr64.c game/side64.c \
               game/campsys64.c game/campcall64.c \
-              $(SSTEST_C)
+              game/topo64.c game/orbtopo64.c game/orbsph64.c \
+              tools/orbcheck/orbmodel.c $(SSTEST_C)
 test_solarsys: $(SSTEST_SRC) $(GAME_HDR) $(SS_DATA)
 	$(CC) $(C89FLAGS) -DSS_NO_EVENTS -o $@ $(SSTEST_SRC)
-test_orbit: $(ORTEST_SRC) $(GAME_HDR) $(SS_DATA)
+test_orbit: $(ORTEST_SRC) $(GAME_HDR) $(SS_DATA) game/orbsph64.h \
+            tools/orbcheck/orbmodel.h data/sphere64.h data/lander64.h
 	$(CC) $(C89FLAGS) -o $@ $(ORTEST_SRC)
 SCTEST_SRC  = test_ssscale.c game/ss64.c game/ipgrp64.c game/grpinit64.c $(SSTEST_C)
 test_ssscale: $(SCTEST_SRC) $(GAME_HDR) $(SS_DATA)

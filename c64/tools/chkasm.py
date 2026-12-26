@@ -31,6 +31,20 @@ V = "offsetof (ph_velocity, %s)"
 EV = "offsetof (b64_element, vel) + offsetof (ph_velocity, %s)"
 
 TABLE = {
+    # ORBIT's turning planet (game/orbsph64.h, data/sphere64.h)
+    "orbrend_c64.s:SPR": "ORB_SPR", "orbrend_c64.s:P0": "ORB_P0",
+    "orbrend_c64.s:P1": "ORB_P1", "orbrend_c64.s:P2": "ORB_P2",
+    "orbrend_c64.s:P3": "ORB_P3", "orbrend_c64.s:MSK": "ORB_MSK",
+    "orbrend_c64.s:DST": "ORB_DST", "orbrend_c64.s:RT": "ORB_RENDT",
+    "orbrend_c64.s:NROWS": "SPH_SY", "orbrend_c64.s:SPLIT": "21 - SPH_OY",
+    "orbrend_c64.s:HW": "ORB_HW", "orbrend_c64.s:PTRS": "ORB_SPR - 8",
+    "orbrend_c64.s:BLOCK": "ORB_BLOCK",
+    "orbsphr_c64.s:ORB_P0": "ORB_P0", "orbsphr_c64.s:ORB_P1": "ORB_P1",
+    "orbsphr_c64.s:ORB_P2": "ORB_P2", "orbsphr_c64.s:ORB_P3": "ORB_P3",
+    "orbsphr_c64.s:ORB_MSK": "ORB_MSK", "orbsphr_c64.s:ORB_DST": "ORB_DST",
+    "orbsphr_c64.s:NONE": "SPH_LON_NONE", "orbsphr_c64.s:HW": "ORB_HW",
+    "orbsphr_c64.s:ROW": "ORB_ROW", "orbsphr_c64.s:HROW": "ORB_HROW",
+    "orbtick_c64.s:ORB_REND": "ORB_REND",
     # b64_element
     "E_TYPE": E % "type", "E_SIDE": E % "side", "E_FLAGS": E % "flags",
     "W_FLAGS": E % "flags", "E_RADIUS": E % "radius", "E_ANGLE": E % "angle",
@@ -234,6 +248,8 @@ HEADERS = """#include <stddef.h>
 #include "game/lnddraw64.h"
 #include "game/ipdraw64.h"
 #include "game/ss64.h"
+#include "game/orbsph64.h"
+#include "data/sphere64.h"
 """
 
 

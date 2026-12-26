@@ -2,16 +2,17 @@
  *  topo64.c - a world's elevation map, row by row (topo64.h): plangen.c's
  *  GeneratePlanetSurface for the worlds it generates (TOPO_ALGO,
  *  CRATERED_ALGO), DeltaTopography (gentopo.c), MakeCrater, DitherMap
- *  and ValidateMap.
+ *  and ValidateMap; the half map (TOPO_HALF), MakeGasGiant's bands too.
  *
  *  Strict C89.
  */
 
 #include <string.h>
 
-#ifndef PRG_LANDER
+#if !defined (PRG_LANDER) && !defined (PRG_ORBIT)
 #define PLAN64_TOPO                 /* (the LANDER program's overlay:
-                                     * the program has them) */
+                                     * the program has them; ORBIT's:
+                                     * a copy of the row, topo_t) */
 #endif
 #include "topo64.h"
 #include "sysgen64.h"
@@ -22,7 +23,7 @@
 
 /* the C64 (the LANDER program's overlay): the rows' work in
  * game/topo_c64.s, which shares these (the host: the C below) */
-#if defined (__CC65__) && defined (PRG_LANDER)
+#if defined (__CC65__) && (defined (PRG_LANDER) || defined (PRG_ORBIT))
 #define TOPO_ASM
 #define SHARED
 void topo_asm_init (void);
@@ -31,6 +32,11 @@ void topo_faults_row (void);
 void topo_dither_row (void);
 void topo_validate_row (void);
 void __fastcall__ topo_craters_row (ph_u8 y);
+#ifdef TOPO_HALF
+void topo_faults_double (void);
+void topo_compact (void);
+extern ph_u8 topo_cr_skip;
+#endif
 #else
 #define SHARED static
 #endif
@@ -73,13 +79,24 @@ SHARED ph_i16 *topo_acc;            /* (topo_c64.s: W + 1 low bytes,
 SHARED crater *topo_crt;
 SHARED ph_u8 *topo_spans;
 SHARED ph_s8 *topo_row;
+#ifdef TOPO_HALF_ONLY
+const ph_u16 *topo_t;
+#endif
 SHARED ph_u16 topo_nf;
 SHARED ph_u8 topo_depth;
 SHARED ph_i16 topo_base0;           /* each row's sum's start: the
                                      * faults' -delta outside them    */
 static ph_u8 n_craters;
 /* the craters by their first row, the ones on the row */
+#ifdef TOPO_HALF_ONLY
+/* (ORBIT's overlay: topo_first out of its slot, orbovl.cfg TOPOFIRST) */
+#pragma bss-name (push, "TOPOFIRST")
+SHARED ph_u8 topo_first[H];
+#pragma bss-name (pop)
+SHARED ph_u8 topo_act[TOPO_MAX_CRATERS], topo_nact;
+#else
 SHARED ph_u8 topo_first[H], topo_act[TOPO_MAX_CRATERS], topo_nact;
+#endif
 
 #define DELTA_Y ((ph_i16) ((H - 1) << 1))
 
@@ -315,6 +332,18 @@ crater_span (ph_i16 lf, ph_i16 rt, ph_u8 rim_pixels, ph_s8 rim,
 
 /* --- DitherMap, ValidateMap ----------------------------------------- */
 
+/* the rows' width (the half map's: TOPO_HW; topo_c64.s's RW) */
+#if defined (TOPO_HALF_ONLY)
+#define topo_w TOPO_HW
+#elif defined (TOPO_HALF)
+static ph_u8 topo_w;
+#else
+#define topo_w W
+#endif
+#ifndef __CC65__
+ph_u8 topo_dither_on = 1;
+#endif
+
 SHARED ph_u8 topo_dith_i;           /* (the cell's index & 3)         */
 SHARED ph_u32 topo_dith_r;
 
@@ -327,7 +356,11 @@ dither_row (void)
 #define DITHER_VARIANCE (1 << (RANGE_SHIFT - 3))
     ph_u8 x;
 
-    for (x = 0; x < W; ++x)
+#ifndef __CC65__
+    if (!topo_dither_on)
+        return;
+#endif
+    for (x = 0; x < topo_w; ++x)
     {
         if (topo_dith_i == 0)
             topo_dith_r = TFB_Random ();
@@ -353,7 +386,7 @@ validate_init (void)
     last = *p++;
     state = pixel_count[0] = pixel_count[1] = 0;
     lb[0] = lb[1] = 0;
-    for (i = W - 1; i; --i)
+    for (i = (ph_u8) (topo_w - 1); i; --i)
     {
         if (pixel_count[state]++ == 0)
             lb[state] = last;
@@ -378,7 +411,7 @@ validate_row (void)
     ph_s8 *p = topo_row, last = topo_last;
     ph_u8 i;
 
-    for (i = W; i; --i, ++p)
+    for (i = topo_w; i; --i, ++p)
     {
         if (last > *p)
         {
@@ -415,6 +448,11 @@ crater_size (ph_u16 w)
 
 #define NONE 0xFF
 
+#ifdef TOPO_HALF_ONLY
+/* each crater radius's spans (crater_size: 17 at most), + 1 */
+static ph_u16 walked[(H >> 2) + 1];
+#endif
+
 /* TFB_SeedRandom (game/sysgen64.c's: the LANDER program's overlay has
  * no generator to take it from) */
 static ph_u32
@@ -430,11 +468,85 @@ seed_random (ph_u32 s)
     return old;
 }
 
-ph_u8
-topo_generate (ph_u32 seed, ph_u8 type, void *work_a, void *work_b,
-        topo_row_fn row_fn)
+/* (the full map's or the half map's generate; the host's both) */
+#if !defined (TOPO_HALF)
+#define HALF 0
+#define generate topo_generate
+#define GEN_ARG
+#elif defined (TOPO_HALF_ONLY)
+#define HALF 1
+#define generate topo_half
+#define GEN_ARG
+#else
+#define HALF half
+#define GEN_ARG , ph_u8 half
+#endif
+
+#ifdef TOPO_HALF
+/* MakeGasGiant's bands, the half map's rows (its random numbers: each
+ * band edge's DeltaTopography (50 faults, 2 each) drawn, not made) */
+static void
+gas_giant (ph_u8 num_bands, topo_row_fn row_fn)
 {
+#define NUM_BAND_COLORS 4
+    ph_u8 band_height, band_bump, i, k, y, last_y, next_y, cur_y;
+    ph_s8 band_error;
+    ph_u8 band_delta;
+    ph_u16 lo, hi;
+    ph_u32 r;
+
+    band_height = (ph_u8) (H / num_bands);
+    band_bump = (ph_u8) (H % num_bands);
+    band_error = (ph_s8) (num_bands >> 1);
+    band_delta = (ph_u8) (((LOWORD (TFB_Random ()) & (NUM_BAND_COLORS - 1))
+            << RANGE_SHIFT) + (1 << (RANGE_SHIFT - 1)));
+    last_y = next_y = 0;
+    y = 0;                          /* the half rows made */
+    for (i = num_bands; i > 0; --i)
+    {
+        r = TFB_Random ();
+        lo = LOWORD (r);
+        hi = HIWORD (r);
+        next_y = (ph_u8) (next_y + band_height);
+        if ((band_error = (ph_s8) (band_error - band_bump)) < 0)
+        {
+            ++next_y;
+            band_error = (ph_s8) (band_error + num_bands);
+        }
+        if (i == 1)
+            cur_y = H;
+        else
+        {
+            cur_y = (ph_u8) (next_y + ((band_height - 2) >> 1)
+                    - (LOBYTE (hi) % (band_height - 2) + 1));
+            for (k = 0; k < 100; ++k)
+                TFB_Random ();
+        }
+        /* its rows: last_y .. cur_y - 1, the even ones */
+        memset (topo_row, (ph_s8) band_delta, TOPO_HW);
+        for (; (ph_u8) (y << 1) < cur_y; ++y)
+            row_fn (y, topo_row);
+        last_y = cur_y;
+        band_delta = (ph_u8) ((band_delta + ((((LOBYTE (lo) & 1) << 1) - 1)
+                << RANGE_SHIFT)) & ((1 << RANGE_SHIFT) * NUM_BAND_COLORS
+                - 1));
+    }
+    (void) last_y;
+}
+#endif
+
+#if defined (TOPO_HALF) && !defined (TOPO_HALF_ONLY)
+static
+#endif
+ph_u8
+generate (ph_u32 seed, ph_u8 type, void *work_a, void *work_b,
+        topo_row_fn row_fn GEN_ARG)
+{
+#ifdef TOPO_HALF_ONLY
+    const ph_u16 *t = topo_t;
+#else
     const ph_u16 *t = plan_topo[type];
+#endif
     ph_u8 algo = (ph_u8) t[4];
     ph_u32 old_seed;
     ph_u16 lo, at;
@@ -448,22 +560,48 @@ topo_generate (ph_u32 seed, ph_u8 type, void *work_a, void *work_b,
     crater *c;
 
     topo_flt = (fault *) work_a;
+#ifdef TOPO_HALF_ONLY
+    /* ORBIT's overlay (game/orbtopo64.c): work A the faults' chunks of
+     * 256 (topo_c64.s: 10 pages each), then the craters and their spans
+     * (tools/topocheck -2: 6,744 bytes at most); work B the sums; the
+     * row topo_row (the caller's) */
+    (void) type;
+    topo_crt = (crater *) ((ph_u8 *) work_a
+            + (ph_u16) ((t[0] + 255) >> 8) * (10u * 256));
+    topo_spans = (ph_u8 *) (topo_crt + t[2]);
+    topo_acc = (ph_i16 *) work_b;
+#else
     topo_inc = (ph_u8 *) (topo_flt + TOPO_MAX_FAULTS);
     topo_acc = (ph_i16 *) work_b;
     topo_crt = (crater *) (topo_acc + W + 1);
     topo_spans = (ph_u8 *) (topo_crt + TOPO_MAX_CRATERS);
     topo_row = (ph_s8 *) (topo_spans + TOPO_SPANS);
+#endif
 #ifdef TOPO_ASM
     topo_asm_init ();               /* (the addresses into its code) */
 #endif
 
     old_seed = seed_random (seed);
+#ifdef TOPO_HALF
+#ifndef TOPO_HALF_ONLY
+    topo_w = (ph_u8) (half ? TOPO_HW : W);
+#endif
+    if (algo == GAS_GIANT_ALGO)
+    {
+        gas_giant ((ph_u8) t[0], row_fn);
+        seed_random (old_seed);
+        return 0;
+    }
+#endif
     topo_depth = (ph_u8) t[1];
     faults_init (t[0], (ph_i16) t[1]);
     /* the craters (each its two random numbers), listed by first row */
     memset (topo_first, NONE, sizeof topo_first);
     n_craters = (ph_u8) t[2];
     at = 0;
+#ifdef TOPO_HALF_ONLY
+    memset (walked, 0, sizeof walked);
+#endif
     for (i = 0, c = topo_crt; i < n_craters; ++i, ++c)
     {
         lo = LOWORD (TFB_Random ());
@@ -474,13 +612,25 @@ topo_generate (ph_u32 seed, ph_u8 type, void *work_a, void *work_b,
         c->half = (ph_u8) (cw >> 1);
         c->a = (ph_u8) (cx + c->half);
         c->b = (ph_u8) (cy + c->half);
-        if (crater_walk (c, at))
+#ifdef TOPO_HALF_ONLY
+        /* (ORBIT: a radius walked before, its spans again; no world of
+         * the game's fills TOPO_SPANS without) */
+        if (walked[c->half])
+            c->span = (ph_u16) (walked[c->half] - 1);
+        else
+#endif
         {
-            bad = 1;
-            c->half = 0xFF;         /* (left out) */
-            continue;
+            if (crater_walk (c, at))
+            {
+                bad = 1;
+                c->half = 0xFF;     /* (left out) */
+                continue;
+            }
+#ifdef TOPO_HALF_ONLY
+            walked[c->half] = (ph_u16) (at + 1);
+#endif
+            at = (ph_u16) (at + ((c->half + 1) << 1));
         }
-        at = (ph_u16) (at + ((c->half + 1) << 1));
         c->next = topo_first[cy];
         topo_first[cy] = i;
     }
@@ -495,11 +645,23 @@ topo_generate (ph_u32 seed, ph_u8 type, void *work_a, void *work_b,
     {
         if (topo_nf)
         {
+#if defined (TOPO_ASM) && defined (TOPO_HALF)
+            /* the half map: the lines two rows a step from row 2 on
+             * (topo_c64.s), the odd rows not summed */
+            if (!HALF || y < 2 || !(y & 1))
+                faults_row ();
+            if (HALF && y == 1)
+                topo_faults_double ();
+#else
             faults_row ();
+#endif
         }
         else
             memset (topo_row, 0, W);
 #ifdef TOPO_ASM
+#ifdef TOPO_HALF
+        topo_cr_skip = (ph_u8) (HALF && (y & 1));  /* (a row left out) */
+#endif
         topo_craters_row (y);
 #else
         /* the craters starting here join the ones still on */
@@ -519,18 +681,50 @@ topo_generate (ph_u32 seed, ph_u8 type, void *work_a, void *work_b,
                 ++i;
         }
 #endif
+#ifdef TOPO_HALF
+        if (HALF)
+        {
+            /* (an odd row: its sums and craters are the next even
+             * row's to write over) */
+            if (y & 1)
+                continue;
+#ifdef TOPO_ASM
+            topo_compact ();
+#else
+            for (i = 0; i < TOPO_HW; ++i)
+                topo_row[i] = topo_row[i << 1];
+#endif
+        }
+#endif
         if (algo == CRATERED_ALGO)
             dither_row ();
         if (y == 0)
             validate_init ();
         validate_row ();
-        row_fn (y, topo_row);
+        row_fn ((ph_u8) (HALF ? y >> 1 : y), topo_row);
     }
     seed_random (old_seed);
     return bad;
 }
 
-#ifndef PRG_LANDER
+#if defined (TOPO_HALF) && !defined (TOPO_HALF_ONLY)
+ph_u8
+topo_generate (ph_u32 seed, ph_u8 type, void *work_a, void *work_b,
+        topo_row_fn row_fn)
+{
+    return generate (seed, type, work_a, work_b, row_fn, 0);
+}
+
+ph_u8
+topo_half (ph_u32 seed, ph_u8 type, void *work_a, void *work_b,
+        topo_row_fn row_fn)
+{
+    return generate (seed, type, work_a, work_b, row_fn, 1);
+}
+#endif
+#undef generate
+
+#if !defined (PRG_LANDER) && !defined (TOPO_HALF_ONLY)
 ph_i16
 topo_base (ph_u8 type)
 {

@@ -14,6 +14,12 @@
  *  -h: instead, each world type's histogram of elevation + base (0..255,
  *  as UQM's RenderTopography colours it) over its worlds, a line each
  *  (tools/mklander.py fits the C64's colours to it).
+ *  -2: instead, the half map (topo64.h topo_half: ORBIT's turning planet)
+ *  of every world, gas giants too, against the map's even rows' even
+ *  cells (both without the dither: the faults and the craters must be
+ *  the same, ValidateMap's chain may differ); the work each needs in the
+ *  C64's layout (game/orbtopo64.c); a CRC of all half maps (with the
+ *  dither, tools/topocheck/expect2.txt: ORBIT's check).
  *
  *  Host only.
  */
@@ -38,7 +44,11 @@ static void no_day (const unsigned char *r) { (void) r; }
 static ph_s8 map_port[TOPO_SIZE], map_uqm[TOPO_SIZE];
 static unsigned char work[TOPO_WORK];
 static unsigned worlds, differ, cells, types[NUMBER_OF_PLANET_TYPES], verbose;
-static unsigned hist_mode;
+static unsigned hist_mode, half_mode;
+static ph_s8 half_map[TOPO_HW * TOPO_HH];
+static unsigned h_worlds, h_differ, h_cells, h_gas;
+static unsigned long h_need_most;
+static ph_u16 h_all = 0xFFFF;
 static unsigned long hist[NUMBER_OF_PLANET_TYPES][256];
 static int max_diff, min_abs = 128;
 static ph_u16 all = 0xFFFF, spans_most;
@@ -49,19 +59,82 @@ take_row (ph_u8 y, const ph_s8 *cells)
     memcpy (map_port + (unsigned) y * MAP_WIDTH, cells, MAP_WIDTH);
 }
 
+static void
+take_half (ph_u8 y, const ph_s8 *cells)
+{
+    memcpy (half_map + (unsigned) y * TOPO_HW, cells, TOPO_HW);
+}
+
 static ph_u16
-map_crc (const ph_s8 *map)
+crc_of (const ph_s8 *map, unsigned size)
 {
     ph_u16 crc = 0xFFFF;
     unsigned i, b;
 
-    for (i = 0; i < TOPO_SIZE; ++i)
+    for (i = 0; i < size; ++i)
     {
         crc ^= (ph_u16) ((ph_u8) map[i] << 8);
         for (b = 0; b < 8; ++b)
             crc = (ph_u16) (crc & 0x8000 ? (crc << 1) ^ 0x1021 : crc << 1);
     }
     return crc;
+}
+
+#define map_crc(map) crc_of ((map), TOPO_SIZE)
+
+/* -2: world w's half map against its map's even cells */
+static void
+check_half (sys_desc *w, unsigned k, unsigned p, int m)
+{
+    ph_u8 t = (ph_u8) (w->data_index & ~PLANET_SHIELDED);
+    unsigned x, y, n = 0;
+    unsigned long need;
+    ph_u16 crc;
+
+    if (t >= NUMBER_OF_PLANET_TYPES)
+        return;
+    topo_dither_on = 1;
+    if (topo_half (w->rand_seed, t, work, work + TOPO_WORK_A, take_half))
+    {
+        printf ("star %u planet %u moon %d: the craters' spans do not fit\n",
+                k, p, m);
+        ++h_differ;
+        return;
+    }
+    crc = crc_of (half_map, sizeof half_map);
+    h_all = (ph_u16) (h_all ^ crc);
+    h_all = (ph_u16) ((h_all << 3) | (h_all >> 13));
+    ++h_worlds;
+    if (verbose)
+        printf ("star %u planet %u moon %d type %u seed %08lx crc %04x\n",
+                k, p, m, t, (unsigned long) w->rand_seed, crc);
+    if (PLANALGO (plan_frame[t].type) == GAS_GIANT_ALGO)
+    {
+        ++h_gas;
+        return;
+    }
+    /* the C64's work: the faults' chunks of 256 (10 pages), the craters
+     * (6 bytes each), their spans */
+    need = (plan_topo[t][0] + 255) / 256 * 2560uL + plan_topo[t][2] * 6uL
+            + topo_spans_used;
+    if (need > h_need_most)
+        h_need_most = need;
+    topo_dither_on = 0;
+    topo_half (w->rand_seed, t, work, work + TOPO_WORK_A, take_half);
+    topo_generate (w->rand_seed, t, work, work + TOPO_WORK_A, take_row);
+    topo_dither_on = 1;
+    for (y = 0; y < TOPO_HH; ++y)
+        for (x = 0; x < TOPO_HW; ++x)
+            if (half_map[y * TOPO_HW + x]
+                    != map_port[(2 * y) * MAP_WIDTH + 2 * x])
+                ++n;
+    if (n)
+    {
+        ++h_differ;
+        h_cells += n;
+        printf ("star %u planet %u moon %d type %u: %u half cells differ\n",
+                k, p, m, t, n);
+    }
 }
 
 static void
@@ -134,6 +207,9 @@ main (int argc, char **argv)
 
     verbose = argc > 1 && !strcmp (argv[1], "-v");
     hist_mode = argc > 1 && !strcmp (argv[1], "-h");
+    half_mode = argc > 1 && !strcmp (argv[1], "-2");
+    if (argc > 2 && !strcmp (argv[2], "-v"))
+        verbose = 1;
     ev_run (new_game, no_day);
     for (k = 0; k < NUM_STARS; ++k)
     {
@@ -143,11 +219,24 @@ main (int argc, char **argv)
         {
             sys_desc *p = &g_sys.planet[i];
 
-            check (p, k, i, -1);
+            if (half_mode)
+                check_half (p, k, i, -1);
+            else
+                check (p, k, i, -1);
             sys_moons (p);
             for (j = 0; j < p->NumPlanets; ++j)
-                check (&g_sys.moon[j], k, i, (int) j);
+                if (half_mode)
+                    check_half (&g_sys.moon[j], k, i, (int) j);
+                else
+                    check (&g_sys.moon[j], k, i, (int) j);
         }
+    }
+    if (half_mode)
+    {
+        printf ("topocheck -2: %u worlds (%u gas giants), %u differ (%u "
+                "cells); the work %lu bytes at most; crc %04x\n", h_worlds,
+                h_gas, h_differ, h_cells, h_need_most, h_all);
+        return 0;
     }
     for (n = i = 0; i < NUMBER_OF_PLANET_TYPES; ++i)
         n += types[i] != 0;

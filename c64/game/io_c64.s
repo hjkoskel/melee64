@@ -5,14 +5,22 @@
 ;  PLAN64_IO, game/sysgen64.h).  Interrupts are held off while the I/O
 ;  is out (the raster IRQ's handler writes the VIC).
 ;
-        .export _ip_mask_row, _ip_mask_byte, _io_byte, _io_copy
-        .import _ip_mask, popax
+;  IO_NO_MASK (ORBIT: no masks, its turning planet instead): the planet
+;  data's alone.
+;
+        .export _io_byte, _io_copy
+        .import popax
+.ifndef IO_NO_MASK
+        .export _ip_mask_row, _ip_mask_byte
+        .import _ip_mask
+.endif
         .importzp ptr1, ptr2, tmp1, tmp2, tmp3
 
         .bss
 row:    .res 8
 
         .code
+.ifndef IO_NO_MASK
 ; const ph_u8 *__fastcall__ ip_mask_row (ph_u16 off): ip_mask[off ..
 ; off + 7] copied to row
 _ip_mask_row:
@@ -37,6 +45,7 @@ _ip_mask_byte:
         tya
         ldx #0
         rts
+.endif
 
 ; ph_u8 __fastcall__ io_byte (const void *p): *p
 _io_byte:
@@ -69,6 +78,7 @@ _io_copy:
         bne :-
         jmp back
 
+.ifndef IO_NO_MASK
 ; ptr1 = ip_mask + A/X; interrupts off, the I/O out (tmp1: as it was)
 at:     clc
         adc #<_ip_mask
@@ -76,6 +86,7 @@ at:     clc
         txa
         adc #>_ip_mask
         sta ptr1+1
+.endif
 out:    php
         pla
         sta tmp2                    ; the flags

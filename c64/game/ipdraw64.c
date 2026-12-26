@@ -16,34 +16,8 @@
 #include "text64.h"
 
 #if defined (__CC65__) && defined (PRG_ORBIT)
-/* (ORBIT's: a world's picture in its report; no room for the other) */
-void
-ip_stamp (ph_u8 f, ph_i16 x, ph_i16 y, ph_u8 fg, ph_u8 prio)
-{
-    const ph_u8 *m;
-    ph_u16 off = ip_frame_off[f];
-    ph_u8 w = ip_frame_w[f], h = ip_frame_h[f], bpr = (ph_u8) ((w + 7) >> 3);
-    ph_u8 r, c;
-    ph_i16 sx, sy, py = -1;
-
-    x = (ph_i16) (x - ip_frame_hx[f] + SSR_X0);
-    y = (ph_i16) (y - ip_frame_hy[f]);
-    for (r = 0; r < h; ++r, off += bpr)
-    {
-        sy = SSR_Y (y + r);
-        if (sy == py)
-            continue;               /* the 7/8: a row drawn once */
-        py = sy;
-        m = ip_mask_row (off);
-        for (c = 0; c < w; ++c)
-            if (m[c >> 3] & (0x80 >> (c & 7)))
-            {
-                sx = (ph_i16) (x + c);
-                if (bm_cell (sx, sy, fg, prio))
-                    bm_plot (sx, sy);
-            }
-    }
-}
+/* (ORBIT: no pictures, its report has the turning planet,
+ * game/orbsph64.h) */
 #else
 #ifdef __CC65__
 #pragma static-locals (push, on)    /* (often; not recursive) */
@@ -100,6 +74,7 @@ ip_stamp (ph_u8 f, ph_i16 x, ph_i16 y, ph_u8 fg, ph_u8 prio)
 #endif
 #endif
 
+#if !defined (__CC65__) || !defined (PRG_ORBIT)
 ph_u8
 ip_world_color (const sys_desc *world)
 {
@@ -110,7 +85,9 @@ ip_world_color (const sys_desc *world)
     return world->data_index == SA_MATRA ? C_LTRED : C_GREY;
 }
 
-#if !defined (PRG_SOLARSYS)  /* (SOLARSYS: unused) */
+#endif
+
+#if !defined (PRG_SOLARSYS) && !(defined (__CC65__) && defined (PRG_ORBIT))
 ph_u8
 ip_world_frame (const sys_desc *world)
 {

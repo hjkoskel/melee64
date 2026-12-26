@@ -12,4 +12,11 @@
 #if defined (__CC65__) && defined (PLAN64_IO)
 #pragma rodata-name ("IODATA")
 #endif
+/* (ORBIT: its turning planet's (game/orbsph64.h) map parameters and
+ * colours too, copied for its overlay orbtopo) */
+#if defined (__CC65__) && defined (PRG_ORBIT)
+#define PLAN64_TOPO
+#define LANDER64_TERRAIN
+#include "data/lander64.h"
+#endif
 #include "data/plan64.h"

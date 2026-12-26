@@ -33,6 +33,9 @@
 ;
 ;  void tfb_init (void);  (RAND_FAST)
 ;
+;  RAND_TAB (with RAND_FAST; ORBIT's overlay orbtopo: its own room
+;  full): the table at RAND_TAB (3 pages) instead of in the BSS.
+;
 ;  RAND_SHIFT (with RAND_FAST; SOLARSYS: no room for the table): A * s
 ;  by shifts and adds, A's 15 bits from the top (about 700 cycles more a
 ;  step); tfb_init then does nothing.
@@ -63,6 +66,10 @@ p1:     .res 4                      ; A * (s % Q)
 .ifdef RAND_FAST
 .ifdef RAND_SHIFT
 abits:  .res 2                      ; A's bits not yet added (at the top)
+.elseif .defined (RAND_TAB)
+mtl = RAND_TAB                      ; b * A: low, middle, high bytes
+mtm = RAND_TAB + 256
+mth = RAND_TAB + 512
 .else
 mtl:    .res 256                    ; b * A: low, middle, high bytes
 mtm:    .res 256

@@ -693,12 +693,12 @@ reductions and how it is checked.
     elevation cells (one per multicolour pixel and 2 rows).
   - The goal is under 3 s per planet, with a "SCANNING" bar while it
     runs.
-- **Rotating planet:** a 64 x 64 multicolour sphere drawn from the
-  elevation map through a precomputed longitude table per row (one
-  lookup per pixel, assembler), with the planet type's 4-colour ramp
-  made by `tools/mkplanet.py` from the `.ct` colour map. It rotates at
-  about 10 fps. The shield (`CreateShieldMask`) becomes a colour-cycled
-  rim.
+- **Rotating planet:** as built (§11, "ORBIT's turning planet"): a 35
+  x 33 fat-pixel sphere of six multicolour sprites, from the lander's
+  surface map at half size through a longitude table per row
+  (`tools/mksphere.py`), in the world's three terrain colours (a
+  shielded world's red), lit from its sun; it turns 10 columns a
+  second.
 - **Scans:**
   - mineral, energy and bio scans plot their nodes (positions from the
     exact generator, §7.6) on a flat map view;
@@ -1133,7 +1133,7 @@ Scripted tests and testers use it to reach late-game states.
 | UQM | C64 | Why |
 |---|---|---|
 | Speech | subtitles only | no room on disk; the SID |
-| 320x240, 3D-lit rotating planet | 64x64 multicolour sphere with a colour ramp | CPU |
+| 320x240, 3D-lit rotating planet | 35 x 33 fat-pixel multicolour sprite sphere from the half-size surface map, 3 colours, dithered light | CPU, RAM |
 | Surface topography with `double` | integer version, the same algorithm, looks alike | no floats; speed |
 | Hundreds of portrait cels per race | about 6 ambient sequences and the talking one | RAM per conversation |
 | The presentations (`intro.txt`, `final.txt`) | all 12 pictures, 160 x 168 multicolour, on a second disk; UQM's fades as a blanked screen; the subtitles in 3 text rows under the picture; no music yet | disk, RAM, CPU |
@@ -1610,6 +1610,48 @@ entered and left):**
     `obj_step`, `rand_mod` on 103,296 remainders, `lnd_at`.
   - **Memory:** the colour cells' buffers and the new tables in LOWBSS
     ($0200-$057F); LANDER has 1,497 bytes free.
+- **ORBIT's turning planet** (2026-12-26; a new picture, so not exact
+  to UQM, but the C64 is the host's model):
+  - **What it is:** a 35 x 33 sphere of fat pixels (70 x 66 screen
+    pixels) beside the report, of six multicolour sprites (3 x 2,
+    twice as tall) in VIC bank 3. Its map is the lander's surface at
+    half size: the same generator and random numbers (`topo_half`,
+    `TOPO_HALF`), every other row and column (121 x 38), each cell's
+    level in the world's three colours (the lander's `lnd_terrain`, by
+    its temperature band). It turns one column in 5 frames (10 a
+    second); the sun's side is lit, with a 2 x 2 dithered terminator
+    and a trace of the dark side.
+  - **How:** two overlays loaded in turn into the bitmap's RAM ($E300,
+    the screen off meanwhile). `orbtopo` makes the half map and keeps
+    the 28 half rows the sphere shows, packed 2 bits a cell. `orbsph`
+    unpacks them, lights each sprite byte's pixels (`orbsphr_c64.s`:
+    the light's terms as byte tables, the shade by thresholds) and
+    keeps a record per byte not all dark (236 at most): its four map
+    columns, a mask and its place. Its turn code (`orbrend_c64.s`, at
+    `ORB_REND` under the I/O) redraws a half of the back buffer a frame
+    from the records (about 9,000 cycles each), then flips the sprite
+    pointers; `orb_tick` runs it from the report's and the scans' waits.
+  - **The half map's speed-ups:** the faults stepped two rows at a time
+    (`topo_faults_double`), the crater rows the half map leaves out not
+    drawn (`topo_cr_skip`), a crater radius's walk done once
+    (`walked`), the rows packed in assembler (`orb_pack`).
+  - **Time:** from `orbtopo`'s start to the report 7.3M cycles (13.4M
+    at first); with `orbtopo`'s load about 10 s on entering an orbit.
+    Of it the 1581's sectors (about 50,000 cycles each) take about
+    3.7M, the faults about 2.3M. **Open:** the loader's drive side
+    (§ the loader notes), fewer half rows' faults.
+  - **Checks:** `make orbcheck` builds every world's planet (3,802)
+    through the overlays' C and the model of the turn code
+    (`tools/orbcheck/orbmodel.c`) and prints one CRC; `make vice-orbit`
+    now also builds the first world of each type among the check's
+    first ten (a gas giant and a shielded world among them) on the C64
+    and compares the sprites' CRC after the first picture and after 37
+    columns, and the records, with `test_orbit`'s: 64 marks, the C64
+    is the host. `topocheck -2`'s half maps differ from the full
+    map's every other cell in 21 of 3,802 worlds (43 cells).
+  - **Memory:** ORBIT 979 bytes free (the trip 1,441, the check 359);
+    the overlays' variables are not in their files (their head clears
+    them); the lander's overlay is byte for byte as before.
 - **Checks added (stage 2):** `make syscheck` flies each system's groups
   600 frames with the flagship at rest in the outer view, then 600 in
   planet 0's view (a new display list, as UQM makes it), with UQM's

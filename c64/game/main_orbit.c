@@ -2,7 +2,8 @@
  *  main_orbit.c - the ORBIT program (C64FULLUQMPORT.md §7.6): the
  *  flagship in orbit (EnterPlanetOrbit) of the world SOLARSYS left in
  *  g_uqm.in_orbit, its conversations, the planet report and the scans
- *  (game/orbr64.c, the nodes game/side64.c), the lander's dispatch (the
+ *  (game/orbr64.c, the nodes game/side64.c) beside the turning planet
+ *  (game/orbsph64.h: its overlays orbtopo, orbsph), the lander's dispatch (the
  *  LANDER program, §7.8: the spot picked on the map, the hand-over
  *  lander64.h lnd_ho; back from it, the orbit again).  Then
  *  SOLARSYS again (the inner
@@ -43,6 +44,9 @@
 #include "game/input64.h"
 #include "game/lander64.h"
 #include "game/sis64.h"
+#include "game/orbsph64.h"
+#include "data/lander64.h"
+#include "data/sphere64.h"
 #ifdef OR_RCHK
 #include "game/ortest64.h"
 #endif
@@ -51,16 +55,116 @@ void irq_install (void);
 extern volatile unsigned char frame_count;  /* irq_c64.s */
 unsigned char kb_scan (void);               /* kbd_c64.s */
 unsigned char in_keys (void);               /* keys_c64.s */
+ph_u8 __fastcall__ disk_load (const char *name, ph_u16 addr);
+
+/* the turning planet's (orbsph64.h; orbtick_c64.s reads it: not cleared
+ * at the start, as LOWBSS) */
+#pragma bss-name (push, "LOWBSS")
+orb_sph orb_sp;
+ph_s8 orb_row[MAP_WIDTH];
+#pragma bss-name (pop)
 
 #define K_RETURN 1
 #define K_M      36
 #define K_STOP   63
 
+/* (the files' names in PETSCII: its lower case letters are ASCII's
+ * capitals' codes) */
+static const char nm_otopo[] = "ORBTOPO", nm_osph[] = "ORBSPH";
+
+/* orb_sp: the turning planet of world (its sun's place, a moon's
+ * planet's; its band, tilt: g_sys.info); 0: not a world's (the
+ * starbase, the Sa-Matra), none (test_orbit.c: the same) */
+static ph_u8
+planet_params (sys_desc *world)
+{
+    const sys_desc *p = worldIsMoon (world) ? world->prev : world;
+    ph_i16 temp = g_sys.info.SurfaceTemperature;
+    ph_u8 t = (ph_u8) (world->data_index & ~PLANET_SHIELDED);
+
+    if (t >= NUMBER_OF_PLANET_TYPES)
+        return 0;
+    orb_sp.seed = world->rand_seed;
+    orb_sp.type = world->data_index;
+    orb_sp.band = (ph_u8) (temp > HOT_THRESHOLD ? 2
+            : temp > COLD_THRESHOLD ? 1 : 0);
+    orb_sp.sun_x = p->x;
+    orb_sp.sun_y = p->y;
+    orb_sp.tilt = (ph_u8) g_sys.info.AxialTilt;
+    io_copy (orb_sp.terr, lnd_terrain[t][orb_sp.band], 5);
+    io_copy (orb_sp.topo, plan_topo[t], sizeof orb_sp.topo);
+    return 1;
+}
+
+/* the planet of orb_sp: its half map, its picture (both overlays in the
+ * bitmap's RAM: the screen off) */
+static void
+planet_build (void)
+{
+    bm_off ();
+    while (disk_load (nm_otopo, 0) != 0)
+        ;
+    orb_topo ();
+    while (disk_load (nm_osph, 0) != 0)
+        ;
+    orb_sph_init ();
+}
+
 #ifdef OR_RCHK
-#define OR_MARKS 60
+#define OR_PLANETS 10
+#define OR_MARKS 64                 /* (ortest64.c's stars: 54) */
 /* 'O' 'R', the marks (n), then each mark's orb_checksum, the star,
- * bm_hash (6 bytes) */
+ * bm_hash (6 bytes); after the stars', the planets': the sprites' CRC
+ * after the first picture, the records, after ORB_TURNS columns */
 unsigned char g_or_out[4 + OR_MARKS * 6];
+
+/* the planets checked: the first world of each type, OR_PLANETS (the
+ * ones before the next stars' IODATA is gone) */
+static orb_sph chk_sp[OR_PLANETS];
+static ph_u8 chk_n;
+static ph_u8 chk_types[NUMBER_OF_PLANET_TYPES];
+
+/* CRC-16 (0x1021) of n bytes on from c (tools/orbcheck/orbmodel.c) */
+static ph_u16
+crc_of (const ph_u8 *p, ph_u16 n, ph_u16 c)
+{
+    ph_u8 b;
+
+    for (; n; --n, ++p)
+    {
+        c ^= (ph_u16) (*p << 8);
+        for (b = 0; b < 8; ++b)
+            c = (ph_u16) (c & 0x8000 ? c << 1 ^ 0x1021 : c << 1);
+    }
+    return c;
+}
+
+static void
+rchk_planets (void)
+{
+    ph_u8 i, k, n = g_or_out[2];
+    ph_u16 c;
+    unsigned char *o;
+
+    for (i = 0; i < chk_n && n < OR_MARKS; ++i, ++n)
+    {
+        orb_sp = chk_sp[i];
+        planet_build ();
+        o = g_or_out + 4 + n * 6;
+        c = crc_of ((const ph_u8 *) ORB_SPR, 768, 0xFFFF);
+        o[0] = (unsigned char) c;
+        o[1] = (unsigned char) (c >> 8);
+        o[2] = *(const ph_u8 *) (ORB_RENDT + SPH_SY - 1);
+        o[3] = 0;
+        for (k = 0; k < ORB_TURNS * 5; ++k)
+            orb_tick_now ();
+        c = crc_of ((const ph_u8 *) ORB_SPR, 768, 0xFFFF);
+        c = crc_of ((const ph_u8 *) 0xC3F8u, 6, c);
+        o[4] = (unsigned char) c;
+        o[5] = (unsigned char) (c >> 8);
+        g_or_out[2] = (unsigned char) (n + 1);
+    }
+}
 
 static ph_u16
 rchk_reported (sys_desc *world)
@@ -68,7 +172,15 @@ rchk_reported (sys_desc *world)
     ph_u16 h;
     ph_u8 s;
 
+    if (chk_n < OR_PLANETS && planet_params (world)
+            && !chk_types[orb_sp.type & ~PLANET_SHIELDED])
+    {
+        chk_types[orb_sp.type & ~PLANET_SHIELDED] = 1;
+        chk_sp[chk_n++] = orb_sp;
+    }
+
     orbr_init ((ph_u8) (planetIndex (world) + 1));
+    orbr_count (world);
     orbr_report (world);
     orbr_menu (ORBR_MINERAL);
     h = bm_hash ();
@@ -126,6 +238,7 @@ wait_fire (void)
 
     for (;;)
     {
+        orb_tick ();
         joy = controls ();
         if ((joy & IN_FIRE) && !was)
             break;
@@ -141,7 +254,7 @@ sweep_wait (void)
     unsigned char f = frame_count;
 
     while (f == frame_count)
-        ;
+        orb_tick ();
 #ifdef OR_TRIP
     return 0;
 #else
@@ -167,7 +280,7 @@ pick (sys_desc *world)
     for (;;)
     {
         while (f == frame_count)
-            ;
+            orb_tick ();
         f = frame_count;
         joy = controls ();
         if (joy & IN_FIRE)
@@ -297,6 +410,7 @@ scan_menu (sys_desc *world)
     orbr_menu (lit);
     for (;;)
     {
+        orb_tick ();
         joy = controls ();
         if (key == K_M)
             to_comm (COMM_MENU);
@@ -329,6 +443,21 @@ scan_menu (sys_desc *world)
 #endif
 
 #ifndef OR_RCHK
+/* the turning planet (orbsph64.h), then the screen anew; not a world's:
+ * none */
+static void
+planet (sys_desc *world)
+{
+    if (!planet_params (world))
+        return;
+    planet_build ();
+    spec_forget ();                 /* (its slot's RAM: the planet's) */
+    orbr_init ((ph_u8) (planetIndex (world) + 1));
+    *(volatile ph_u8 *) 0xD015 = 0x3F;
+    orb_sp.last = frame_count;
+    orb_sp.shown = 1;
+}
+
 /* to COMM (camp_call), to come back into this orbit */
 static void
 to_comm (ph_u8 conv)
@@ -355,11 +484,13 @@ main (void)
         memcpy (g_res.sw_log[g_res.switches - 1], g_res.sw_time, 4);
     irq_install ();
     in_init ();
+    orb_sp.shown = 0;
 
 #ifdef OR_RCHK
     uqm_new_game ();
     bm_init ();
     or_selftest (rchk_marked, rchk_reported);
+    rchk_planets ();
     g_or_out[1] = 0x52;             /* 'R' */
     g_or_out[0] = 0x4F;             /* 'O' */
     for (;;)
@@ -501,6 +632,8 @@ main (void)
     }
     if (g_sys.orbit && !(g_uqm.activity & END_INTERPLANETARY))
     {
+        orbr_count (world);
+        planet (world);
         orbr_report (world);
         scan_menu (world);
     }

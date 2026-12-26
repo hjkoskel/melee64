@@ -12,8 +12,12 @@
 /* the bitmap on, the panel (planet: 1.., ipdraw64.h ip_panel) */
 void orbr_init (ph_u8 planet);
 
+/* the scans' node counts for the report (before the turning planet:
+ * the generators and the planet data are gone after it, orbsph64.h) */
+void orbr_count (sys_desc *world);
+
 /* the planet report (scan.c's PrintCoarseScanPC, with the scans' node
- * counts) of g_sys.info, the world's image */
+ * counts) of g_sys.info, beside and under the turning planet */
 void orbr_report (sys_desc *world);
 
 /* the scan menu's line under the report (ORBR_*: the one lit) */

@@ -101,7 +101,7 @@ def terrain_rgb(uqm, rmp, name):
     return out
 
 
-def fit3(rgb, w):
+def fit3(rgb, w, steps=None):
     """thresholds t1 <= t2 and three C64 colours for d < t1, t1 <= d < t2,
     d >= t2, the least weighted squared error; each level at least
     MIN_SHARE of the ground, the colours in the order of their
@@ -124,7 +124,7 @@ def fit3(rgb, w):
     bad = np.where(up | dn, 0.0, np.inf)
 
     best = None
-    steps = list(range(0, 257, 2))
+    steps = steps or list(range(0, 257, 2))
     for i, t1 in enumerate(steps):
         if W[t1] < MIN_SHARE * W[256]:
             continue
@@ -334,6 +334,23 @@ def main():
     hists = dict((int(f[1]), np.array([float(x) for x in f[3:]]))
                  for f in L)
 
+    # the gas giants (ORBIT's turning planet, game/orbsph64.c; not landed
+    # on): MakeGasGiant's band values (32, 96, 160, 224) alike
+    gas = dict((int(m.group(2)), m.group(1).lower())
+               for m in re.finditer(r"^#define (\w+)_GAS_GIANT\s+(\d+)",
+                                    read(os.path.join(here, "data/plan64.h")),
+                                    re.M)
+               if m.group(1) not in ("FIRST", "LAST"))
+    gname = {"blu": "blue", "cya": "cyan", "grn": "green", "gry": "grey",
+             "ora": "orange", "pur": "purple", "red": "red", "vio": "violet",
+             "yel": "yellow"}
+    for t, g in gas.items():
+        tname[t] = gname[g] + "gas"
+        h = np.zeros(256)
+        for b in (32, 96, 160, 224):
+            h[b] = 1.0
+        hists.setdefault(t, h)
+
     terrain = []
     for t in range(ntypes):
         if t not in hists:
@@ -342,7 +359,9 @@ def main():
         h = hists[t]
         w = h / h.sum() + 1e-4      # (every elevation a little)
         rgbs = terrain_rgb(uqm, rmp, tname[t])
-        terrain.append([list(fit3(rgbs[v], w)) for v in range(3)])
+        # (a gas giant's cuts between its bands)
+        steps = [64, 128, 192] if t in gas else None
+        terrain.append([list(fit3(rgbs[v], w, steps)) for v in range(3)])
 
     lroot = os.path.join(uqm, "content/base/lander")
     lander = ani(os.path.join(lroot, "lander.ani"))
@@ -412,15 +431,20 @@ def main():
     out += ["#define LND_LIFE_TYPES %d" % nlife,
             "#define LND_LAVA_N %d" % len(lava),
             "#define LND_ELEM_BASE %d   /* ELEMENTS_STRING_BASE */" % ebase,
-            "", "#ifdef LANDER64_DATA"]
+            ""]
+    # (LANDER64_TERRAIN: the terrains alone, ORBIT's game/orbtopo64.c)
     out.append("/* [type][cold, normal, hot]: t1, t2, the colours below, "
                "between, above */")
+    out.append("#if defined (LANDER64_DATA) || defined (LANDER64_TERRAIN)")
     out.append("const ph_u8 lnd_terrain[%d][3][5] = {" % ntypes)
     for t in range(ntypes):
         out.append("    { " + ", ".join(
             "{ %s }" % ", ".join(str(x) for x in v) for v in terrain[t])
             + " },  /* %s */" % tname.get(t, "gas giant"))
     out.append("};")
+    out += ["#else",
+            "extern const ph_u8 lnd_terrain[%d][3][5];" % ntypes,
+            "#endif", "", "#ifdef LANDER64_DATA"]
     # the sprites: on the C64 (LNDSPR_AT) not here but in data/lndspr.bin,
     # lnd_spr's then lnd_life's, where the VIC shows them
     out += ["#ifdef LNDSPR_AT",
@@ -459,7 +483,6 @@ def main():
     out += carr("lnd_elem_off[%d]" % len(offs), offs, typ="ph_u16")
     out += carr("lnd_elem_name[%d]" % len(blob), blob, per=24, typ="char")
     out += ["#else",
-            "extern const ph_u8 lnd_terrain[%d][3][5];" % ntypes,
             "#ifdef LNDSPR_AT",
             "#define lnd_spr ((const ph_u8 (*)[64]) (LNDSPR_AT))",
             "#define lnd_life (lnd_spr + LS_COUNT)",
