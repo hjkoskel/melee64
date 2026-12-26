@@ -51,6 +51,17 @@ void __fastcall__ comm_expand (ph_u8 *dst, const ph_u8 *src,
                                const ph_u8 *end);
 void __fastcall__ comm_phrase (ph_u8 *dst, const ph_u8 *src);
 #include "data/commdict64.h"
+#ifdef MUS_MODE
+#include "music64.h"
+/* the tunes in COMM itself: the starbase's menu (in MUSCODE with the
+ * player) and the red alert (game/commmus_c64.s) */
+extern const ph_u8 comm_sb_tune[], comm_alert_tune[];
+#define MUS_START(t) mus_start (t)
+#define MUS_STOP() mus_stop ()
+#else
+#define MUS_START(t)
+#define MUS_STOP()
+#endif
 /* irq_c64.s (COMM_SPLIT): a portrait in rows 0-12, its background */
 extern volatile ph_u8 comm_split, comm_bg;
 
@@ -239,7 +250,9 @@ static void screen_init (void)
     /* the character ROM's lower case set, seen while $01 is $33 */
     __asm__ ("sei");
     *(volatile ph_u8 *) 1 = 0x33;
-    memcpy ((void *) COMM_CHARS, (const void *) 0xD800, 0x800);
+    memcpy ((void *) COMM_CHARS, (const void *) 0xD800, 0x400);   /* (not
+                                     * the reversed half: no text shows
+                                     * it; the music player's RAM) */
     *(volatile ph_u8 *) 1 = 0x35;
     __asm__ ("cli");
     CIA2_PRA = (ph_u8) (CIA2_PRA & 0xFC);           /* bank 3: $C000 */
@@ -471,6 +484,7 @@ static void load_script (ph_u8 s)
     file_name[1] = (char) ('0' + s / 10);
     file_name[2] = (char) ('0' + s % 10);
     file_name[3] = 0;
+    MUS_STOP ();                    /* (its tune may be in the slot) */
 #ifdef COMM_AUTO
     load_packed (COMM_SLOT, COMM_SLOT_END + COMM_MARGIN);
 #else
@@ -805,6 +819,10 @@ static ph_u8 init_encounter (void)
     if (auto_play)
         return (ph_u8) (c->flags & RBF_TALK ? HAIL : ATTACK);
 #endif
+#ifdef MUS_MODE
+    mus_start (comm_alert_tune);    /* encount.c: the red alert, to its */
+    mus_wait ();                    /* end first */
+#endif
     win_clear ();
     clear_rows (RESP_TOP, RESP_BOT);
     win_color = C_WHITE;
@@ -915,6 +933,7 @@ static ph_u8 init_communication (ph_u8 which)
     }
     if (status == HAIL)
     {
+        MUS_START (OVL->tune);      /* comm.c: the alien's song */
 #ifndef COMM_AUTO
         portrait_show ();
         win_clear ();
@@ -1042,6 +1061,7 @@ static ph_u8 run_sb (ph_u8 what)
     file_name[2] = 0;
     if (comm_split)
         portrait_off ();
+    MUS_STOP ();                    /* (a tune in the slot) */
     load_packed (COMM_SLOT, COMM_SLOT_END + COMM_MARGIN);
     cur_script = 0xFE;              /* (the next script loaded again; the
                                      * text bank's buffer may hold a
@@ -1067,6 +1087,7 @@ static void starbase_menu (void)
     for (;;)
     {
         VIC[0x11] = 0x0B;
+        MUS_START (comm_sb_tune);   /* starbase.c */
         clear_rows (0, 24);
         print (16, 0, "Starbase", C_YELLOW);
         rule (1);

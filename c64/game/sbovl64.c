@@ -28,6 +28,7 @@
 #include "game/sb64.h"
 #include "game/res64.h"
 #include "game/input64.h"
+#include "game/music64.h"
 
 #define FLEET64_NAMES
 #undef FLEET64_DATA_H
@@ -524,6 +525,15 @@ static void shipyard (void)
     comm_wait_release ();
 }
 
+/* their tunes (C64FULLUQMPORT.md section 7.16; the host's test,
+ * SB_HOST, has no sound) */
+#ifdef SB_HOST
+#define SB_TUNE(t)
+#else
+extern const unsigned char sb_outfit_tune[], sb_shipyard_tune[];
+#define SB_TUNE(t) mus_start (t)
+#endif
+
 /* --- the entry ------------------------------------------------------ */
 
 ph_u8 sb_run (ph_u8 what)
@@ -533,9 +543,15 @@ ph_u8 sb_run (ph_u8 what)
     sb_msg_y = MSG_Y;
     comm_wait_release ();
     if (what == SB_RUN_OUTFIT)
+    {
+        SB_TUNE (sb_outfit_tune);       /* outfit.c (game/sbmus_c64.s) */
         outfit ();
+    }
     else if (what == SB_RUN_SHIPYARD)
+    {
+        SB_TUNE (sb_shipyard_tune);     /* shipyard.c */
         shipyard ();
+    }
     else
     {
         /* the check: the rule, its CRC for tools/vicecamp.py, the two

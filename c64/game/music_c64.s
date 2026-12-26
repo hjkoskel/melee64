@@ -13,18 +13,43 @@
 ;
 ;  mus_over plays a tune over the current one (a victory ditty over the
 ;  battle music): the player's state is saved and comes back when the
-;  ditty has ended.
+;  ditty has ended.  MUS_LITE (UQM64's mode programs, short of RAM):
+;  without it (mus_over, mus_end_loop); mus_wait waits for the tune to
+;  end (a tune played once: the red alert).
 ;
-        .export _mus_start, _mus_stop, _mus_tick, _mus_wait
-        .export _mus_over, _mus_end_loop, _mus_pause
+;  MUS_HIGH: the code and the tables in the segment MUSCODE (prg.cfg:
+;  loaded over the BSS, moved to its RAM by game/crt0_prg.s), the
+;  variables in the BSS.
+;
+.macro mus_code
+.ifdef MUS_HIGH
+        .segment "MUSCODE"
+.else
+        .code
+.endif
+.endmacro
+.macro mus_rodata
+.ifdef MUS_HIGH
+        .segment "MUSCODE"
+.else
+        .rodata
+.endif
+.endmacro
+
+        .export _mus_start, _mus_stop, _mus_tick, _mus_pause, _mus_wait
+.ifndef MUS_LITE
+        .export _mus_over, _mus_end_loop
+.endif
         .export _mus_busy, _mus_hold
 
 SID = $D400
 
         .bss
 _mus_hold:  .res 3              ; frames each voice belongs to the effects
+.ifndef MUS_LITE
 over:       .res 1              ; a tune plays over another (mus_over)
 saved:      .res 1              ; SAVE holds the tune under it
+.endif
 paused:     .res 1              ; mus_pause
 STATE:                          ; (saved / restored as one block)
 _mus_busy:  .res 1              ; voices still playing
@@ -39,13 +64,15 @@ v_ins:      .res 3              ; instrument * 4
 v_rlo:      .res 3              ; return from a part ($64 / $65)
 v_rhi:      .res 3
 STATE_LEN = * - STATE
+.ifndef MUS_LITE
 SAVE:       .res STATE_LEN
+.endif
 tune_lo:    .res 1
 tune_hi:    .res 1
 t_note:     .res 1
 t_fhi:      .res 1
 
-        .rodata
+        mus_rodata
 sid_off:    .byte 0, 7, 14
 ; octave 7 (C-7 .. B-7), PAL; lower octaves shift right
 freq_lo:    .byte $39, $80, $45, $90, $68, $D6, $E3, $99, $00, $24, $10, $FF
@@ -61,14 +88,16 @@ INSTR:
         .byte $41, $2A, $86, $08    ; 6 lead: square, sustained
         .byte $11, $0B, $00, $00    ; 7 bell: triangle, long decay
 
-        .code
+        mus_code
 
 ; void __fastcall__ mus_start (const unsigned char *tune): A/X = tune
 _mus_start:
         sei
+.ifndef MUS_LITE
         ldy #0
         sty over
         sty saved
+.endif
 start:  sta tune_lo
         stx tune_hi
         jsr silence
@@ -114,6 +143,7 @@ start:  sta tune_lo
 @out:   cli
         rts
 
+.ifndef MUS_LITE
 ; void __fastcall__ mus_over (const unsigned char *tune): play a tune
 ; over the current one, which resumes when it ends
 _mus_over:
@@ -148,6 +178,8 @@ _mus_end_loop:
         jsr silence
 :       cli
         rts
+
+.endif
 
 ; void __fastcall__ mus_pause (unsigned char on): stop / go on (around
 ; a disk load, which stops the raster IRQ: no note may hang meanwhile).
@@ -184,22 +216,38 @@ rd:     lda $FFFF
         rts
 
 ; void mus_wait (void): until a tune played over another (a ditty) has
-; ended.  In assembler: cc65's optimizer reads a "volatile" variable
-; once, so a C loop would never end.
+; ended (MUS_LITE: until the tune has).  In assembler: cc65's optimizer
+; reads a "volatile" variable once, so a C loop would never end.
 _mus_wait:
+.ifndef MUS_LITE
         lda over
+.else
+        lda _mus_busy
+.endif
         bne _mus_wait
         rts
 
 ; void mus_stop (void)
 _mus_stop:
         sei
+.ifndef MUS_LITE
         lda #0
         sta over
         sta saved
+.endif
         jsr silence
         cli
         rts
+
+.ifdef MUS_MODE
+; void mus_switch (void): the music stopped, then the resident block's
+; switch (game/res64.h res_switch, RES_JMP_SWITCH)
+RES_JMP_SWITCH = $B200              ; (res64.h: make chkasm checks it)
+        .export _mus_switch
+_mus_switch:
+        jsr _mus_stop
+        jmp RES_JMP_SWITCH
+.endif
 
 ; all voices off (gate off where the music owns the voice)
 silence:
@@ -241,6 +289,7 @@ _mus_tick:
         jsr events
 @next:  dex
         bpl @voice
+.ifndef MUS_LITE
         lda _mus_busy
         bne @out
         sta over                ; the tune over another has ended
@@ -253,6 +302,7 @@ _mus_tick:
         bpl :-
         lda #0
         sta saved
+.endif
 @out:   rts
 
 ; X = voice: the next byte of its stream into A

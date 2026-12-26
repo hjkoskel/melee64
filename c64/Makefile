@@ -510,8 +510,9 @@ SS_DATA     = $(UQM_DATA) data/ip64.h data/ipicon64.h data/ssstar64.h
 # solarsys*.prg.hi.  The entry code: ENTRY, solarsys*.prg.ent)
 SS_FLAGS    = -DPRG_SOLARSYS -DPH_C -DPH_SINE_ASM -DSTARS64_CUR -DSS_FLIGHT \
               -DIP64_MASK_IO -DPLAN64_IO -DRAND_FAST
-SS_ASFLAGS  = --asm-define BM_XOR --asm-define NO_BATTLE --asm-define NO_MUSIC --asm-define NO_STARMAP \
+SS_ASBASE   = --asm-define BM_XOR --asm-define NO_BATTLE --asm-define NO_STARMAP \
               --asm-define RESIDENT --asm-define DISK_SAVE=0xE000
+SS_ASFLAGS  = $(SS_ASBASE) --asm-define NO_MUSIC
 SS_IOFLAGS  = --asm-define IO_STAGE
 # (SOLARSYS's, not ORBIT's: TFB_Random without the division, game/rand_c64.s;
 # SS_FLAGS has its -DRAND_FAST)
@@ -563,9 +564,15 @@ ORBIT_SRC   = game/main_orbit.c $(OR_SRC) game/physics64.c game/bitmap64.c \
 OR_FLAGS    = -DPRG_ORBIT -DPH_C -DSTARS64_CUR -DIP64_MASK_IO -DPLAN64_IO
 OR_ASFLAGS  = --asm-define IO_NO_MASK
 
-orbit.prg: $(ORBIT_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg
-	$(CL65) $(PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN $(SS_ASFLAGS) $(SS_IOFLAGS) $(OR_ASFLAGS) \
-	    -m orbit.map -Ln orbit.lbl -o $@ $(ORBIT_SRC)
+# its music (C64FULLUQMPORT.md section 7.16): the player (MUS_LITE) and
+# the orbit's tune, as long as fits (tools/mkmusic.py orbit_o), in the
+# program
+OR_MUS      = game/music_c64.s game/orbmus_c64.s
+orbit.prg: $(ORBIT_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg $(OR_MUS) \
+           game/music64.h uqmmusic/stamp
+	$(CL65) $(PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN $(SS_ASBASE) $(MUS_MODE) \
+	    --asm-define MUS_LITE $(SS_IOFLAGS) $(OR_ASFLAGS) \
+	    -m orbit.map -Ln orbit.lbl -o $@ $(ORBIT_SRC) $(OR_MUS)
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ orbit.map $(RES_BASE)
 orovl/ssgen1: orbit.prg $(SS_OVL_DEP)
@@ -898,6 +905,7 @@ vice-camp: uqm64_v.d81 test_starbase
 	$(PYTHON) tools/vicecamp.py --talk uqm64_v.d81 solarsys.lbl
 	$(PYTHON) tools/vicecamp.py --starbase uqm64_v.d81 solarsys.lbl
 	$(PYTHON) tools/vicecamp.py --outfit uqm64_v.d81 solarsys.lbl
+	$(PYTHON) tools/vicecamp.py --orbit uqm64_v.d81 solarsys.lbl SHOT_orbit.png
 
 # the ship's menu and the saved games (vice-save): the game's disk with
 # a saved game (test_save -w), loaded from the title, saved again from
@@ -1311,17 +1319,24 @@ COMM_PRG_SRC = game/main_comm.c game/commglue64.c game/sis64.c game/campcall64.c
               game/disk_c64.s game/sqrt_c64.s game/unpk_c64.s \
               game/ctext_c64.s
 COMM_FLAGS  = -DPRG_COMM $(COMM_SHIM) --asm-include-dir game \
-              --asm-define NO_BATTLE --asm-define NO_MUSIC \
+              --asm-define NO_BATTLE \
               --asm-define RESIDENT --asm-define COMM_SPLIT
+# its music (C64FULLUQMPORT.md section 7.16): the player's code at
+# $CC00 (prg.cfg MUSRAM: its font's reversed half), with the starbase's
+# tune; the aliens' songs in the scripts' overlays (tools/mkcomm.py)
+COMM_MUS    = game/music_c64.s game/commmus_c64.s
 comm.prg: $(COMM_PRG_SRC) $(COMM_HDR) $(GAME_HDR) $(UQM_DATA) prg.cfg \
-          drive81.bin data/lrep64.h data/commdict64.h
-	$(CL65) $(PRG_FLAGS) $(COMM_FLAGS) -Wl -D,__HIMEM__=0x7400 \
-	    -m comm.map -Ln comm.lbl -o $@ $(COMM_PRG_SRC)
+          drive81.bin data/lrep64.h data/commdict64.h $(COMM_MUS) \
+          game/music64.h uqmmusic/stamp
+	$(CL65) $(PRG_FLAGS) $(COMM_FLAGS) $(MUS_MODE) --asm-define MUS_LITE \
+	    --asm-define MUS_HIGH -Wl -D,__HIMEM__=0x7400 \
+	    -m comm.map -Ln comm.lbl -o $@ $(COMM_PRG_SRC) $(COMM_MUS)
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ comm.map 0x7400
 comm_t.prg: $(COMM_PRG_SRC) game/gnew64.c $(COMM_HDR) $(GAME_HDR) \
             $(UQM_DATA) prg.cfg drive81.bin data/commdict64.h
-	$(CL65) $(PRG_FLAGS) $(COMM_FLAGS) -DCOMM_AUTO -Wl -D,__HIMEM__=0x7400 \
+	$(CL65) $(PRG_FLAGS) $(COMM_FLAGS) --asm-define NO_MUSIC -DCOMM_AUTO \
+	    -Wl -D,__HIMEM__=0x7400 \
 	    -m comm_t.map -Ln comm_t.lbl -o $@ $(COMM_PRG_SRC) game/gnew64.c
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ comm_t.map 0x7400
@@ -1394,13 +1409,15 @@ commdict: test_commwalk
 	    $(PYTHON) tools/mktext.py --dict commtext
 	@touch commtext/stamp
 commovl/stamp: comm.prg commtext/stamp commsrc/stamp tools/mkcomm.py \
-               commovl.cfg tools/mksyms.py $(wildcard data/portraits/v??)
+               commovl.cfg tools/mksyms.py $(wildcard data/portraits/v??) \
+               tools/mod2sid.py
 	./test_commwalk --texts $(UQM_DIR)/content | \
-	    $(PYTHON) tools/mkcomm.py comm.lbl commtext commovl data/portraits
+	    $(PYTHON) tools/mkcomm.py comm.lbl commtext commovl data/portraits \
+	    --music $(UQM_DIR)/content/base
 	@touch $@
 # the starbase's overlay (outfit, shipyard): commovl/sb
-SBOVL_SRC = game/sbovl64.c game/sb64.c game/ovlui64.c
-commovl/sb: comm.prg $(SBOVL_SRC) game/sb64.h game/sis64.h \
+SBOVL_SRC = game/sbovl64.c game/sb64.c game/ovlui64.c game/sbmus_c64.s
+commovl/sb: comm.prg $(SBOVL_SRC) game/sb64.h game/sis64.h uqmmusic/stamp \
             $(COMM_HDR) \
             tools/mkcomm.py commovl.cfg tools/mksyms.py
 	$(PYTHON) tools/mkcomm.py --sb comm.lbl commovl $(SBOVL_SRC)

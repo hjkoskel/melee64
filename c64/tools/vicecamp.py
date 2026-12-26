@@ -34,7 +34,9 @@ goes to BATTLE.  --talk: COMM converses with the Ilwrath first (RBF_TALK:
 the responses by rule; they stay hostile), then the battle.  A shot of
 COMM's screen is taken as it talks (SHOT_comm.png).
 
-usage: tools/vicecamp.py [--solo|--strong] [--comm|--talk] D81
+--orbit: into Mercury's orbit, ORBIT's music looked at.
+
+usage: tools/vicecamp.py [--solo|--strong] [--comm|--talk|--orbit] D81
                          SOLARSYS_LBL [SHOT.png]
 (run from c64/)
 """
@@ -56,9 +58,13 @@ def watch_comm(shot, done, limit=120, titles=()):
     """COMM's text screen ($C000) as it runs, until done(res_state): the
     alien's lines seen (rows 2-15, or 14-19 under a portrait: COMM's
     comm_split; the responses are picked at once); a shot (SHOT_comm.png,
-    if shot) of the first screen with three lines"""
+    if shot) of the first screen with three lines.  watch_comm.music:
+    the looks at a portrait, and those with the music playing (mus_busy:
+    the alien's song)"""
     seen, shot_c, t2, slow = [], None, time.time(), False
     split = label("comm.lbl", "_comm_split")
+    busy = label("comm.lbl", "_mus_busy")
+    watch_comm.music = [0, 0]
     while time.time() - t2 < limit:
         time.sleep(0.25)
         s = connect()
@@ -87,6 +93,9 @@ def watch_comm(shot, done, limit=120, titles=()):
                   % (time.time() - t2, r[RS_NEXT], r[RS_PREV], d018, d011,
                      pc.group(1) if pc else "?"))
         portrait = slow and mem(s, split, 1) == [1]
+        if portrait:
+            watch_comm.music[0] += 1
+            watch_comm.music[1] += mem(s, busy, 1)[0] > 0
         if portrait:                        # (the IRQ's split: either)
             if not d018 or d018[0] & 0xFE not in (0x02, 0x08) or not d011 \
                     or d011[0] & 0x10 != 0x10:
@@ -113,7 +122,17 @@ def watch_comm(shot, done, limit=120, titles=()):
         cmd(s, "x")
     print("vicecamp: COMM's lines: %d%s" % (len(seen), "".join(
         "\n    | " + ln for ln in seen[:14])))
+    if watch_comm.music[0]:
+        print("vicecamp: the music played in %d of %d looks at a portrait"
+              % (watch_comm.music[1], watch_comm.music[0]))
     return seen
+
+
+def music_ok():
+    """the alien's song heard in at least half the looks at its
+    portrait (watch_comm)"""
+    n, on = watch_comm.music
+    return n == 0 or 2 * on >= n
 
 
 watch_comm.shots = {}
@@ -351,6 +370,7 @@ def starbase_route(s, at, lbl, shot, outfit=False):
                                            r[RS_PREV], r[RS_BATTLE],
                                            act[0] | act[1] << 8, orb[0]))
     for ok, what in ((outfit or len(seen) >= 3, "no conversation seen"),
+                     (music_ok(), "no music in the conversation"),
                      (r[RS_NEXT] == 4 and r[RS_PREV] == 5,
                       "not back in SOLARSYS from ORBIT"),
                      (r[RS_BATTLE] == 0, "the hand-over not taken"),
@@ -372,8 +392,63 @@ def starbase_route(s, at, lbl, shot, outfit=False):
     return bad
 
 
+def orbit_route(s, at, lbl, shot):
+    """--orbit: into Mercury's orbit as SOLARSYS goes (as --starbase's),
+    ORBIT's scan menu with its music (C64FULLUQMPORT.md section 7.16):
+    looked at a second at a time, at the C64's pace, for ORBIT_LOOKS"""
+    g = RES_GAME
+    ss_save = label(lbl, "_ss_save")
+    bm_off = label(lbl, "_bm_off")
+    busy = label("orbit.lbl", "_mus_busy")
+    poke(s, RES_STATE + RS_U + RB_FLAGS, [6])
+    poke(s, RES_STATE + RS_BATTLE, [0])
+    poke(s, RES_STATE + RS_NEXT, [5, 4])
+    ip_pl, in_or = g + UG_IP_PLANET, g + UG_IN_ORBIT
+    stub = [0x20, ss_save & 255, ss_save >> 8,
+            0xA9, 1, 0x8D, ip_pl & 255, ip_pl >> 8,       # Mercury
+            0xA9, 1, 0x8D, in_or & 255, in_or >> 8,       # the world
+            0x20, bm_off & 255, bm_off >> 8,
+            0x4C, RES_SWITCH & 255, RES_SWITCH >> 8]
+    poke(s, STUB, stub)
+    poke(s, at, [0x20, STUB & 255, STUB >> 8])
+    cmd(s, "x")
+    t1 = time.time()
+    while True:                         # ORBIT, its music started
+        time.sleep(1)
+        s = connect()
+        r = state(s)
+        on = mem(s, busy, 1)[0] if len(r) == 96 and r[RS_NEXT] == 5 else 0
+        cmd(s, "x")
+        if on:
+            break
+        if time.time() - t1 > 120:
+            print("vicecamp: FAIL: ORBIT's music never started")
+            return 1
+    s = connect()
+    cmd(s, "warp off")
+    cmd(s, "x")
+    looks = int(os.environ.get("ORBIT_LOOKS", "10"))
+    n = 0
+    for i in range(looks):
+        time.sleep(1)
+        s = connect()
+        r = state(s)
+        n += len(r) == 96 and r[RS_NEXT] == 5 and mem(s, busy, 1)[0] > 0
+        if i == looks - 1:
+            cmd(s, 'screenshot "%s" 2' % shot)
+        cmd(s, "x")
+    print("vicecamp: ORBIT: the music played in %d of %d looks"
+          % (n, looks))
+    bad = 2 * n < looks
+    print("vicecamp: %s" % ("FAILED" if bad else "all checks passed"))
+    return 1 if bad else 0
+
+
 def main():
     args = sys.argv[1:]
+    orbit = "--orbit" in args
+    if orbit:
+        args.remove("--orbit")
     strong = "--strong" in args
     if strong:
         args.remove("--strong")
@@ -438,6 +513,8 @@ def main():
         g = RES_GAME
         if starbase:
             return starbase_route(s, at, lbl, shot, outfit)
+        if orbit:
+            return orbit_route(s, at, lbl, shot)
 
         # the game: 2 escorts more (a Spathi, an Arilou), the flagship's
         # build, 60 crew
@@ -486,6 +563,9 @@ def main():
                               lambda r: r[RS_NEXT] != 6)
             if talk and len(seen) < 3:
                 print("vicecamp: FAIL: no conversation seen")
+                talk_bad = 1
+            if talk and not music_ok():
+                print("vicecamp: FAIL: no music in the conversation")
                 talk_bad = 1
 
         # back in SOLARSYS (prev BATTLE, 1), which took the result

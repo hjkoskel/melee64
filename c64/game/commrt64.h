@@ -72,6 +72,9 @@ typedef struct comm_ovl
     const char *player;             /* the player's phrases            */
     const ph_u8 *ptok, *pend;       /* their tokens, expanded over the
                                      * room from player as it loads     */
+    const ph_u8 *tune;              /* the alien's song (music_c64.s;
+                                     * C64FULLUQMPORT.md section 7.16), or
+                                     * NULL                             */
 } comm_ovl;
 
 /* the responses on offer (DoResponsePhrase): ref, function, and the

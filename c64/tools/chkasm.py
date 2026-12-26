@@ -179,7 +179,7 @@ TABLE = {
     "HV_PRIO": "offsetof (hr_vic, prio)", "HV_BG": "offsetof (hr_vic, bg)",
     "HR_PLAY_WC": "HR_PLAY_COLS", "PLAY_CY": "HR_PLAY_H / 2",
     "RES_GAME": "RES_GAME", "MAX_Y_U": "MAX_Y_UNIVERSE",
-    "RES_JMP_LOAD": "RES_JMP_LOAD",
+    "RES_JMP_LOAD": "RES_JMP_LOAD", "RES_JMP_SWITCH": "RES_JMP_SWITCH",
     "SX_R": "XOFFS / NUM_RADAR_SCREENS", "SY_R": "YOFFS / NUM_RADAR_SCREENS",
     "hy_c64.s:P_COL": "=hyrender64.c:P_COL",
     "hy_c64.s:P_X": "=hyrender64.c:P_X", "hy_c64.s:P_Y": "=hyrender64.c:P_Y",

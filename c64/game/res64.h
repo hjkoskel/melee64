@@ -160,8 +160,15 @@ typedef struct res_state
 
 #ifdef __CC65__
 #define g_res (*(res_state *) RES_STATE)
-/* start program g_res.next: never returns */
+/* start program g_res.next: never returns.  MUS_MODE (a program with
+ * music, C64FULLUQMPORT.md section 7.16): the music stopped first
+ * (music_c64.s mus_switch; no note hangs while the next one loads) */
+#ifdef MUS_MODE
+void mus_switch (void);
+#define res_switch() mus_switch ()
+#else
 #define res_switch() (((void (*) (void)) RES_JMP_SWITCH) ())
+#endif
 #else
 extern res_state g_res;
 #endif

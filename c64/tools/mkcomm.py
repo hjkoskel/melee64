@@ -14,8 +14,12 @@ portrait (PORTRAITS/v<id>: tools/mkportraits.py, packed) before the
 overlay, the file's load address (the portrait's) between them;
 game/main_comm.c load_script unpacks it to $E000 first.
 
+With --music UQM_CONTENT_BASE: the script's song after it in the slot
+(the header's tune; SONG below), whole if it fits, else its opening
+(tools/mod2sid.py convert_song's budget).
+
 usage: test_commwalk --texts CONTENT | mkcomm.py COMM_LBL TEXTDIR OUTDIR
-                                                 [PORTRAITS]
+                                         [PORTRAITS] [--music CONTENT]
        mkcomm.py --sb COMM_LBL OUTDIR SOURCE.c...
        mkcomm.py --mn COMM_LBL OUTDIR SOURCE.c...
 (run from c64/)
@@ -38,6 +42,11 @@ mt = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mt)
 pk = mt.pk
 
+spec = importlib.util.spec_from_file_location(
+    "mod2sid", os.path.join(HERE, "mod2sid.py"))
+m2s = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m2s)
+
 SLOT = mt.define("COMM_SLOT")
 SLOT_END = mt.define("COMM_SLOT_END")
 MARGIN = mt.define("COMM_MARGIN")
@@ -46,6 +55,51 @@ MARGIN = mt.define("COMM_MARGIN")
 # cc65's warnings let through: the speech's branches tools/mkcommsrc.sh
 # turned off (if (0): subtitles only)
 ALLOWED = ("Warning: Unreachable code",)
+
+
+# each script's song (comm.c: its LOCDATA's AlienSong, uqm.rmp), under
+# UQM's content/base
+SONG = {n: "comm/%s/%s.mod" % (r, r) for n, r in [
+    ("arilou", "arilou"), ("blackurq", "kohrah"), ("chmmr", "chmmr"),
+    ("commander", "commander"), ("druuge", "druuge"),
+    ("ilwrath", "ilwrath"), ("melnorme", "melnorme"), ("mycon", "mycon"),
+    ("orz", "orz"), ("pkunk", "pkunk"), ("rebel_yehat", "yehat"),
+    ("shofixti", "shofixti"), ("slyland", "probe"),
+    ("slylandro", "slylandro"), ("spahome", "spathi"),
+    ("spathi", "spathi"), ("starbase", "commander"), ("supox", "supox"),
+    ("syreen", "syreen"), ("talkpet", "talkingpet"),
+    ("thradd", "thraddash"), ("umgah", "umgah"), ("urquan", "urquan"),
+    ("utwig", "utwig"), ("vux", "vux"), ("yehat", "yehat"),
+    ("zoqfot", "zoqfotpik")]}
+
+
+def fit_tune(base, portrait, mod):
+    """the song (tools/mod2sid.py convert_song) after the overlay's base
+    in the slot: whole if it fits (the overlay and it in the slot, the
+    file with the portrait in it too), else its opening, as long as
+    fits (C64FULLUQMPORT.md section 7.16)"""
+    def fits(t):
+        d = base + t
+        if SLOT + len(d) > SLOT_END:
+            return False
+        f = mt.pack_in_place(d, SLOT, SLOT_END + MARGIN)
+        return (f[0] | f[1] << 8) - 2 - len(portrait) >= SLOT
+    whole, end, _ = m2s.convert_song(mod, {})
+    if fits(whole):
+        return whole, ""
+    lo, hi = 0, len(whole)              # (the budget, in bytes)
+    best = b""
+    while hi - lo > 16:
+        mid = (lo + hi) // 2
+        t, e, _ = m2s.convert_song(mod, {}, True, mid)
+        if len(t) <= mid and fits(t):
+            best, bend, lo = t, e, mid
+        else:
+            hi = mid
+    if not best:
+        sys.exit("mkcomm: %s: no room for its song" % mod)
+    return best, " (of %d: %d s of %d)" % (len(whole), bend // 50,
+                                           end // 50)
 
 
 def run(*a):
@@ -89,6 +143,10 @@ def starbase(lbl, out, srcs, name="sb", entry="_sb_run"):
     objs = []
     for c in srcs:
         o = os.path.join(obj, os.path.splitext(os.path.basename(c))[0])
+        if c.endswith(".s"):            # (its tunes: game/sbmus_c64.s)
+            run("ca65", "-t", "c64", "-o", o + ".o", c)
+            objs.append(o + ".o")
+            continue
         run("cc65", "-t", "c64", "-Ors", "-Cl", "-I", "game/commshim",
             "-I", ".", "-I", "game", "-o", o + ".s", c)
         run("ca65", "-t", "c64", "-o", o + ".o", o + ".s")
@@ -122,6 +180,10 @@ def main():
     if len(sys.argv) >= 4 and sys.argv[1] == "--mn":
         return starbase(sys.argv[2], sys.argv[3], sys.argv[4:], "mn",
                         "_menu_run")
+    music = None
+    if len(sys.argv) > 2 and sys.argv[-2] == "--music":
+        music = sys.argv[-1]
+        del sys.argv[-2:]
     if len(sys.argv) not in (4, 5):
         sys.exit(__doc__)
     lbl, textdir, out = sys.argv[1:4]
@@ -145,7 +207,7 @@ def main():
             f.write("; %s's overlay header (comm_ovl)\n"
                     "        .import _%s\n"
                     "        .segment \"CHDR\"\n"
-                    "        .addr _%s, 0, 0, 0, 0\n" % (name, init, init))
+                    "        .addr _%s, 0, 0, 0, 0, 0\n" % (name, init, init))
         run("ca65", "-t", "c64", "-o", o + "h.o", o + "h.s")
         run("ld65", "-C", "commovl.cfg", "-D", "__SLOT__=0x%04X" % SLOT,
             "-D", "__SLOTEND__=0x%04X" % SLOT_END, "-m", o + ".map",
@@ -164,13 +226,21 @@ def main():
         code[4:6] = bytes((pa & 255, pa >> 8))
         code[6:8] = bytes((pt & 255, pt >> 8))
         code[8:10] = bytes((pe & 255, pe >> 8))
-        data = bytes(code) + index + player
+        base = bytes(code) + index + player
+        v = (open(os.path.join(portraits, "v%02d" % sid), "rb").read()
+             if portraits else b"")
+        song = SONG.get(name) if music else None
+        tune, note = b"", ""
+        if song:
+            tune, note = fit_tune(base, v, os.path.join(music, song))
+            code[10:12] = bytes((pe & 255, pe >> 8))
+            base = bytes(code) + index + player
+        data = base + tune
         if SLOT + len(data) > SLOT_END:
             sys.exit("mkcomm: %s: %d bytes, over the slot's %d"
                      % (name, len(data), SLOT_END - SLOT))
         f = mt.pack_in_place(data, SLOT, SLOT_END + MARGIN)
         if portraits:
-            v = open(os.path.join(portraits, "v%02d" % sid), "rb").read()
             load = (f[0] | f[1] << 8) - 2 - len(v)
             if load < SLOT:
                 sys.exit("mkcomm: %s: with its portrait, over the slot"
@@ -180,9 +250,10 @@ def main():
         with open(os.path.join(out, "c%02d" % sid), "wb") as g:
             g.write(f)
         total += len(f) - 2
-        print("%2d %-12s code %5d index %4d player %4d: %5d of %d bytes, "
-              "packed %5d" % (sid, name, len(code), len(index), len(player),
-                              len(data), SLOT_END - SLOT, len(f) - 2))
+        print("%2d %-12s code %5d index %4d player %4d tune %4d%s: %5d "
+              "of %d bytes, packed %5d"
+              % (sid, name, len(code), len(index), len(player), len(tune),
+                 note, len(data), SLOT_END - SLOT, len(f) - 2))
     print("mkcomm: %d bytes packed" % total)
 
 

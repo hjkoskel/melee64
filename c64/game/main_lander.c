@@ -528,9 +528,6 @@ controls (void)
 static void
 to_orbit (void)
 {
-#ifdef MUS_MODE
-    mus_stop ();
-#endif
     g_res.battle = RES_BATTLE_NONE;
     g_res.next = PRG_ID_ORBIT;
     g_res.prev = PRG_ID_LANDER;
@@ -735,9 +732,6 @@ main (void)
         g_res.battle = RES_BATTLE_NONE;
         g_res.next = PRG_ID_COMM;
         g_res.prev = PRG_ID_ORBIT;
-#ifdef MUS_MODE
-        mus_stop ();
-#endif
         res_switch ();
     }
     to_orbit ();

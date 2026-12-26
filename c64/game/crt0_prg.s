@@ -47,6 +47,22 @@
         lda #$36
         sta $01
 .endif
+.ifdef MUS_HIGH
+        .import __MUSCODE_LOAD__, __MUSCODE_RUN__, __MUSCODE_SIZE__
+        ; the music player (prg.cfg MUSCODE): from over the BSS to its
+        ; RAM, before the BSS is cleared (whole pages: the bytes after
+        ; it in its RAM are free)
+        ldx #>(__MUSCODE_SIZE__ + 255)
+        ldy #0
+@mu:    lda __MUSCODE_LOAD__,y
+@mu_to: sta __MUSCODE_RUN__,y
+        iny
+        bne @mu
+        inc @mu + 2
+        inc @mu_to + 2
+        dex
+        bne @mu
+.endif
         lda #<(__MAIN_START__ + __MAIN_SIZE__)
         sta sp
         lda #>(__MAIN_START__ + __MAIN_SIZE__)

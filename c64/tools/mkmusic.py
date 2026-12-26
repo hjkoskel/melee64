@@ -48,6 +48,13 @@ SONGS = [
     ("victory2", "cutscene/ending/victory2.mod", False, {}),
 ] + [(r, "comm/%s/%s.mod" % (r, r), True, {}) for r in COMM_RACES]
 
+# a program's tune where the whole song does not fit (C64FULLUQMPORT.md
+# section 7.16): name, file, the bytes it may take (its opening, as many
+# of its parts as fit, looping: mod2sid.py convert_song's budget)
+TRIMMED = [
+    ("orbit_o", "nav/orbit.mod", 268),      # ORBIT (LANDER: whole)
+]
+
 SID_CFG = """MEMORY { RAM: start = $1000, size = $8000, file = %O; }
 SEGMENTS { HDR: load = RAM, type = ro; CODE: load = RAM, type = ro;
            RODATA: load = RAM, type = ro; DATA: load = RAM, type = rw;
@@ -94,9 +101,14 @@ def main():
                        check=True)
         open(cfg, "w").write(SID_CFG)
     total = 0
-    for name, mod, loop, ov in SONGS:
+    for name, mod, loop, ov, budget in [s + (None,) for s in SONGS] + \
+            [(n, f, True, {}, b) for n, f, b in TRIMMED]:
         ov = dict((k, v) for k, v in ov.items())
-        data, frames, n = m2s.convert_song(os.path.join(base, mod), ov, loop)
+        data, frames, n = m2s.convert_song(os.path.join(base, mod), ov, loop,
+                                           budget)
+        if budget is not None and len(data) > budget:
+            sys.exit("mkmusic: %s: %d bytes, over its %d" % (name, len(data),
+                                                              budget))
         path = os.path.join(out, name + ".bin")
         with open(path, "wb") as f:
             f.write(data)
@@ -115,7 +127,8 @@ def main():
             raw = open(prg, "rb").read()
             with open(os.path.join(out, name + ".sid"), "wb") as f:
                 f.write(psid(struct.pack("<H", 0x1000) + raw, name))
-    print("mkmusic: %d tunes, %d bytes" % (len(SONGS), total))
+    print("mkmusic: %d tunes, %d bytes" % (len(SONGS) + len(TRIMMED),
+                                            total))
 
 
 if __name__ == "__main__":

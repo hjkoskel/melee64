@@ -32,9 +32,13 @@ for k in ("CODE", "RODATA", "DATA", "BSS"):
     if k in segs:
         a, b = segs[k]
         print("  %-7s $%04X-$%04X %6d bytes" % (k, a, b, b - a + 1))
-free = top - (bss[1] + 1)
+free = top - (max(bss[1] + 1, end))    # (prg.cfg MUSCODE: after the BSS?)
 print("  free RAM up to $%04X (%s): %d bytes" % (top, what, free))
 print("  C stack $0700-$07FF (game/stack_c64.s)")
+if "MUSCODE" in segs:
+    a, b = segs["MUSCODE"]
+    print("  MUSCODE %6d bytes (its RAM $%04X-$%04X; loaded over the BSS)"
+          % (b - a + 1, a, b))
 if "LOWBSS" in segs:
     a, b = segs["LOWBSS"]
     print("  LOWBSS  $%04X-$%04X %6d bytes, %d free" % (a, b, b - a + 1, 0x0700 - (b + 1)))

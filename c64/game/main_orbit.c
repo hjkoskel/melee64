@@ -50,6 +50,10 @@
 #ifdef OR_RCHK
 #include "game/ortest64.h"
 #endif
+#ifdef MUS_MODE
+#include "game/music64.h"
+extern const unsigned char orb_tune[];  /* game/orbmus_c64.s */
+#endif
 
 void irq_install (void);
 extern volatile unsigned char frame_count;  /* irq_c64.s */
@@ -635,6 +639,10 @@ main (void)
         orbr_count (world);
         planet (world);
         orbr_report (world);
+#ifdef MUS_MODE
+        mus_start (orb_tune);       /* (after the setup: its loads and
+                                     * its long sei) */
+#endif
         scan_menu (world);
     }
     bm_off ();

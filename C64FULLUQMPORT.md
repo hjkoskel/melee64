@@ -1085,7 +1085,10 @@ reductions and how it is checked.
 - *As built (2026-12-26, in progress):*
   - **The tunes:** `tools/mkmusic.py` converts UQM's 36 mode, starbase,
     slide and conversation MODs (`make uqmmusic/stamp`: `uqmmusic/<name>.bin`,
-    53 KB in all, 18 KB packed). `mod2sid.py`'s new `read_song` follows
+    53 KB in all, 18 KB packed), and its TRIMMED tunes: a song's opening
+    for a program short of RAM (`convert_song`'s budget: as many of its
+    played runs as fit, looping back to its loop if that is among them,
+    else to its start). `mod2sid.py`'s new `read_song` follows
     a song as it plays (Bxx jumps, Dxx breaks with their row) to the
     first position it plays again, and `convert_song` stores each
     played run of a pattern once per voice, the main stream jumping
@@ -1093,12 +1096,18 @@ reductions and how it is checked.
     converted as before (byte for byte). `make sids` writes each as a
     PSID (`uqmmusic/<name>.sid`, the player at $1000) to listen to in
     VICE's `vsid`.
-  - **The player** (`music_c64.s`, unchanged but for `mus_pause`, which
-    now nests) costs about 790 bytes in a program and 135–265 cycles a
-    frame (2,400 at most, when three notes start at once). A program
-    with music (`MUS_MODE`): its IRQ sets the SID's volume and ticks
-    the player; `disk_load` pauses it (the loader stops the IRQ: no note
-    hangs while it loads); the program stops it before its switch.
+  - **The player** (`music_c64.s`; `mus_pause` now nests) costs about
+    790 bytes in a program and 135–265 cycles a frame (2,400 at most,
+    when three notes start at once). `MUS_LITE` (the game's programs):
+    without `mus_over` and its saved state, 663 bytes; `mus_wait` waits
+    for the tune's end. `MUS_HIGH`: its code and tables in the segment
+    MUSCODE (`prg.cfg`: loaded after ONCE, over the BSS, so it takes no
+    room there; `crt0_prg.s` moves it to MUSRAM, `__MUS_RUN__`, before
+    the BSS is cleared). A program with music (`MUS_MODE`): its IRQ sets
+    the SID's volume and ticks the player; `disk_load` pauses it (the
+    loader stops the IRQ: no note hangs while it loads); `res_switch`
+    is `mus_switch` (`res64.h`): the music stopped, then the resident
+    switch.
   - **SLIDES:** the scripts' MUSIC (`mkslides.py`'s opcode $0B): the
     intro plays `introx`, the ending `victoryf` (`victory1` and
     `victory2` belong to UQM's movies, which the port does not have).
@@ -1106,18 +1115,50 @@ reductions and how it is checked.
     `make vice-slides` checks that it plays.
   - **LANDER:** UQM's orbit tune, from the landing on; its tick is at
     the end of `irq_split` (no timed line after it until `irq_top`).
-    135 bytes left. `make vice-lndmus` (`lander_m`: the game's LANDER
+    150 bytes left. `make vice-lndmus` (`lander_m`: the game's LANDER
     taking its hand-over from the disk, as the check's) checks that it
     lands and plays.
+  - **ORBIT:** the orbit tune's first 34.6 s of 96 (`orbit_o`, 267
+    bytes), from the scan menu on (after the setup's loads and its long
+    `sei`); 25 bytes left. `vicecamp.py --orbit` (in `make vice-camp`):
+    into Mercury's orbit, the music looked at.
+  - **COMM:** the player (`MUS_HIGH`) and the starbase menu's tune at
+    $CC00–$CFED, the font's reversed half (COMM copies only the ROM's
+    first 1 KB: `mktext.py`'s PETSCII never shows a code above $7F);
+    the red alert (66 bytes) in the program. Each script's song
+    (`mkcomm.py --music`: comm.c's AlienSong, `uqm.rmp`) after its
+    overlay in the slot, the header's sixth word (`comm_ovl.tune`);
+    whole where it fits with the portrait, else its opening: the
+    Melnorme's 61 s of 81, the starbase commander's 34 s of 176. It
+    starts when the conversation does (HAIL); the red alert plays to
+    its end before the encounter's choice (encount.c InitEncounter);
+    the starbase's menu plays `starbase`, its overlay `sb` the outfit's
+    and the shipyard's (`game/sbmus_c64.s`). A load into the slot stops
+    the tune first (it may be there). 160 bytes left in COMM; the
+    tunes took 72 blocks (the game's disk: 15 free). `vicecamp.py`
+    looks at the music while a portrait is up (`--talk`, `--starbase`).
   - **Disk room:** the campaign's battles show no ship picture while a
     ship loads (UQM has none): `data/pics` (80 blocks, 27 files) is
     MELEE64's only. `battlec` has 671 bytes free (306 before).
-  - **Still to do:** HYPER (hyperspace, QuasiSpace), SOLARSYS, ORBIT,
-    COMM (the 24 conversation tunes, the starbase's three, the red
-    alert): their RAM is nearly full (SOLARSYS 41 bytes free, HYPER
-    147, COMM 309, ORBIT 968), and the Melnorme's and the starbase
-    commander's overlays leave no room in the slot for their tunes. The
-    sound effects outside battle.
+  - **HYPER and SOLARSYS: no room yet.** SOLARSYS has 41 bytes free and
+    no free RAM in its VIC bank, under the I/O or above the bitmap; its
+    start-only code is already in ENTCODE (a call-graph search finds 14
+    bytes more; the code run only before a switch is 232), and cc65's
+    `-Ors` is already its smallest. HYPER has 147 bytes free and 331 in
+    hyhi; its RAM under the I/O is all sprite frames, and its start-only
+    code is about 320 bytes. Both need about 950 bytes or more. The one
+    large block in both is the game events (`gameev64.c`, 4.6 KB; in
+    HYPER in hyhi): its daily part (`check_race_growth`, the dispatcher)
+    must stay, the missions and rare events (about 3.5 KB) could load
+    when they fall due, at the cost of a load then.
+  - **The saved games' room (open):** a saved game is 10 blocks
+    (`uqmsave.N`, 6 slots, and `uqmsaves`: 61 blocks for all), on the
+    game's disk, which has 12 blocks free (17 after the portraits, 87
+    with the battles' pictures dropped; the tunes took 72, ORBIT's 3).
+    `make vice-save` writes two and fails for want of room. A new
+    game's save packs to 2–3 blocks (LZ; zero runs), the story disk has
+    2,928 blocks free.
+  - **Still to do:** the sound effects outside battle.
 
 ## 8. Data tools (new, in `c64/tools/`)
 

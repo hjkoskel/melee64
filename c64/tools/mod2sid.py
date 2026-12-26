@@ -401,34 +401,54 @@ def convert_battle(path, overrides, chmap):
     return bytes(out), end, nnotes
 
 
-def convert_song(path, overrides, loop=True):
+def convert_song(path, overrides, loop=True, budget=None):
     """a song (read_song): looping, as convert_battle's, the voices
     found as convert's and each main stream jumping back to the loop's
     segment; or (loop False: the red alert, the slides' tunes) once to
-    its end, as a ditty"""
+    its end, as a ditty.  budget (bytes, looping only): the song's
+    opening, as many segments as fit, looping back to its loop if that
+    is among them, else to its start (a program's RAM: C64FULLUQMPORT.md
+    section 7.16)"""
     song, back = read_song(path)
     voices, end, segs, starts, nnotes = mod_notes(path, 0, overrides,
                                                   None, song)
-    if not loop:
-        out, body = bytearray(), bytearray()
-        for vn in voices:
-            if not vn:
-                out += b"\0\0"
-                continue
-            out += struct.pack("<H", 6 + len(body))
-            body += encode(vn, 0, end, True) + b"\x62"
-        return bytes(out + body), end, nnotes
-    bounds = starts + [end]
+    if loop and budget is not None:
+        n = len(segs)
+        while n > 1 and len(song_data(voices, starts, end, n,
+                                      back if back < n else 0)) > budget:
+            n -= 1
+        if n < len(segs):
+            end = starts[n]
+            segs = segs[:n]
+            back = back if back < n else 0
+    if loop:
+        return song_data(voices, starts, end, len(segs), back), end, nnotes
+    out, body = bytearray(), bytearray()
+    for vn in voices:
+        if not vn:
+            out += b"\0\0"
+            continue
+        out += struct.pack("<H", 6 + len(body))
+        body += encode(vn, 0, end, True) + b"\x62"
+    return bytes(out + body), end, nnotes
+
+
+def song_data(voices, starts, end, nsegs, back):
+    """a looping song's bytes: its first nsegs segments (starts, the
+    last ending at starts[nsegs] or end), looping back to segment
+    back"""
+    bounds = starts[:nsegs] + [starts[nsegs] if nsegs < len(starts)
+                               else end]
     parts, calls = [], [[], [], []]
     for v in range(3):
-        for k in range(len(segs)):
+        for k in range(nsegs):
             b = bytes(encode(voices[v], bounds[k], bounds[k + 1], False)) \
                 + b"\x65"
             if b not in parts:
                 parts.append(b)
             calls[v].append(parts.index(b))
     used = [any(voices[v]) for v in range(3)]
-    main_len = [3 * len(segs) + 3 if used[v] else 0 for v in range(3)]
+    main_len = [3 * nsegs + 3 if used[v] else 0 for v in range(3)]
     part_off, off = [], 6 + sum(main_len)
     for b in parts:
         part_off.append(off)
@@ -447,7 +467,7 @@ def convert_song(path, overrides, loop=True):
         mo += main_len[v]
     for b in parts:
         out += b
-    return bytes(out), end, nnotes
+    return bytes(out)
 
 
 def write_header(out_path, name, data, src, frames):
