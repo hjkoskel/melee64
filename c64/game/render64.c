@@ -244,9 +244,12 @@ void r64_load_ship (ph_u8 slot, ph_u8 type)
     race_loaded = 1;
     /* its picture, shown while the rest loads; the packed sprites go
      * through the slot too, before its code */
-#if !defined(MELEE64_RCHK) && !defined(MELEE64_NOPIC)
+#if !defined(MELEE64_RCHK) && !defined(MELEE64_NOPIC) \
+        && !defined(UQM_CAMP)
                                     /* (no room in the render check and
-                                     * tools/raceprof.sh) */
+                                     * tools/raceprof.sh; UQM64's battles
+                                     * have none, as UQM's: the game's
+                                     * disk has no room for them) */
     name[0] = 'p';
     r64_load_file (name, base);
     show_picture ((const ph_u8 *) base);

@@ -34,6 +34,9 @@ LOAD    = $FFD5                     ; section 5)
 .endif
 
         .importzp ptr1
+.ifdef MUS_MODE
+        .import _mus_pause          ; music_c64.s
+.endif
 .ifndef NO_BATTLE
         .import _dig_stop           ; digi_c64.s
 .endif
@@ -66,6 +69,10 @@ _disk_load:
 .endif
         sta dl_addr
         stx dl_addr+1
+.ifdef MUS_MODE
+        lda #1                      ; the music paused: the IRQ stops
+        jsr _mus_pause              ; (no note hangs while it loads)
+.endif
         jsr popax
         sta dl_name
         stx dl_name+1
@@ -158,6 +165,10 @@ _disk_load:
         lda #1                      ; raster IRQ on
         sta $D01A
         cli
+.ifdef MUS_MODE
+        lda #0
+        jsr _mus_pause
+.endif
         lda dl_err
         ldx #0
         rts

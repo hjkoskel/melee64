@@ -13,9 +13,11 @@
 ;  (in row 21: 51 + 21 * 8 = 219..226) makes it text, the IRQ at line
 ;  251 (the lower border) a bitmap again for the next frame and counts
 ;  the frame.  sl_split 0: text all over (at 251 only).  sl_den: $10
-;  shows the screen, 0 blanks it (the border's colour all over).
+;  shows the screen, 0 blanks it (the border's colour all over).  The
+;  music (music_c64.s) ticks at 251.
 ;
         .export _sl_irq_install, _sl_frames, _sl_split, _sl_den
+        .import _mus_tick
 
 LINE_TEXT   = 223
 LINE_BOTTOM = 251
@@ -86,7 +88,16 @@ irq:
         inc _sl_frames
         bne :+
         inc _sl_frames + 1
-:       lda _sl_split
+:       txa
+        pha
+        tya
+        pha
+        jsr _mus_tick
+        pla
+        tay
+        pla
+        tax
+        lda _sl_split
         beq @text
         lda #D018_BMP           ; the next frame's picture
         sta $D018

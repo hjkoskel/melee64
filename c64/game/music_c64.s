@@ -150,18 +150,27 @@ _mus_end_loop:
         rts
 
 ; void __fastcall__ mus_pause (unsigned char on): stop / go on (around
-; a disk load, which stops the raster IRQ: no note may hang meanwhile)
+; a disk load, which stops the raster IRQ: no note may hang meanwhile).
+; Nested: it goes on at the last go-on (a mode's long setup around the
+; loads disk_c64.s pauses itself, MUS_MODE)
 _mus_pause:
         sei
-        sta paused
         tax
-        beq @out
+        beq @go
+        inc paused
+        lda paused
+        cmp #1
+        bne @out                ; (paused already)
         ldx #2
 :       lda #0
         sta _mus_hold,x         ; (gate_off leaves a held voice alone)
         jsr gate_off
         dex
         bpl :-
+        bmi @out                ; (always)
+@go:    lda paused
+        beq @out
+        dec paused
 @out:   cli
         rts
 

@@ -41,8 +41,9 @@ in PAL frames (UQM's ms / 20), 16 bits, low byte first:
               strings; centred)
   $09         TFO: the text away
   $0A         CLS: black, no picture
+  $0B n       MUSIC: tune n of TUNES (main_slides.c; tools/mkmusic.py)
 UQM's DIMS, TC, TBC, TE, FONT, TFC, TVA (the text: white on black at
-the bottom) and MUSIC (no music yet) are left out.
+the bottom) are left out.
 """
 import os
 import sys
@@ -73,7 +74,9 @@ FRAME_MS = 20
 
 PRES = (("si", "cutscene/intro/intro.txt"),
         ("sf", "cutscene/ending/final.txt"))
-SKIP = {"DIMS", "TC", "TBC", "TE", "FONT", "TFC", "TVA", "MUSIC"}
+SKIP = {"DIMS", "TC", "TBC", "TE", "FONT", "TFC", "TVA"}
+# MUSIC's tunes, in main_slides.c's order (game/slmus_c64.s)
+TUNES = ["cutscene/intro/introx.mod", "cutscene/ending/victoryf.mod"]
 
 
 def entries(path):
@@ -160,6 +163,8 @@ def script(content, path, pics):
             out += [9]
         elif op == "CLS":
             out += [10]
+        elif op == "MUSIC":
+            out += [11, TUNES.index(a.split()[0].split("/", 1)[1])]
         else:
             sys.exit("mkslides: %s: opcode %s" % (path, op))
     return bytes(out + [0])

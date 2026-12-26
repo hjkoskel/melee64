@@ -24,6 +24,9 @@
 
         .export _ld_irq_on, _ld_copy, _lnd_under_io, _ld_row
         .export _ld_frames, _ld_flip, _ld_show, _ld_ys, _ld_xs, _ld_bg
+.ifdef MUS_MODE
+        .import _mus_tick           ; music_c64.s
+.endif
         .export _ld_sx, _ld_sy, _ld_sc, _ld_sxh, _ld_sen, _ld_sxx, _ld_syx
         .export _ld_cl_lo, _ld_cl_hi, _ld_cl_c, _ld_cl_n, _ld_cc, _ld_cr
         .export _lnd_at, _lnd_at_init, _bm_meets, _bm_set, _bm_near
@@ -318,6 +321,13 @@ irq_split:
         sta $FFFE
         lda #>irq_top
         sta $FFFF
+.ifdef MUS_MODE
+        tya                         ; the music (no line timed after it
+        pha                         ; until irq_top's)
+        jsr _mus_tick
+        pla
+        tay
+.endif
         pla
         tax
         pla

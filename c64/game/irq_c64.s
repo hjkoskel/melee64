@@ -20,6 +20,10 @@
 ;  kept as the program last wrote it.  (disk_c64.s stops the IRQ while
 ;  it loads: COMM turns the display off for it.)
 ;
+;  MUS_MODE (UQM64's mode programs with music, C64FULLUQMPORT.md
+;  section 7.16): irq_install sets the SID's volume; disk_c64.s pauses
+;  the music while it loads.
+;
 ;  One raster IRQ per frame at line 251 (first line of the PAL lower
 ;  border) increments _frame_count, which paces the game at 50 Hz / 25 sim
 ;  steps per second and flips the screen buffers while the beam is in the
@@ -70,6 +74,10 @@ _irq_install:
         sta $01
 .ifndef NO_BATTLE
         jsr dig_init        ; which SID (the digitized sounds)
+.endif
+.ifdef MUS_MODE
+        lda #$0F            ; the SID's volume (a mode's music; the
+        sta $D418           ; battle's: sound64.c)
 .endif
         lda #<irq
         sta $FFFE

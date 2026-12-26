@@ -1082,6 +1082,42 @@ reductions and how it is checked.
 - **Mode sounds** (lander pickup, hazards, scan, menu click) are SID
   effects in `g_sfx`. The lander's samples (`land_*.wav`) may become
   digis through the existing player (M§11.5) if the RAM allows it.
+- *As built (2026-12-26, in progress):*
+  - **The tunes:** `tools/mkmusic.py` converts UQM's 36 mode, starbase,
+    slide and conversation MODs (`make uqmmusic/stamp`: `uqmmusic/<name>.bin`,
+    53 KB in all, 18 KB packed). `mod2sid.py`'s new `read_song` follows
+    a song as it plays (Bxx jumps, Dxx breaks with their row) to the
+    first position it plays again, and `convert_song` stores each
+    played run of a pattern once per voice, the main stream jumping
+    back to the loop's run. MELEE64's ditties and battle music are
+    converted as before (byte for byte). `make sids` writes each as a
+    PSID (`uqmmusic/<name>.sid`, the player at $1000) to listen to in
+    VICE's `vsid`.
+  - **The player** (`music_c64.s`, unchanged but for `mus_pause`, which
+    now nests) costs about 790 bytes in a program and 135–265 cycles a
+    frame (2,400 at most, when three notes start at once). A program
+    with music (`MUS_MODE`): its IRQ sets the SID's volume and ticks
+    the player; `disk_load` pauses it (the loader stops the IRQ: no note
+    hangs while it loads); the program stops it before its switch.
+  - **SLIDES:** the scripts' MUSIC (`mkslides.py`'s opcode $0B): the
+    intro plays `introx`, the ending `victoryf` (`victory1` and
+    `victory2` belong to UQM's movies, which the port does not have).
+    The tune pauses while a picture loads, as the script's clock does.
+    `make vice-slides` checks that it plays.
+  - **LANDER:** UQM's orbit tune, from the landing on; its tick is at
+    the end of `irq_split` (no timed line after it until `irq_top`).
+    135 bytes left. `make vice-lndmus` (`lander_m`: the game's LANDER
+    taking its hand-over from the disk, as the check's) checks that it
+    lands and plays.
+  - **Disk room:** the campaign's battles show no ship picture while a
+    ship loads (UQM has none): `data/pics` (80 blocks, 27 files) is
+    MELEE64's only. `battlec` has 671 bytes free (306 before).
+  - **Still to do:** HYPER (hyperspace, QuasiSpace), SOLARSYS, ORBIT,
+    COMM (the 24 conversation tunes, the starbase's three, the red
+    alert): their RAM is nearly full (SOLARSYS 41 bytes free, HYPER
+    147, COMM 309, ORBIT 968), and the Melnorme's and the starbase
+    commander's overlays leave no room in the slot for their tunes. The
+    sound effects outside battle.
 
 ## 8. Data tools (new, in `c64/tools/`)
 

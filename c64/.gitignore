@@ -125,3 +125,4 @@ __pycache__/
 /orbit_tripovl/
 # make portraits: the converter (tools/mkportrait)
 /mkportrait
+/uqmmusic/

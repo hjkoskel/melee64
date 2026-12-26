@@ -186,14 +186,71 @@ def read_mod(path):
     return samples, rows, frame, order, starts
 
 
+def read_song(path):
+    """a song (UQM's mode and conversation music) as it plays: from order
+    position 0, Bxx jumping to position xx, Dxx breaking to the next
+    position at row xx (its decimal digits), until a position and row
+    already played (the loop) or the order's end (the loop to 0).  As
+    read_mod, with segments for order (each a played run of one
+    pattern's rows: (position, first row, last row + 1)), and the
+    segment the song loops back to."""
+    d = open(path, "rb").read()
+    if d[1080:1084] != b"M.K.":
+        raise SystemExit("%s: not a 4-channel M.K. MOD" % path)
+    samples = [None]
+    for i in range(31):
+        o = 20 + i * 30
+        name = d[o:o + 22].rstrip(b"\0").decode("latin1")
+        ln, ft, vol, rs, rl = struct.unpack(">HBBHH", d[o + 22:o + 30])
+        samples.append((name, ln * 2, rl > 1))
+    order = list(d[952:952 + d[950]])
+    rows, starts, segs = [], [], []
+    seen = {}
+    frame, speed = 0, 6
+    pos, row = 0, 0
+    while True:
+        if pos >= len(order):
+            pos, row = 0, 0
+        if (pos, row) in seen:
+            loop = seen[(pos, row)]
+            break
+        seen[(pos, row)] = len(segs)
+        base = 1084 + order[pos] * 1024
+        starts.append(frame)
+        r0, nxt = row, None
+        for r in range(row, 64):
+            cells = []
+            for c in range(4):
+                b = d[base + r * 16 + c * 4: base + r * 16 + c * 4 + 4]
+                smp = (b[0] & 0xF0) | (b[2] >> 4)
+                per = ((b[0] & 0x0F) << 8) | b[1]
+                eff, par = b[2] & 0x0F, b[3]
+                if eff == 0xF and 0 < par < 32:
+                    speed = par
+                if eff == 0xB:
+                    nxt = (par, nxt[1] if nxt else 0)
+                if eff == 0xD:
+                    nxt = (nxt[0] if nxt and nxt[0] != pos + 1 else pos + 1,
+                           min(63, (par >> 4) * 10 + (par & 15)))
+                cells.append((per, smp, eff, par))
+            rows.append((frame, cells, len(segs)))
+            frame += speed
+            if nxt:
+                break
+        segs.append((pos, r0, r + 1))
+        pos, row = nxt if nxt else (pos + 1, 0)
+    return (samples, rows, frame, segs, starts), loop
+
+
 def sample_transpose(num, overrides):
     o = overrides.get(num)
     return o[1] if isinstance(o, tuple) else 0
 
 
-def mod_notes(path, transpose, overrides, chmap=None):
-    """the notes of each SID voice: [start, end, note, instrument, chan]"""
-    samples, rows, end, order, starts = read_mod(path)
+def mod_notes(path, transpose, overrides, chmap=None, song=None):
+    """the notes of each SID voice: [start, end, note, instrument, chan]
+    (song: read_song's, else read_mod's)"""
+    samples, rows, end, order, starts = song or read_mod(path)
     # 1. per channel notes: (start, end, note, instrument)
     notes = []
     last_smp = [0] * 4
@@ -338,6 +395,55 @@ def convert_battle(path, overrides, chmap):
         for idx in calls[v]:
             out += b"\x64" + struct.pack("<H", part_off[idx])
         out += b"\x63" + struct.pack("<H", mo)
+        mo += main_len[v]
+    for b in parts:
+        out += b
+    return bytes(out), end, nnotes
+
+
+def convert_song(path, overrides, loop=True):
+    """a song (read_song): looping, as convert_battle's, the voices
+    found as convert's and each main stream jumping back to the loop's
+    segment; or (loop False: the red alert, the slides' tunes) once to
+    its end, as a ditty"""
+    song, back = read_song(path)
+    voices, end, segs, starts, nnotes = mod_notes(path, 0, overrides,
+                                                  None, song)
+    if not loop:
+        out, body = bytearray(), bytearray()
+        for vn in voices:
+            if not vn:
+                out += b"\0\0"
+                continue
+            out += struct.pack("<H", 6 + len(body))
+            body += encode(vn, 0, end, True) + b"\x62"
+        return bytes(out + body), end, nnotes
+    bounds = starts + [end]
+    parts, calls = [], [[], [], []]
+    for v in range(3):
+        for k in range(len(segs)):
+            b = bytes(encode(voices[v], bounds[k], bounds[k + 1], False)) \
+                + b"\x65"
+            if b not in parts:
+                parts.append(b)
+            calls[v].append(parts.index(b))
+    used = [any(voices[v]) for v in range(3)]
+    main_len = [3 * len(segs) + 3 if used[v] else 0 for v in range(3)]
+    part_off, off = [], 6 + sum(main_len)
+    for b in parts:
+        part_off.append(off)
+        off += len(b)
+    out, mo = bytearray(), 6
+    for v in range(3):
+        out += struct.pack("<H", mo if used[v] else 0)
+        mo += main_len[v]
+    mo = 6
+    for v in range(3):
+        if not used[v]:
+            continue
+        for idx in calls[v]:
+            out += b"\x64" + struct.pack("<H", part_off[idx])
+        out += b"\x63" + struct.pack("<H", mo + 3 * back)
         mo += main_len[v]
     for b in parts:
         out += b

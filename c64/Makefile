@@ -328,7 +328,8 @@ MELEE_SRC   = game/menu64.c game/ships64.c game/text64.c game/game64.c \
 BATTLE_SRC  = game/crt0_prg.s $(filter-out game/menu64.c,$(C64_SRC))
 # UQM64's BATTLE (battlec): SuperMelee's and the campaign's battles
 # (UQM_CAMP: game/camp64.c, the overlay "camp" from game/campovl64.c)
-BATTLEC_SRC = $(BATTLE_SRC) game/camp64.c
+# (no ship pictures while a ship loads: data/pics is MELEE64's only)
+BATTLEC_SRC = $(filter-out game/pic_c64.s,$(BATTLE_SRC)) game/camp64.c
 
 prgs: boot.prg melee.pk battle.pk battlec.pk
 
@@ -635,12 +636,19 @@ LND_PRG_SRC = game/main_lander.c game/lander64.c game/lndpick64.c \
               game/sqrt_c64.s
 LND_HDR     = $(LANDER_DEP) game/topo64.h data/plan64.h
 LND_FLAGS   = -DPRG_LANDER -DPH_C -DLNDSPR_AT=0xD000 -DRAND_FAST \
-              --asm-define RAND_FAST --asm-define NO_BATTLE --asm-define NO_MUSIC \
+              --asm-define RAND_FAST --asm-define NO_BATTLE $(NO_MUS) \
               --asm-define RESIDENT
+# the game's LANDER plays music (MUS_MODE, C64FULLUQMPORT.md section
+# 7.16); the checks' builds have none (NO_MUSIC)
+NO_MUS      = --asm-define NO_MUSIC
+MUS_MODE    = -DMUS_MODE --asm-define MUS_MODE
 
-lander.prg: $(LND_PRG_SRC) $(LND_HDR) $(GAME_HDR) prg.cfg
-	$(CL65) $(PRG_FLAGS) $(LND_FLAGS) -m lander.map -Ln lander.lbl \
-	    -o $@ $(LND_PRG_SRC)
+lander.prg: NO_MUS =
+lander.prg: $(LND_PRG_SRC) $(LND_HDR) $(GAME_HDR) prg.cfg \
+            game/music_c64.s game/lndmus_c64.s game/music64.h uqmmusic/stamp
+	$(CL65) $(PRG_FLAGS) $(LND_FLAGS) $(MUS_MODE) -m lander.map \
+	    -Ln lander.lbl -o $@ $(LND_PRG_SRC) game/music_c64.s \
+	    game/lndmus_c64.s
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ lander.map $(RES_BASE)
 # the check (LND_RCHK: game/lndauto64.c plays the hand-over lndho)
@@ -680,6 +688,9 @@ lndtopo_t.prg: lander_t.prg game/topo64.c game/topo64.h game/topo_c64.s \
 lndtopo_trip.prg: lander_trip.prg game/topo64.c game/topo64.h game/topo_c64.s \
                   game/lndovl_c64.s lndovl.cfg data/plan64.h
 	$(call lnd_ovl,lander_trip)
+lndtopo_m.prg: lander_m.prg game/topo64.c game/topo64.h game/topo_c64.s \
+               game/lndovl_c64.s lndovl.cfg data/plan64.h
+	$(call lnd_ovl,lander_m)
 lndsp1.prg: data/lndspr.bin
 	$(PYTHON) -c "d = open('data/lndspr.bin', 'rb').read(); \
 	    open('$@', 'wb').write(bytes([0, 0xE0]) + d[:4096])"
@@ -938,6 +949,23 @@ vice-lander: uqm64_l.d81 test_lander
 	$(PYTHON) tools/vicelander.py uqm64_l.d81 lander_t.lbl ./test_lander \
 	    $(LND_WORLD) SHOT_lander.png
 
+# the game's LANDER with its music (tools/vicelndmus.py: the check's
+# boot, the hand-over put in by the monitor)
+lander_m.prg: NO_MUS =
+lander_m.prg: $(LND_PRG_SRC) $(LND_HDR) $(GAME_HDR) prg.cfg \
+              game/music_c64.s game/lndmus_c64.s game/music64.h uqmmusic/stamp
+	$(CL65) $(PRG_FLAGS) $(LND_FLAGS) $(MUS_MODE) -DLND_MUSCHK \
+	    -m lander_m.map -Ln lander_m.lbl -o $@ $(LND_PRG_SRC) \
+	    game/music_c64.s game/lndmus_c64.s
+	@rm -f game/*.o *.o
+	@$(PYTHON) tools/prginfo.py $@ lander_m.map $(RES_BASE)
+uqm64_lm.d81: uqmbldp.prg lander_m.pk lndtopo_m.prg lndsp1.prg lndspr.prg \
+              lndho.prg tools/mkd81.sh
+	sh tools/mkd81.sh $@ uqmbldp.prg lander=lander_m.pk \
+	    lndtopo=lndtopo_m.prg lndsp1=lndsp1.prg lndspr=lndspr.prg \
+	    lndho=lndho.prg
+vice-lndmus: uqm64_lm.d81
+	$(PYTHON) tools/vicelndmus.py uqm64_lm.d81 lander_m.lbl
 # every world type's landing (tools/vicelandall.sh: the check disk made
 # again for each world)
 vice-lander-all: test_lander
@@ -1301,17 +1329,26 @@ comm_t.prg: $(COMM_PRG_SRC) game/gnew64.c $(COMM_HDR) $(GAME_HDR) \
 # slides, from the story disk (uqm64s.d81); the loader's save area
 # (DISK_SAVE) after its font
 SLIDES_SRC  = game/main_slides.c game/slides_c64.s game/input_c64.c \
+              game/music_c64.s game/slmus_c64.s \
               game/crt0_prg.s game/stack_c64.s game/keys_c64.s \
               game/kbd_c64.s game/disk_c64.s
 SLIDES_FLAGS = -DPRG_SLIDES --asm-include-dir game \
               --asm-define NO_BATTLE --asm-define NO_MUSIC \
               --asm-define RESIDENT --asm-define DISK_SAVE=0xCC00
 slides.prg: $(SLIDES_SRC) game/res64.h game/input64.h data/slides64.h \
-            prg.cfg
+            game/music64.h uqmmusic/stamp prg.cfg
 	$(CL65) $(PRG_FLAGS) $(SLIDES_FLAGS) -m slides.map -Ln slides.lbl \
 	    -o $@ $(SLIDES_SRC)
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ slides.map $(RES_BASE)
+# UQM's music for the game's programs (tools/mkmusic.py, from ../uqm):
+# uqmmusic/<name>.bin; make sids: each as a PSID too, uqmmusic/<name>.sid
+# (VICE's vsid plays them)
+uqmmusic/stamp: tools/mkmusic.py tools/mod2sid.py
+	$(PYTHON) tools/mkmusic.py $(UQM_DIR)/content/base uqmmusic
+	@touch $@
+sids: uqmmusic/stamp game/music_c64.s
+	$(PYTHON) tools/mkmusic.py $(UQM_DIR)/content/base uqmmusic --sid
 # the presentations (from ../uqm; needs Pillow; data/slides is kept)
 slides:
 	$(PYTHON) tools/mkslides.py $(UQM_DIR)/content/base data/slides \

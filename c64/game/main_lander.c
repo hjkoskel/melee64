@@ -53,6 +53,10 @@ void tfb_init (void);                       /* rand_c64.s (RAND_FAST) */
 unsigned char kb_scan (void);               /* kbd_c64.s */
 unsigned char in_keys (void);               /* keys_c64.s */
 ph_u8 __fastcall__ disk_load (const char *name, ph_u16 addr);
+#ifdef MUS_MODE
+#include "game/music64.h"
+extern const unsigned char lnd_tune[];      /* lndmus_c64.s */
+#endif
 /* lnd_c64.s */
 void ld_irq_on (void);
 void __fastcall__ ld_copy (ph_u8 buf);
@@ -118,6 +122,9 @@ void __fastcall__ lnd_cyc (ph_u8 k);
 static const char nm_ho[] = "lndho";
 #else
 #define CYC(k)
+#ifdef LND_MUSCHK
+static const char nm_ho[] = "lndho";
+#endif
 #endif
 static const char nm_spr[] = "lndspr";
 static const char nm_sp1[] = "lndsp1";
@@ -521,6 +528,9 @@ controls (void)
 static void
 to_orbit (void)
 {
+#ifdef MUS_MODE
+    mus_stop ();
+#endif
     g_res.battle = RES_BATTLE_NONE;
     g_res.next = PRG_ID_ORBIT;
     g_res.prev = PRG_ID_LANDER;
@@ -562,7 +572,9 @@ main (void)
     in_init ();
     VIC (0x20) = 0;
 
-#ifdef LND_RCHK
+#if defined(LND_RCHK) || defined(LND_MUSCHK)
+    /* (the checks: the hand-over from the disk; LND_MUSCHK, make
+     * vice-lndmus: else the game's, with its music) */
     while (disk_load (nm_ho, 0) != 0)
         ;
     memset (&g_uqm, 0, sizeof g_uqm);
@@ -636,6 +648,9 @@ main (void)
     ld_irq_on ();
 #ifdef LND_RCHK
     lnd_cyc_start ();
+#endif
+#ifdef MUS_MODE
+    mus_start (lnd_tune);           /* (UQM's: the orbit's tune) */
 #endif
     draw ();
 
@@ -720,6 +735,9 @@ main (void)
         g_res.battle = RES_BATTLE_NONE;
         g_res.next = PRG_ID_COMM;
         g_res.prev = PRG_ID_ORBIT;
+#ifdef MUS_MODE
+        mus_stop ();
+#endif
         res_switch ();
     }
     to_orbit ();

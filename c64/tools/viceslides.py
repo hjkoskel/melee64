@@ -73,7 +73,7 @@ def subtitles(path):
     while i < len(b) and b[i]:
         op = b[i]
         i += 1
-        if op == 1:
+        if op in (1, 11):           # DRAW, MUSIC: a byte
             i += 1
         elif op in (2, 3, 5, 6, 7):
             i += 2
@@ -154,6 +154,8 @@ def main():
 
         # 3. the intro
         pics, subs = set(), []
+        busy = vc.label(slbl, "_mus_busy")
+        music = [0, 0]                  # looks with the music playing, all
         t1 = time.time()
         n_shot = 0
         while time.time() - t1 < 300:
@@ -163,6 +165,8 @@ def main():
             if any("game disk" in ln for ln in rs):
                 break
             split = vc.mem(s, vc.label(slbl, "_sl_split"), 1)[0]
+            music[0] += vc.mem(s, busy, 1)[0] > 0
+            music[1] += 1
             if split:
                 b = bytes(vc.mem(s, BITMAP + 320 * 10, 64))
                 if any(b) and b not in pics:
@@ -183,6 +187,11 @@ def main():
                                      "".join("\n    | " + t for t in subs)))
         check(len(pics) >= (3 if final else 4), "too few pictures")
         check(len(subs) >= 6, "too few subtitles")
+        # (the script's MUSIC: its tune plays on to the end; not at the
+        # first looks, before the opcode)
+        print("viceslides: the music playing in %d of %d looks"
+              % (music[0], music[1]))
+        check(music[0] * 2 >= music[1], "no music")
         # (a look while a subtitle is being drawn sees its start)
         wrong = [t for t in subs if not any(x.startswith(t) for x in said)]
         check(not wrong, "not the script's subtitles: %s" % wrong)

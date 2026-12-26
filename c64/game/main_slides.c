@@ -15,7 +15,9 @@
  *  The script's opcodes (tools/mkslides.py) run as UQM's: DRAW a
  *  picture, WAIT (fire skips it), SYNC (to a time after RESYNC), the
  *  fades (the C64 blanks the screen at a fade's end), the subtitles
- *  (TFI, TFO: white on black at the bottom), CLS.  RUN/STOP ends it
+ *  (TFI, TFO: white on black at the bottom), CLS, MUSIC (its tune
+ *  plays on through the show; the loader stops the IRQ, so it pauses
+ *  while a picture loads, as the script's clock does).  RUN/STOP ends it
  *  (UQM's cancel).  The screen: game/slides_c64.s.
  *
  *  Strict C89 (cc65 only).
@@ -25,7 +27,10 @@
 
 #include "game/res64.h"
 #include "game/input64.h"
+#include "game/music64.h"
 #include "data/slides64.h"
+
+extern const unsigned char *const sl_tunes[];   /* slmus_c64.s */
 
 extern unsigned int sl_frames;              /* slides_c64.s */
 extern unsigned char sl_split, sl_den;
@@ -38,9 +43,14 @@ ph_u8 __fastcall__ disk_load (const char *name, ph_u16 addr);
 static ph_u8
 load_new (const char *name, ph_u16 addr)
 {
+    ph_u8 r;
+
     if (g_res.fast)
         g_res.fast |= 0x80;
-    return disk_load (name, addr);
+    mus_pause (1);
+    r = disk_load (name, addr);
+    mus_pause (0);
+    return r;
 }
 
 #pragma static-locals (on)
@@ -259,7 +269,7 @@ static void unpack (const ph_u8 *s, ph_u8 *d, ph_u16 n)
 
 static void draw (ph_u8 n)
 {
-    ph_u8 shown = sl_den;
+    ph_u8 shown = sl_den, err;
 
     if (n == cur)
         return;
@@ -269,7 +279,10 @@ static void draw (ph_u8 n)
     name[2] = (char) ('0' + n / 10);
     name[3] = (char) ('0' + n % 10);
     name[4] = 0;
-    if (disk_load (name, (ph_u16) packed))
+    mus_pause (1);                      /* (the loader stops the IRQ) */
+    err = disk_load (name, (ph_u16) packed);
+    mus_pause (0);
+    if (err)
     {
         stop = 1;                       /* (the disk taken out) */
         return;
@@ -349,6 +362,9 @@ static void run (void)
             memset (BITMAP, 0, PIC_BMP);
             cur = 0xFF;
             break;
+        case 11:                        /* MUSIC */
+            mus_start (sl_tunes[*p++]);
+            break;
         default:
             return;
         }
@@ -361,6 +377,7 @@ int main (void)
     ph_u8 asked = 0;
 
     sl_irq_install ();
+    *(volatile ph_u8 *) 0xD418 = 0x0F;  /* the SID's volume */
     in_init ();
     screen_init ();
     auto_play = (ph_u8) (sl->flags & RSLF_AUTO);
@@ -378,6 +395,7 @@ int main (void)
     }
     if (!stop)
         run ();
+    mus_stop ();
     blank (C_BLACK);
     sl_split = 0;
     if (asked)
