@@ -114,7 +114,7 @@ static void blaster (ph_u8 side, ph_u8 f, ph_u8 off, ph_u8 gun)
     static const ph_u8 shape[3] = { SH_SMALL, SH_DOT, SH_BIG };
     static const ph_u8 color[3] = { C_YELLOW, C_LTRED, C_WHITE };
     b64_element *w;
-    ph_u8 nt = g_battle.xs[side].r[R_TRACK];
+    ph_u8 nt = B64_XS (side)->r[R_TRACK];
 
     w = b64_spawn (side, FACING_TO_ANGLE (f & 15), off,
             DISPLAY_TO_WORLD (24),
@@ -179,7 +179,7 @@ static ph_u8 special (ph_u8 side)
     b64_element *e, *end = b->el + B64_MAX_ELEMENTS;
     ph_u8 hit = 0;
 
-    if (!b->xs[side].r[R_DEF])
+    if (!B64_XS (side)->r[R_DEF])
         return 0;
     for (e = b->el; e != end; ++e)
     {
@@ -213,7 +213,7 @@ static ph_u8 damage (ph_u8 side, ph_u8 dmg)
 /* sis_intelligence, simplified: the lasers when a shot comes close */
 static ph_u8 ai (ph_u8 side, ph_u8 in)
 {
-    if (g_battle.xs[side].r[R_DEF] && ai_thr < 90)
+    if (B64_XS (side)->r[R_DEF] && ai_thr < 90)
         in |= B64_SPECIAL;
     return in;
 }

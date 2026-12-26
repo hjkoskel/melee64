@@ -25,7 +25,7 @@
 static ph_u8 pre (ph_u8 side, ph_u8 in)
 {
     b64_ship *s = B64_SHIP (&g_battle, side);
-    b64_ship_desc *d = &g_battle.sd[side];
+    b64_ship_desc *d = B64_SD (side);
     ph_u8 inc, maxt;
     b64_element *n;
 

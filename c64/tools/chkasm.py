@@ -90,7 +90,9 @@ TABLE = {
     "PD_SCOST": D % "special_cost", "D_FLAGS": D % "flags",
     # b64_battle
     "SHIPS": B % "ship", "B_PLANET": B % "planet", "B_SFX": B % "sfx",
-    "B_FRAME": B % "frame", "B_LINE": B % "line", "B_NLINES": B % "num_lines",
+    "B_FRAME": B % "frame", "B_SEED": B % "seed",
+    "EN_SHIPS": B % "ship", "EN_SIZE": "sizeof (b64_ship)", "EN_ELEM": S % "elem",
+    "EN_ACTIVE": S % "active", "EN_HYPER": S % "hyper", "EN_BOOM": S % "boom", "B_LINE": B % "line", "B_NLINES": B % "num_lines",
     # race64.h
     "O_TICK": "offsetof (b64_race_ops, tick)",
     # element types, shapes, flags
@@ -130,7 +132,7 @@ TABLE = {
     # the race files (game/races/*_c64.s)
     "androsynth_c64.s:E_TRACK": E % "track_wait",
     "androsynth_c64.s:TRACK_WAIT": "=races/androsynth.c:TRACK_WAIT",
-    "chmmr_c64.s:E_HP": E % "hit_points",
+    "chmmr_c64.s:E_HP": E % "hit_points", "perf_c64.s:E_HP": E % "hit_points",
     "chmmr_c64.s:RANGE": "=races/chmmr.c:DEFENSE_RANGE",
     "AST_BLOCK": "=render64.c:SPR_AST_BLOCK",
     "PIC_TOP": "=render64.c:PIC_TOP",

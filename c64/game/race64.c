@@ -96,7 +96,7 @@ void race_bind (ph_u8 side, ph_u8 type)
 ph_u8 race_sprite_block (ph_u8 side)
 {
     ph_u8 slot = g_side_slot[side];
-    if (g_battle.xs[side].form)
+    if (B64_XS (side)->form)
         return (ph_u8) (((slot ? RACE_SLOT1 : RACE_SLOT0) + RACE_ALT_OFFSET
                 - 0xC000) >> 6);
     return (ph_u8) (64 + (slot << 4));
@@ -121,7 +121,7 @@ ph_u8 race_pre (ph_u8 in)
 {
     ph_u8 side = race_side;
     const b64_race_ops *o = g_race_ops[side];
-    b64_xship *x = &g_battle.xs[side];
+    b64_xship *x = B64_XS (side);
     if (x->confuse)
     {
         /* UQM confuse_preprocess: a forced turn, no special, 400 frames */

@@ -55,6 +55,7 @@ const ph_u16 b64_el_off[B64_MAX_ELEMENTS] =
 /*  Utilities                                                               */
 /* ---------------------------------------------------------------------- */
 
+#ifndef __CC65__                    /* C64: math_c64.s */
 ph_u16 b64_rand (b64_battle *b)
 {
     /* 16-bit xorshift: cheap on the 6502, deterministic everywhere. */
@@ -65,6 +66,7 @@ ph_u16 b64_rand (b64_battle *b)
     b->seed = s;
     return s;
 }
+#endif
 
 #ifndef __CC65__                    /* C64: math_c64.s */
 ph_i16 b64_wrap_dx (ph_i16 dx)
@@ -676,7 +678,7 @@ ph_u8 c_n;
 ph_u8 c_el[B64_MAX_ELEMENTS];
 ph_u8 c_t[B64_MAX_ELEMENTS];
 ph_u8 c_s[B64_MAX_ELEMENTS];
-ph_u8 c_x[B64_MAX_ELEMENTS];
+ph_u8 c_x[B64_MAX_ELEMENTS + 1];        /* (+ coll_c64.s's end mark) */
 ph_u8 c_y[B64_MAX_ELEMENTS];
 ph_u8 c_r[B64_MAX_ELEMENTS];
 ph_u8 mv_skip[2];               /* ship side exploding / in hyperspace */
@@ -1184,8 +1186,8 @@ void b64_step (b64_battle *b, const ph_u8 input[2])
 #undef SH0
 #undef SH1
 
-/* (C64: the benchmark builds only) */
-#if !defined(__CC65__) || defined(MELEE64_PERF)
+/* (C64: the benchmark builds only, game/perf_c64.s: the same) */
+#ifndef __CC65__
 static ph_u16 ck_add (ph_u16 h, ph_u16 v)
 {
     h = (ph_u16) ((h << 5) | (h >> 11));

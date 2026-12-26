@@ -81,3 +81,153 @@ _perf_mark:
         lda th
         sta _g_perf_last+1
         rts
+;
+; ---------------------------------------------------------------------------
+; ph_u16 __fastcall__ b64_checksum (const b64_battle *b): the battle's
+; checksum (battle64.c's C, the host's, is the reference: vicebench.sh
+; compares the two), in assembly as the race benchmarks take it every 16
+; steps (the C: about 55,000 cycles).  Each value mixed in: h = (h <<< 5)
+; ^ v, from h = $1234; each element's type, then a used one's x, y,
+; vector_w, vector_h, error_w ^ error_h << 8, life, hit_points | aux << 8;
+; each ship's crew | energy << 8, facing | type << 8, fleet_next.
+        .export _b64_checksum
+
+E_TYPE     = 0                      ; b64_element (battle64.h)
+E_HP       = 3
+E_AUX      = 12
+E_LIFE     = 15
+E_X        = 19
+E_Y        = 21
+E_VECTOR_W = 26
+E_VECTOR_H = 28
+E_ERROR_W  = 34
+E_ERROR_H  = 36
+EL_SIZE    = 42
+MAX_EL     = 32
+SHIPS      = 1344                   ; offsetof (b64_battle, ship)
+SHIP_SIZE  = 26
+S_TYPE     = 2                      ; b64_ship
+S_CREW     = 5
+S_ENERGY   = 6
+S_FACING   = 7
+S_FLEETNXT = 23
+
+        .bss
+ck_hl:  .res 1
+ck_hh:  .res 1
+ck_vl:  .res 1
+ck_vh:  .res 1
+ck_n:   .res 1
+
+        .code
+_b64_checksum:
+        sta ptr1
+        stx ptr1 + 1
+        lda #$34
+        sta ck_hl
+        lda #$12
+        sta ck_hh
+        lda #MAX_EL
+        sta ck_n
+@el:    ldy #E_TYPE
+        lda (ptr1),y
+        pha
+        ldx #0
+        jsr ck_mix
+        pla
+        beq @next                   ; EL_FREE: its type only
+        ldy #E_X
+        jsr ck_word
+        ldy #E_Y
+        jsr ck_word
+        ldy #E_VECTOR_W
+        jsr ck_word
+        ldy #E_VECTOR_H
+        jsr ck_word
+        ldy #E_ERROR_H
+        lda (ptr1),y
+        ldy #E_ERROR_W + 1
+        eor (ptr1),y
+        tax
+        dey
+        lda (ptr1),y
+        jsr ck_mix
+        ldy #E_LIFE
+        jsr ck_word
+        ldy #E_AUX
+        lda (ptr1),y
+        tax
+        ldy #E_HP
+        lda (ptr1),y
+        jsr ck_mix
+@next:  clc
+        lda ptr1
+        adc #EL_SIZE
+        sta ptr1
+        bcc :+
+        inc ptr1 + 1
+:       dec ck_n
+        bne @el
+        lda #2                      ; (ptr1: b + SHIPS, the ships)
+        sta ck_n
+@ship:  ldy #S_ENERGY
+        lda (ptr1),y
+        tax
+        ldy #S_CREW
+        lda (ptr1),y
+        jsr ck_mix
+        ldy #S_TYPE
+        lda (ptr1),y
+        tax
+        ldy #S_FACING
+        lda (ptr1),y
+        jsr ck_mix
+        ldy #S_FLEETNXT
+        lda (ptr1),y
+        ldx #0
+        jsr ck_mix
+        clc
+        lda ptr1
+        adc #SHIP_SIZE
+        sta ptr1
+        bcc :+
+        inc ptr1 + 1
+:       dec ck_n
+        bne @ship
+        lda ck_hl
+        ldx ck_hh
+        rts
+
+; the word at (ptr1),Y mixed in
+ck_word:
+        lda (ptr1),y
+        pha
+        iny
+        lda (ptr1),y
+        tax
+        pla
+; h = (h <<< 5) ^ A/X: the bytes swapped (<<< 8), then >>> 3
+ck_mix: sta ck_vl
+        stx ck_vh
+        ldx ck_hl
+        lda ck_hh
+        sta ck_hl
+        stx ck_hh
+        lsr a                       ; (A = the low byte)
+        ror ck_hh
+        ror ck_hl
+        lda ck_hl
+        lsr a
+        ror ck_hh
+        ror ck_hl
+        lda ck_hl
+        lsr a
+        ror ck_hh
+        ror ck_hl
+        lda ck_hl
+        eor ck_vl
+        sta ck_hl
+        lda ck_hh
+        eor ck_vh
+        sta ck_hh
+        rts

@@ -226,6 +226,10 @@ extern const ph_u16 b64_el_off[B64_MAX_ELEMENTS];
     ((b64_element *) ((char *) (b)->el + b64_el_off[(ph_u8) (i)]))
 #define B64_SHIP(b, s) ((s) ? (b64_ship *) &(b)->ship[1] \
                             : (b64_ship *) &(b)->ship[0])
+/* &g_battle.xs[s], &g_battle.sd[s] (cc65: xs[s] would multiply s by
+ * the size in the runtime) */
+#define B64_XS(s) ((s) ? &g_battle.xs[1] : &g_battle.xs[0])
+#define B64_SD(s) ((s) ? &g_battle.sd[1] : &g_battle.sd[0])
 
 /* Profiling hooks (C64 perf build only): perf_mark(n) charges the cycles
  * since the previous mark to phase n.  (MELEE64_FPS: the benchmark without

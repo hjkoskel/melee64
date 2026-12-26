@@ -43,8 +43,8 @@ static const ph_u8 ywing[7] = { 1, 6, 50, 10, 14, 0, 20 };
  * a row of b64_ship_desc, with the other form's in xs.r[0..6] */
 static void swap (ph_u8 side)
 {
-    ph_u8 *p = (ph_u8 *) &g_battle.sd[side].energy_regen;
-    ph_u8 *r = g_battle.xs[side].r, i, t;
+    ph_u8 *p = (ph_u8 *) &B64_SD (side)->energy_regen;
+    ph_u8 *r = B64_XS (side)->r, i, t;
     for (i = 0; i < 7; ++i)
     {
         t = p[i];
@@ -59,7 +59,7 @@ static void enter (ph_u8 side)
 {
     ph_u8 i;
     for (i = 0; i < 7; ++i)
-        g_battle.xs[side].r[i] = ywing[i];
+        B64_XS (side)->r[i] = ywing[i];
 }
 
 static ph_u8 fire (ph_u8 side)
@@ -68,7 +68,7 @@ static ph_u8 fire (ph_u8 side)
     b64_element *w;
     ph_u8 angle = FACING_TO_ANGLE (s->facing), i, n = 0;
     signed char off;
-    if (!g_battle.xs[side].form)
+    if (!B64_XS (side)->form)
     {
         for (off = -WING_OFFS; off <= WING_OFFS; off += 2 * WING_OFFS)
             if (b64_laser (side, angle, off, LASER_RANGE,
@@ -113,7 +113,7 @@ static void tick (b64_element *e)
 static ph_u8 special (ph_u8 side)
 {
     b64_ship *s = B64_SHIP (&g_battle, side);
-    b64_xship *x = &g_battle.xs[side];
+    b64_xship *x = B64_XS (side);
     x->form ^= 1;
     swap (side);
     s->weapon_counter = 0;
@@ -133,9 +133,9 @@ static ph_u8 special (ph_u8 side)
 static ph_u8 ai (ph_u8 side, ph_u8 in)
 {
     in &= (ph_u8) ~B64_SPECIAL;
-    if (g_battle.xs[side].form
+    if (B64_XS (side)->form
             && B64_SHIP (&g_battle, side)->energy
-               >= g_battle.sd[side].special_cost)
+               >= B64_SD (side)->special_cost)
         in |= B64_SPECIAL;
     return in;
 }

@@ -27,7 +27,7 @@ adx     = tmp4
 
 xi      = ptr1                      ; (zero page: read for every pair)
 cn      = ptr1+1
-k1      = ptr2                      ; x pre-test: xj + k1 < k2
+k1      = ptr2                      ; x pre-test: xj + k1 + 1 < k2
 k2      = ptr2+1
 
         .bss
@@ -71,7 +71,7 @@ _b64_coll_next:
         bcc :+
         lda #127
 :       sta k2
-        sec
+        clc                         ; (K - xi - 1: the loop adds its carry)
         sbc xi
         sta k1
         lda k2
@@ -82,20 +82,20 @@ _b64_coll_next:
         sta yi
         lda _c_s,x
         sta si
+        ldy _c_n                    ; the end: a candidate at xi, which
+        sty cn                      ; passes the pre-test (c_x has one
+        lda xi                      ; more entry for it)
+        sta _c_x,y
         ldy _coll_j
-        lda _c_n
-        sta cn
-@inner:
-        iny
-        cpy cn
-        bcs @adv0
+@rej:   sec
+@inner: iny                         ; (carry set: the pre-test's + 1)
         lda _c_x,y                  ; the pre-test (no pair passes the
-        adc k1                      ; full test that fails it; carry is
-                                    ; clear: y < cn)
+        adc k1                      ; full test that fails it)
         cmp k2
         bcs @inner
+        cpy cn                      ; (the end's candidate)
         bcc @full
-@adv0:  jmp @advance
+        jmp @advance
 @full:  lda xi                      ; |dx|, 256 px wide: wraps
         sec
         sbc _c_x,y
@@ -108,11 +108,11 @@ _b64_coll_next:
         clc
         adc ri
         cmp adx                     ; |dx| >= r: apart
-        bcc @inner
-        beq @inner
+        bcc @rej
+        beq @rej
         sta r
         lda _c_t,y                  ; (freed by a collision this step)
-        beq @inner
+        beq @rej
         sta tj
         lda yi                      ; |dy|, 200 px high: wraps
         sec
@@ -126,14 +126,14 @@ _b64_coll_next:
         sec
         adc #ARENA_H
 :       cmp r
-        bcs @inner
+        bcs @rej
         sta ady
         lda ti                      ; asteroids don't hit each other
         cmp #EL_ASTEROID
         bne :+
         lda tj
         cmp #EL_ASTEROID
-        beq @inner
+        beq @rej
 :       lda ti                      ; own weapons / fighters pass
         cmp #EL_WEAPON
         bcs @own
@@ -142,7 +142,7 @@ _b64_coll_next:
         bcc @dist
 @own:   lda si
         cmp _c_s,y
-        beq @inner
+        beq @rej
 @dist:  ldx adx                     ; dx*dx + dy*dy < r*r ?
         lda sqlo,x
         ldx ady
@@ -161,7 +161,7 @@ _b64_coll_next:
         cmp sqlo,x
         bcc @hit
 @reject:
-        jmp @inner
+        jmp @rej
 @hit:   sty _coll_j
         lda #1
         ldx #0

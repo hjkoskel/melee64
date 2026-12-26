@@ -2686,3 +2686,73 @@ _b64_inertialess:
         dey
         bpl :-
 @out:   rts
+;
+; ---------------------------------------------------------------------------
+; ph_u16 __fastcall__ b64_rand (b64_battle *b): the battle's 16-bit
+; xorshift (battle64.c's C, the host's, is the reference):
+; s ^= s << 7; s ^= s >> 9; s ^= s << 8; b->seed = s; return s.
+        .export _b64_rand
+B_SEED      = 1432                  ; b64_battle.seed
+
+_b64_rand:
+        clc                         ; ptr1 = b + (B_SEED & $FF00)
+        sta ptr1
+        txa
+        adc #>B_SEED
+        sta ptr1+1
+        ldy #<B_SEED
+        lda (ptr1),y
+        sta tmp1                    ; lo
+        iny
+        lda (ptr1),y                ; hi
+        lsr a                       ; C = hi & 1
+        lda tmp1
+        ror a                       ; (s << 7) >> 8, C = lo & 1
+        eor (ptr1),y
+        tax                         ; hi ^= it
+        lda #0
+        ror a                       ; (s << 7) & $FF
+        eor tmp1
+        sta tmp1                    ; lo ^= it
+        txa                         ; s ^= s >> 9: lo ^= hi >> 1
+        lsr a
+        eor tmp1
+        sta tmp1
+        txa                         ; s ^= s << 8: hi ^= lo
+        eor tmp1
+        sta (ptr1),y
+        tax
+        dey
+        lda tmp1
+        sta (ptr1),y
+        rts
+;
+; ---------------------------------------------------------------------------
+; b64_element *__fastcall__ b64_enemy (ph_u8 side): the other side's
+; ship element, NULL while it is out of play, exploding or in hyperspace
+; (weapons64.c's C, the host's, is the reference)
+        .export _b64_enemy
+EN_SHIPS    = 1344                  ; b64_battle.ship[0]
+EN_SIZE     = 26                    ; sizeof (b64_ship)
+EN_ELEM     = 3                     ; b64_ship
+EN_ACTIVE   = 4
+EN_HYPER    = 18
+EN_BOOM     = 19
+
+_b64_enemy:
+        ldx #0                      ; ship[side ^ 1 ? 1 : 0]
+        eor #1
+        beq :+
+        ldx #EN_SIZE
+:       lda _g_battle + EN_SHIPS + EN_ACTIVE,x
+        beq @null
+        lda _g_battle + EN_SHIPS + EN_BOOM,x
+        ora _g_battle + EN_SHIPS + EN_HYPER,x
+        bne @null
+        ldy _g_battle + EN_SHIPS + EN_ELEM,x
+        lda el_lo,y
+        ldx el_hi,y
+        rts
+@null:  lda #0
+        tax
+        rts

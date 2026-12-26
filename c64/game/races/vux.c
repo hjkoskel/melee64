@@ -83,7 +83,7 @@ static ph_u8 hit (b64_element *w, b64_element *t)
     ph_u8 n;
     if (t->type == EL_SHIP)
     {
-        d = &g_battle.sd[t->side];
+        d = B64_SD (t->side);
         if (++d->turn_wait == 0)
             --d->turn_wait;
         if (++d->thrust_wait == 0)

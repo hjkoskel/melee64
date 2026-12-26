@@ -45,8 +45,8 @@
 static ph_u8 pre (ph_u8 side, ph_u8 in)
 {
     b64_ship *s = B64_SHIP (&g_battle, side);
-    b64_ship_desc *d = &g_battle.sd[side];
-    b64_xship *x = &g_battle.xs[side];
+    b64_ship_desc *d = B64_SD (side);
+    b64_xship *x = B64_XS (side);
     b64_element *me = B64_EL (&g_battle, s->elem);
     if (!x->form)
     {
@@ -125,7 +125,7 @@ static ph_u8 special (ph_u8 side)
 static void post (ph_u8 side)
 {
     b64_ship *s = B64_SHIP (&g_battle, side);
-    b64_xship *x = &g_battle.xs[side];
+    b64_xship *x = B64_XS (side);
     b64_element *me, *t;
     if (!x->form)
         return;
@@ -197,7 +197,7 @@ static ph_u8 ai (ph_u8 side, ph_u8 in)
 {
     const b64_ship *s = B64_SHIP (&g_battle, side);
     in &= (ph_u8) ~B64_SPECIAL;
-    if (!g_battle.xs[side].form && s->energy >= s->d->max_energy / 3
+    if (!B64_XS (side)->form && s->energy >= s->d->max_energy / 3
             && ai_err < 4 && ai_ds < 160
             && B64_SHIP (&g_battle, side ^ 1)->crew <= BLAZER_DAMAGE)
         in |= B64_SPECIAL;

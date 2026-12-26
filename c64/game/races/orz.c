@@ -37,7 +37,7 @@
 
 static ph_u8 count_marines (ph_u8 side)
 {
-    ph_u8 i, n = g_battle.xs[side].r[R_BOARD];
+    ph_u8 i, n = B64_XS (side)->r[R_BOARD];
     b64_element *e;
     for (i = 0; i < B64_MAX_ELEMENTS; ++i)
     {
@@ -71,7 +71,7 @@ static void launch_marine (ph_u8 side)
 static ph_u8 pre (ph_u8 side, ph_u8 in)
 {
     b64_ship *s = B64_SHIP (&g_battle, side);
-    b64_xship *x = &g_battle.xs[side];
+    b64_xship *x = B64_XS (side);
     if (x->r[R_TWAIT])
         --x->r[R_TWAIT];
     if (!(in & B64_SPECIAL))
@@ -102,7 +102,7 @@ static ph_u8 fire (ph_u8 side)
     const b64_ship *s = B64_SHIP (&g_battle, side);
     const b64_ship_desc *d = s->d;
     b64_element *w = b64_spawn (side, FACING_TO_ANGLE ((s->facing
-            + g_battle.xs[side].r[R_TURRET]) & 15),
+            + B64_XS (side)->r[R_TURRET]) & 15),
             TURRET_OFFSET, d->w_speed, d->w_life);
     if (w == NULL)
         return 0;
@@ -122,7 +122,7 @@ static ph_u8 special (ph_u8 side)
 static void post (ph_u8 side)
 {
     b64_ship *s = B64_SHIP (&g_battle, side);
-    b64_xship *x = &g_battle.xs[side];
+    b64_xship *x = B64_XS (side);
     b64_element *me = B64_EL (&g_battle, s->elem);
     ph_u8 a = FACING_TO_ANGLE ((s->facing + x->r[R_TURRET]) & 15), n, r;
     b64_add_line (me, (ph_i16) (me->x + ph_cosine (a,
@@ -213,7 +213,7 @@ static ph_u8 hit (b64_element *w, b64_element *t)
     w->type = EL_FREE;
     if (b64_damage_ship (&g_battle, t->side, 1))
         return 1;                           /* that was the last crew */
-    x = &g_battle.xs[side];
+    x = B64_XS (side);
     if (x->r[R_BOARD] == 0)
         x->r[R_BWAIT] = MARINE_WAIT;
     ++x->r[R_BOARD];
@@ -237,7 +237,7 @@ static const ph_u8 m_dot[2] = { 0xC0, 0xC0 };
 
 static void draw (ph_u8 side)
 {
-    ph_u8 n = g_battle.xs[side].r[R_BOARD], k, f, a;
+    ph_u8 n = B64_XS (side)->r[R_BOARD], k, f, a;
     const b64_element *t;
     if (!n || B64_SHIP (&g_battle, side ^ 1)->cloaked
             || (t = b64_enemy (side)) == NULL)

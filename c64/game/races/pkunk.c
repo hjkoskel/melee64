@@ -24,7 +24,7 @@
 
 static void enter (ph_u8 side)
 {
-    g_battle.xs[side].r[R_PHOENIX] = (ph_u8) (b64_rand (&g_battle) & 1);
+    B64_XS (side)->r[R_PHOENIX] = (ph_u8) (b64_rand (&g_battle) & 1);
 }
 
 static ph_u8 fire (ph_u8 side)
@@ -63,7 +63,7 @@ static ph_u8 special (ph_u8 side)
 static ph_u8 dying (ph_u8 side)
 {
     b64_ship *s = B64_SHIP (&g_battle, side);
-    b64_xship *x = &g_battle.xs[side];
+    b64_xship *x = B64_XS (side);
     b64_element *me;
     if (!x->r[R_PHOENIX])
         return 0;
@@ -88,7 +88,7 @@ static ph_u8 dying (ph_u8 side)
 /* the rebirth: a ring of flame for 12 frames */
 static void post (ph_u8 side)
 {
-    b64_xship *x = &g_battle.xs[side];
+    b64_xship *x = B64_XS (side);
     b64_element *me;
     ph_u8 a, r;
     if (x->r[R_REBORN] == 0)

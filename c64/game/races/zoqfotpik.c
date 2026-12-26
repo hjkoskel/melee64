@@ -59,7 +59,7 @@ static void tick (b64_element *e)
 
 static ph_u8 special (ph_u8 side)
 {
-    b64_xship *x = &g_battle.xs[side];
+    b64_xship *x = B64_XS (side);
     x->r[R_TONGUE] = B64_SHIP (&g_battle, side)->d->special_wait;
     x->r[R_LICKED] = 0;
     return 1;
@@ -68,7 +68,7 @@ static ph_u8 special (ph_u8 side)
 /* the tongue, while it is out */
 static void post (ph_u8 side)
 {
-    b64_xship *x = &g_battle.xs[side];
+    b64_xship *x = B64_XS (side);
     b64_ship *s = B64_SHIP (&g_battle, side);
     b64_element *me = B64_EL (&g_battle, s->elem), *en, tip;
     ph_u8 angle = FACING_TO_ANGLE (s->facing);

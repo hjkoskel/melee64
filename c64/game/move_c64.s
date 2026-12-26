@@ -141,22 +141,21 @@ _b64_move_all:
         cmp #32
         bcc @wdone
         sbc #32                     ; carry set
-        pha
+        ldy #E_ERROR_W
+        sta (ptr1),y                ; (the high byte is always 0)
         ldy #E_INCR_W               ; dx += (signed char) incr_w low byte
         lda (ptr1),y
-        tax
-        clc
+        bpl :+
+        dec dxh
+:       clc
         adc dxl
         sta dxl
-        txa
-        and #$80
-        beq :+
-        lda #$FF
-:       adc dxh
-        sta dxh
-        pla
+        bcc @hvel
+        inc dxh
+        jmp @hvel
 @wdone: ldy #E_ERROR_W
         sta (ptr1),y                ; (the high byte is always 0)
+@hvel:
 
         ; --- velocity: dy ------------------------------------------------
         ldy #E_VECTOR_H
@@ -173,22 +172,21 @@ _b64_move_all:
         cmp #32
         bcc @hdone
         sbc #32
-        pha
+        ldy #E_ERROR_H
+        sta (ptr1),y                ; (the high byte is always 0)
         ldy #E_INCR_H
         lda (ptr1),y
-        tax
-        clc
+        bpl :+
+        dec dyh
+:       clc
         adc dyl
         sta dyl
-        txa
-        and #$80
-        beq :+
-        lda #$FF
-:       adc dyh
-        sta dyh
-        pla
+        bcc @vdone
+        inc dyh
+        jmp @vdone
 @hdone: ldy #E_ERROR_H
         sta (ptr1),y                ; (the high byte is always 0)
+@vdone:
 
         ; --- move (only if dx | dy) --------------------------------------
         lda dxl
@@ -202,18 +200,15 @@ _b64_move_all:
         clc
         adc dxl
         sta (ptr1),y
-        sta tmp2
+        tax
         iny
         lda (ptr1),y
         adc dxh
         and #$0F
         sta (ptr1),y
-        sta tmp3
-        ; px = x >> 4
-        ldx tmp2
+        tay                         ; px = x >> 4
         lda shr4,x
-        ldx tmp3
-        ora shl4,x
+        ora shl4,y
         ldy #E_PX
         sta (ptr1),y
 
@@ -226,12 +221,12 @@ _b64_move_all:
         lda (ptr1),y
         adc dyh
         bpl @ypos
-        tay                         ; y < 0: y += 3200
+        sta tmp3                    ; y < 0: y += 3200
         txa
         clc
         adc #<WORLD_H
         tax
-        tya
+        lda tmp3
         adc #>WORLD_H
         jmp @ystore
 @ypos:  cmp #>WORLD_H               ; y >= 3200: y -= 3200
@@ -239,18 +234,16 @@ _b64_move_all:
         bne @ysub
         cpx #<WORLD_H
         bcc @ystore
-@ysub:  tay
+@ysub:  sta tmp3
         txa
         sec
         sbc #<WORLD_H
         tax
-        tya
+        lda tmp3
         sbc #>WORLD_H
-@ystore:
-        sta tmp3                    ; hi
-        stx tmp2                    ; lo
-        ldy #E_Y+1
+@ystore:                            ; (Y = E_Y + 1)
         sta (ptr1),y
+        sta tmp3                    ; hi
         dey
         txa
         sta (ptr1),y

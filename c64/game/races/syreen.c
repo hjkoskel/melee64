@@ -26,7 +26,7 @@
 
 static void enter (ph_u8 side)
 {
-    g_battle.sd[side].max_crew = SYREEN_MAX_CREW;
+    B64_SD (side)->max_crew = SYREEN_MAX_CREW;
 }
 
 static ph_u8 fire (ph_u8 side)

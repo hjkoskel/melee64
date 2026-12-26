@@ -140,6 +140,7 @@ void b64_track (b64_element *e, const b64_element *t)
 }
 #endif
 
+#ifndef __CC65__                    /* C64: math_c64.s */
 b64_element *b64_enemy (ph_u8 side)
 {
     b64_battle *b = &g_battle;
@@ -148,6 +149,7 @@ b64_element *b64_enemy (ph_u8 side)
         return NULL;
     return B64_EL (b, o->elem);
 }
+#endif
 
 /* ---------------------------------------------------------------------- */
 /*  per-frame weapon behaviour                                              */

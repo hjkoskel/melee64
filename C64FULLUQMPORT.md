@@ -1663,8 +1663,26 @@ entered and left):**
   18.1 → 20.1 Hz (about 31 % left out); the simulations are the host's.
   The Androsynth mirror match still needs 278 x 256 cycles a step (153 is
   25 Hz): render 82, weapons 41, moving 33, input and AI 31, collisions
-  27. **Open:** the exact work on the simulation. battlec has 104 bytes
-  free (250 before); `tools/raceprof.sh` builds again (text code).
+  27. battlec has 104 bytes free (250 before); `tools/raceprof.sh`
+  builds again (text code).
+- **Battles: exact work on the simulation** (2026-12-26): VICE's
+  profiler between two battle frames (a mirror match, frames 200 to 400)
+  found the time spread thin, no one part above a quarter. Moved to
+  assembler, the C staying the host's reference: `b64_rand` (the
+  xorshift: cc65's shifts made it ~450 cycles), `b64_enemy` (~450
+  cycles of C stack work for four lines) and the benchmarks' checksum
+  (`perf_c64.s`; their trace took it every 16 steps). `B64_XS (s)` and
+  `B64_SD (s)` take `g_battle.xs[s]` / `sd[s]` without cc65's runtime
+  multiply (the race code's hooks used it at every step). The element
+  loop (`move_c64.s`) is shorter on its moving path, the collision scan
+  (`coll_c64.s`) has an end mark in `c_x` instead of a count test. The
+  Androsynth mirror match: 225 → 203 × 256 cycles a step (2.84 frames a
+  step, was 3.10), type 12's 157 → 145; the race benchmarks 20.1 → 20.9
+  and 21.2 → 21.6 Hz (the drawings left out take most of a gain);
+  SuperMelee's 25.3 Hz. All checks are the host's (vice-race, vice-bench,
+  vice-rchk 47AA, vice-camp). battlec has 306 bytes free. What is left
+  is spread over drawing, weapons, moving, AI and collisions, each a few
+  per cent: more exact gains are small.
 - **Checks added (stage 2):** `make syscheck` flies each system's groups
   600 frames with the flagship at rest in the outer view, then 600 in
   planet 0's view (a new display list, as UQM makes it), with UQM's

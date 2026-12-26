@@ -76,7 +76,7 @@ static ph_u8 pre (ph_u8 side, ph_u8 in)
                 ph_cosine (a, WORLD_TO_VELOCITY (JUMP_DIST)),
                 ph_sine (a, WORLD_TO_VELOCITY (JUMP_DIST)));
         s->status &= (ph_u8) ~(SS_AT_MAX | SS_BEYOND_MAX);
-        g_battle.xs[side].r[R_JUMPED] = 1;
+        B64_XS (side)->r[R_JUMPED] = 1;
     }
     return in;
 }
@@ -90,9 +90,9 @@ static ph_u8 special (ph_u8 side)
 /* umgah_postprocess: stop dead after the jump */
 static void post (ph_u8 side)
 {
-    if (g_battle.xs[side].r[R_JUMPED])
+    if (B64_XS (side)->r[R_JUMPED])
     {
-        g_battle.xs[side].r[R_JUMPED] = 0;
+        B64_XS (side)->r[R_JUMPED] = 0;
         B64_SHIP (&g_battle, side)->special_counter = 0;
         ph_velocity_zero (&B64_EL (&g_battle,
                 B64_SHIP (&g_battle, side)->elem)->vel);

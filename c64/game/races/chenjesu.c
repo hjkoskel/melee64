@@ -37,7 +37,7 @@
 static ph_u8 pre (ph_u8 side, ph_u8 in)
 {
     b64_ship *s = B64_SHIP (&g_battle, side);
-    b64_xship *x = &g_battle.xs[side];
+    b64_xship *x = B64_XS (side);
     if ((in & B64_WEAPON) && x->r[R_HELD])
         ++s->weapon_counter;                /* the crystal is still out */
     x->r[R_HELD] = (ph_u8) (in & B64_WEAPON);
@@ -87,7 +87,7 @@ static void tick (b64_element *e)
     ph_u8 want, mine, delta;
     if (e->aux == CRYSTAL)
     {
-        if (g_battle.xs[e->side].r[R_HELD])
+        if (B64_XS (e->side)->r[R_HELD])
             ++e->life;
         else
             shatter (e);
@@ -174,7 +174,7 @@ static ph_u8 ai (ph_u8 side, ph_u8 in)
     b64_element *t = b64_enemy (side), *c;
     ph_u8 i;
     in &= (ph_u8) ~B64_SPECIAL;
-    if (g_battle.xs[side].r[R_HELD] && t != NULL)
+    if (B64_XS (side)->r[R_HELD] && t != NULL)
     {
         in &= (ph_u8) ~B64_WEAPON;
         for (i = 0; i < B64_MAX_ELEMENTS; ++i)

@@ -37,14 +37,14 @@ static const ph_u8 pump_col[MAX_PUMP] = { C_LTRED, C_ORANGE, C_YELLOW, C_WHITE }
 
 static ph_u8 pre (ph_u8 side, ph_u8 in)
 {
-    g_battle.xs[side].r[R_HELD] = (ph_u8) (in & B64_WEAPON);
+    B64_XS (side)->r[R_HELD] = (ph_u8) (in & B64_WEAPON);
     return in;
 }
 
 static ph_u8 fire (ph_u8 side)
 {
     b64_element *w;
-    if (g_battle.xs[side].r[R_PUMP])
+    if (B64_XS (side)->r[R_PUMP])
         return 0;
     w = b64_spawn (side, FACING_TO_ANGLE (B64_SHIP (&g_battle, side)->facing),
             MELNORME_OFFSET, 0, PUMPUP_LIFE);
@@ -56,14 +56,14 @@ static ph_u8 fire (ph_u8 side)
     w->color = pump_col[0];
     w->aux = 0;                             /* pump level */
     w->track_wait = LEVEL_COUNTER;
-    g_battle.xs[side].r[R_PUMP] = (ph_u8) (w - g_battle.el + 1);
+    B64_XS (side)->r[R_PUMP] = (ph_u8) (w - g_battle.el + 1);
     return 1;
 }
 
 /* pump_up_postprocess */
 static void post (ph_u8 side)
 {
-    b64_xship *x = &g_battle.xs[side];
+    b64_xship *x = B64_XS (side);
     b64_ship *s = B64_SHIP (&g_battle, side);
     b64_element *w, *me;
     ph_u8 angle;
@@ -124,7 +124,7 @@ static ph_u8 hit (b64_element *w, b64_element *t)
     b64_xship *x;
     if (w->damage || t->type != EL_SHIP)
         return 0;                           /* a pump-up shot */
-    x = &g_battle.xs[t->side];
+    x = B64_XS (t->side);
     x->confuse = CONFUSE_FRAMES;
     x->confuse_dir = (b64_rand (&g_battle) & 1) ? B64_RIGHT : B64_LEFT;
     w->type = EL_FREE;
@@ -135,12 +135,12 @@ static ph_u8 hit (b64_element *w, b64_element *t)
  * up; confuse it when it is in front and not confused already */
 static ph_u8 ai (ph_u8 side, ph_u8 in)
 {
-    b64_xship *x = &g_battle.xs[side];
+    b64_xship *x = B64_XS (side);
     in &= (ph_u8) ~B64_SPECIAL;
     if (x->r[R_PUMP] && (ai_err > 2 || ai_ds > 220)
             && g_battle.el[x->r[R_PUMP] - 1].aux < MAX_PUMP - 1)
         in |= B64_WEAPON;                   /* keep charging */
-    if (ai_err < 4 && ai_ds < 200 && !g_battle.xs[side ^ 1].confuse)
+    if (ai_err < 4 && ai_ds < 200 && !B64_XS (side ^ 1)->confuse)
         in |= B64_SPECIAL;
     return in;
 }
@@ -154,7 +154,7 @@ static void draw (ph_u8 side)
     const b64_ship *o = B64_SHIP (&g_battle, side ^ 1);
     const b64_element *e;
     ph_u8 a, r;
-    if (!g_battle.xs[side ^ 1].confuse || !o->active || o->boom
+    if (!B64_XS (side ^ 1)->confuse || !o->active || o->boom
             || o->hyper || o->cloaked)
         return;
     e = B64_EL (&g_battle, o->elem);

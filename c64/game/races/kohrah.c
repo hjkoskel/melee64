@@ -41,7 +41,7 @@
 
 static ph_u8 pre (ph_u8 side, ph_u8 in)
 {
-    g_battle.xs[side].r[R_HELD] = (ph_u8) (in & B64_WEAPON);
+    B64_XS (side)->r[R_HELD] = (ph_u8) (in & B64_WEAPON);
     return in;
 }
 
@@ -77,7 +77,7 @@ static void tick (b64_element *e)
     switch (e->aux)
     {
     case SAW_FLY:
-        if (g_battle.xs[e->side].r[R_HELD])
+        if (B64_XS (e->side)->r[R_HELD])
             ++e->life;                      /* lives while held */
         else
         {
@@ -158,7 +158,7 @@ static ph_u8 hit (b64_element *w, b64_element *t)
 static ph_u8 ai (ph_u8 side, ph_u8 in)
 {
     in &= (ph_u8) ~B64_SPECIAL;
-    if (g_battle.xs[side].r[R_HELD] && ai_err < 8 && ai_ds > 80)
+    if (B64_XS (side)->r[R_HELD] && ai_err < 8 && ai_ds > 80)
         in |= B64_WEAPON;
     if (ai_ds < 90 || ai_thr < 30)
         in |= B64_SPECIAL;

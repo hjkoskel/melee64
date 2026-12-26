@@ -29,7 +29,7 @@
 static ph_u8 pre (ph_u8 side, ph_u8 in)
 {
     b64_ship *s = B64_SHIP (&g_battle, side);
-    b64_xship *x = &g_battle.xs[side];
+    b64_xship *x = B64_XS (side);
     if ((in & B64_THRUST) && !x->r[R_PREV])
         s->facing = (ph_u8) (s->facing + 8);
     x->r[R_PREV] = (ph_u8) (in & B64_THRUST);
