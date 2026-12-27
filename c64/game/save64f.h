@@ -70,6 +70,7 @@
     X (bio_mass, U16) X (module_cost, B) \
     X (comm, U8) X (comm_step, U8) X (comm_resume, U8) \
     X (taken_star, U16) X (taken_planet, U8) X (taken_orbit, U8) \
-    X (taken, U32A)
+    X (taken, U32A) \
+    X (ship_name, NAME) X (captain_name, NAME)
 
 #endif /* SAVE64F_H */

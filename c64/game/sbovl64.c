@@ -30,7 +30,7 @@
 #include "game/input64.h"
 #include "game/music64.h"
 #ifdef SB_HOST
-#define SB_SFX(n)
+#define SB_SFX(n) ((void) 0)
 #else
 #define SB_SFX(n) sfx_play (n)      /* (COMM's menu sounds) */
 #endif

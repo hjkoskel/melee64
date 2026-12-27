@@ -62,7 +62,7 @@ extern const ph_u8 comm_sb_tune[], comm_alert_tune[];
 #else
 #define MUS_START(t)
 #define MUS_STOP()
-#define SFX(n)
+#define SFX(n) ((void) 0)
 #endif
 /* irq_c64.s (COMM_SPLIT): a portrait in rows 0-12, its background */
 extern volatile ph_u8 comm_split, comm_bg;

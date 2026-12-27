@@ -771,8 +771,8 @@ reductions and how it is checked.
     split holds the panel still. The lander, the creatures, the shots
     and the disasters are sprites (`lndsp1` under the I/O, `lndspr`);
     lava spots and the nodes are characters.
-  - **Not yet:** sounds; UQM's `TopoScale4x` look. §10 lists the
-    differences. The energy nodes (the special worlds' devices and
+  - **Not yet:** UQM's `TopoScale4x` look (the sounds came on
+    2026-12-27, §7.16). §10 lists the differences. The energy nodes (the special worlds' devices and
     artifacts) are picked up since Phase 9.
 
 ### 7.9 Dialogue (comm)
@@ -889,7 +889,8 @@ reductions and how it is checked.
     with colours, plus a Fuel / Modules / Exit menu. Shipyard lists the
     flagship and the 12 hangar places. When a ship is sold the hangar
     list closes up, and a new ship goes at its end.
-  - Not yet: the ships' portraits and the music. Save and load are
+  - Not yet (then): the ships' portraits and the music (both came
+    later: the portraits in COMM, §7.16's music). Save and load are
     the starbase menu's "Save or Load Game" (Phase 8). The Chmmr
     taking the flagship to the starbase (bomb state 2) came in
     Phase 9.
@@ -1037,7 +1038,22 @@ reductions and how it is checked.
     host's `uqm_game` differs (8-byte longs), so `game/save64f.h`
     lists every field (X-macros) and `game/save64.c` packs them in
     cc65's layout; `tools/svoff.c`, compiled by cc65, gives cc65's
-    offsets and sizes to compare (132 match).
+    offsets and sizes to compare (132 match; 134 with the names).
+  - **The names** (2026-12-27): `uqm_game` holds UQM's ShipName and
+    CommanderName (16 bytes each, "Vindicator" and "Zelnick" in a new
+    game) in the C library's characters, as the dialogue's text: cc65's
+    PETSCII on the C64, ASCII on the host, whose `sv_pack` converts to
+    the C64's form, so a save is the same on both. The room came from
+    the group pool (832 to 800 bytes; `syscheck`'s peak is 700): the
+    block keeps its 2,329 bytes and its place under $C000. The save
+    format is version 3 (`sv_check` wants a NUL at each name's end).
+    The ship's menu has UQM's Settings (gameopt.c): the captain's name
+    and the ship's, typed anew (`menuovl64.c` edit_name: the keyboard,
+    `kbd_c64.s` kb_scan; or the stick: Up/Down a letter, Right one more,
+    Left one less; RETURN or fire takes it, RUN/STOP leaves it). The
+    conversations say them (`comm64.h` CS_CommanderName, CS_ShipName).
+    `test_sbui` renames on the host, `vicesave` on the C64 (the
+    overlay's `mn_type`: a test's typing).
   - Not yet: autosave; the save disk apart from the game's.
 
 ### 7.15 Intro, ending, game over, credits
@@ -1079,7 +1095,8 @@ reductions and how it is checked.
     lines, the headings coloured; fire ends them) and shows the title.
   - The game over (a lost game) stays the text screen of Phase 8: UQM
     shows no slides there either, only its own `RestartMenu`.
-  - Not yet: the presentations' music (`introx.mod`, `victoryf.mod`).
+  - Not yet (then): the presentations' music (`introx.mod`,
+    `victoryf.mod`; they came with §7.16).
 
 ### 7.16 Music and sound
 
@@ -1167,7 +1184,10 @@ reductions and how it is checked.
     2,000 bytes (`mkcomm.py` SONG_CAP: its opening loops; Syreen 84 s
     of 230, Slylandro 62 s of 126, Spathi 66 s of 148, Pkunk 76 s of
     128, the commander 115 s of 176, Mycon 161 s of 199): 30 blocks
-    free, six saves of up to 4 blocks and the list.
+    free, six saves of up to 4 blocks and the list. After the menu
+    sounds and the names' editor (the ship's menu's overlay, 4 blocks
+    more): 24 free, six saves of 3 blocks (`test_save`'s real games: at
+    most 576 bytes) and the list take 19.
   - **The sound effects** (2026-12-27; `music_c64.s` MUS_SFX): a
     program's effects on voice 3, which the tune gives up while one
     plays (`_mus_hold`, as the battle's). An effect is 6 bytes of the
@@ -1822,10 +1842,11 @@ entered and left):**
     size in their element category's colour (`plan_elem_cat`, from
     `element_array`), energy and life as pluses. A shielded world: no
     scan.
-  - **Not yet:** the planet's surface on the map (the topography,
+  - **Not yet (then):** the planet's surface on the map (the topography,
     `GeneratePlanetSurface`, uses `double`: §7.7's integer version comes
     with the lander, Phase 7, which needs it too), the rotating sphere,
-    the auto scan, the lander's dispatch.
+    the auto scan, the lander's dispatch. (The surface, the sphere and
+    the lander came later: Phase 7 and the frame-rate work.)
   - **Memory:** ORBIT moved its masks and planet data under the I/O as
     SOLARSYS (`IP64_MASK_IO`, `PLAN64_IO`, `IO_STAGE`): 6,089 bytes free,
     3,372 with the scans (the check 1,2xx, the trip 3,5xx).
@@ -2254,7 +2275,9 @@ situation, in `test_ship` and, for the Portal Spawner, on the C64):**
   free; the six saves and the list take 61 blocks and 7 entries. The
   slides (Phase 9) need the second image.
 - **Not yet:** the ship's name and the captain's (the title's new game
-  starts at once); the intro and ending slides; SuperMelee from the
+  starts at once, as UQM's: the names came on 2026-12-27, in the ship's
+  menu's Settings, §7.14); the intro and ending slides (Phase 9);
+  SuperMelee from the
   title (the MELEE program is on MELEE64's disk); the save disk apart
   from the game's; a VICE run of the menu from SOLARSYS and ORBIT (the
   same calls as their conversations, which `vice-trip` and `vice-camp`
@@ -2328,7 +2351,8 @@ host, the last battle won on the C64 and on to the end's title):**
   story disk (`uqm64s.d81`, "uqm64 story") holds the two scripts and
   the 12 pictures in 232 blocks, 2,928 free, room for the
   presentations' music.
-- **Not yet:** the presentations' music; a single continuous
+- **Not yet:** the presentations' music (came with §7.16); a single
+  continuous
   playthrough on the C64 (the steps between a new game and the
   Sa-Matra are checked on the host: `evcheck`, `commwalk`, the story
   landings, `test_camp`).

@@ -82,6 +82,9 @@ uqm_new_game (void)
     g_uqm.fuel_cost = 20;
     g_uqm.landers = 1;
     memcpy (g_uqm.module_cost, module_cost, sizeof module_cost);
+    /* (gamestrings.txt, NAMING_STRING_BASE) */
+    strcpy (g_uqm.ship_name, "Vindicator");
+    strcpy (g_uqm.captain_name, "Zelnick");
     ActivateStarShip (HUMAN_SHIP, SET_ALLIED);
     g_uqm.log_x = UNIVERSE_TO_LOGX (1752);      /* SOL_X, SOL_Y */
     g_uqm.log_y = UNIVERSE_TO_LOGY (1450);

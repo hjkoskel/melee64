@@ -156,6 +156,8 @@ ph_u8 comm_keys (void)
     }
 }
 
+extern char mn_type[20];               /* game/menuovl64.c */
+
 void comm_wait_release (void)
 {
 }
@@ -317,8 +319,23 @@ static void ship_menu_checks (void)
 
     /* quit: the title */
     flight_game ();
-    run (SB_RUN_MENU, "DDDDDFDFF");
+    run (SB_RUN_MENU, "DDDDDDFDFF");
     check (answer == SBR_NEW, "quit");
+
+    /* the names (Settings): the captain renamed (the old name deleted),
+     * the ship's renaming undone (RUN/STOP), then a name too long */
+    flight_game ();
+    strcpy (mn_type, "\b\b\b\b\b\b\bJoe Q.\r");
+    run (SB_RUN_MENU, "DDDDDFFDDFB");
+    check (strcmp (g_uqm.captain_name, "Joe Q.") == 0, "not renamed");
+    check (on_screen ("Flagship"), "not back in the ship's menu");
+    strcpy (mn_type, "XYZ\x1B");
+    run (SB_RUN_MENU, "DDDDDFDFDFB");
+    check (strcmp (g_uqm.ship_name, "Vindicator") == 0, "not undone");
+    strcpy (mn_type, "ABCDEFGHIJKLMNOPQ\r");
+    run (SB_RUN_GAME, "DDFDFDFB");
+    check (strcmp (g_uqm.ship_name, "VindicatorABCDE") == 0,
+           "a long name not cut at 15");
 }
 
 int main (void)

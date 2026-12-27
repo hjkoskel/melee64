@@ -261,13 +261,12 @@ extern ph_u8 comm_glob_flags;
 #define CS_DriveSlots (g_uqm.drive_slots)
 #define CS_JetSlots (g_uqm.jet_slots)
 #define CS_ModuleSlots (g_uqm.module_slots)
-#define CS_ShipName comm_ship_name
-#define CS_CommanderName comm_commander_name
+#define CS_ShipName (g_uqm.ship_name)
+#define CS_CommanderName (g_uqm.captain_name)
 #define CS_NumLanders (g_uqm.landers)
 #define CS_ElementAmounts (g_uqm.elements)
 #define CS_TotalElementMass (g_uqm.element_mass)
 #define CS_TotalBioMass (g_uqm.bio_mass)
-extern const char comm_ship_name[], comm_commander_name[];
 
 /* ActivateStarShip: the escorts' cases here, the fleets' in gstate64.c */
 #define REMOVE_BUILT       -3

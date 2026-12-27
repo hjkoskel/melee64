@@ -25,8 +25,9 @@
  *  The C64 packs the block from the resident state as it is and reads
  *  it back the same way; the host (test_save) converts its own struct
  *  to and from the format (sv_pack, sv_unpack).  (Version 1, 2026-12:
- *  the block as it is, 10 blocks a game; packed, a new game's is 3:
- *  six fit on the game's disk, C64FULLUQMPORT.md section 7.16.)
+ *  the block as it is, 10 blocks a game; version 2 packed, a new game's
+ *  is 3: six fit on the game's disk, C64FULLUQMPORT.md section 7.16;
+ *  version 3 the names, a NUL in each name's last byte.)
  *
  *  Strict C89.
  */
@@ -37,7 +38,7 @@
 #include "gstate64.h"
 
 #define SV_SLOTS     6
-#define SV_VERSION   2
+#define SV_VERSION   3
 #define SV_GAME_SIZE 2329           /* cc65's sizeof (uqm_game): save64.c
                                      * checks it on the C64            */
 /* the header */
@@ -49,6 +50,10 @@
                                      * SV_GAME_SIZE as it is, less
                                      * packed                          */
 #define SVH_SUM      6              /* sv_sum of the block (word)       */
+/* the names, last in the block (gstate64.h; test_save checks cc65's
+ * layout) */
+#define SV_SHIP_NAME    (SV_GAME_SIZE - 2 * SIS_NAME_SIZE)
+#define SV_CAPTAIN_NAME (SV_GAME_SIZE - SIS_NAME_SIZE)
 #define SV_HDR       8
 #define SV_FILE      (2 + SV_HDR + SV_GAME_SIZE)  /* (at most)       */
 /* the slot list's records */

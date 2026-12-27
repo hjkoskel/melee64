@@ -22,7 +22,7 @@ extern ph_u8 sb_host_vic[64];
 char *sb_ultoa (unsigned long v, char *s, int radix);
 #define VIC sb_host_vic
 #define ultoa sb_ultoa
-#define SB_SFX(n)
+#define SB_SFX(n) ((void) 0)
 #else
 extern volatile unsigned char frame_count;  /* irq_c64.s */
 #define VIC ((volatile ph_u8 *) 0xD000)

@@ -124,6 +124,23 @@ def wait_switch(orig, nxt, limit=120):
     sys.exit("vicesave: no switch to %d" % nxt)
 
 
+def overlay_label(name, lbl="commovl/obj_mn/mn.lbl"):
+    """a symbol of the ship's menu's overlay (tools/mkcomm.py: -Ln)"""
+    return vc.label(lbl, name)
+
+
+def petscii(t):
+    """cc65's PETSCII (the names in the game: gstate64.h)"""
+    return [ord(c) + 0x80 if "A" <= c <= "Z" else
+            ord(c) - 0x20 if "a" <= c <= "z" else ord(c) for c in t]
+
+
+def ascii_of(b):
+    return "".join(chr(c - 0x80) if 0xC1 <= c <= 0xDA else
+                   chr(c + 0x20) if 0x41 <= c <= 0x5A else chr(c)
+                   for c in b)
+
+
 def sounds(s, lbl, least):
     """the menus' sounds (music_c64.s sfx_n: those started in this COMM,
     a move or a choice a key; RUN/STOP none) at its switch"""
@@ -225,6 +242,35 @@ def main():
               % (time.time() - t1, r[RS_FAST], diff(g2, g1)))
         check(g2 == g1, "the menu changed the game")
         check(r[RS_FAST] == 1, "the fast loader off after the writes")
+        vc.cmd(s, "x")
+
+        # 2b. Settings: the captain renamed (the old name deleted: 7 BS),
+        # the overlay's typing (mn_type) poked as its screen comes
+        s, r, g5 = menu_from_hyper(hlbl)
+        vc.cmd(s, "x")
+        s, rows = wait_screen("Flagship")
+        orig = trap(s)
+        typed = [8] * 7 + petscii("Joe Q.")
+        mt = overlay_label("_mn_type")
+        vc.poke(s, mt, typed + [0])
+        script(s, clbl, [IN_DOWN] * 5 + [IN_FIRE, IN_FIRE, IN_DOWN, IN_DOWN,
+                                         IN_FIRE, IN_BACK])
+        vc.cmd(s, "x")
+        # (the typing waits for its RETURN: a shot of the editor)
+        time.sleep(3)
+        s = vc.connect()
+        vc.cmd(s, 'screenshot "%s" 2' % (shot[:-4] + "_names.png"))
+        vc.poke(s, mt + len(typed), [13, 0])
+        vc.cmd(s, "x")
+        s, r, g6 = wait_switch(orig, 3)
+        cap = bytes(g6[SV_GAME - 16:SV_GAME]).split(b"\0")[0]
+        ship = bytes(g6[SV_GAME - 32:SV_GAME - 16]).split(b"\0")[0]
+        print("vicesave: renamed: the captain %r, the ship %r"
+              % (ascii_of(cap), ascii_of(ship)))
+        check(ascii_of(cap) == "Joe Q." and ascii_of(ship) == "Vindicator",
+              "not renamed")
+        check(g6[:SV_GAME - 32] == g5[:SV_GAME - 32],
+              "Settings changed more than the names")
         vc.cmd(s, "x")
 
         # 3. the Portal Spawner

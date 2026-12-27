@@ -25,8 +25,6 @@ UNICODE shared_phrase_buf[SHARED_PHRASE_BUF];
 BOOLEAN comm_instant_victory;
 ph_u8 comm_glob_flags;
 
-const char comm_ship_name[] = "Vindicator";     /* (no naming yet) */
-const char comm_commander_name[] = "Zelnick";
 /* GLOBAL (ElementWorth) (InitGameStructures: they never change) */
 const ph_u8 comm_element_worth[NUM_ELEMENT_CATEGORIES] =
 {
@@ -65,7 +63,7 @@ static void say_alliance (int index)
 
     strcpy (shared_phrase_buf, comm_text ((COUNT) (index + i)));
     if (i == 3)
-        strcat (shared_phrase_buf, comm_commander_name);
+        strcat (shared_phrase_buf, CS_CommanderName);
 }
 
 void NPCPhrase_cb (int index, TFB_TrackCB cb)
@@ -75,10 +73,10 @@ void NPCPhrase_cb (int index, TFB_TrackCB cb)
     switch (index)
     {
         case GLOBAL_PLAYER_NAME:
-            comm_say (comm_commander_name, 1);
+            comm_say (CS_CommanderName, 1);
             break;
         case GLOBAL_SHIP_NAME:
-            comm_say (comm_ship_name, 1);
+            comm_say (CS_ShipName, 1);
             break;
         case 0:
             break;
@@ -136,7 +134,7 @@ void GetAllianceName (UNICODE *buf, RESPONSE_REF name_1)
     strcpy (buf, comm_text ((COUNT) (name_1 + i)));
     if (i == 3)
     {
-        strcat (buf, comm_commander_name);
+        strcat (buf, CS_CommanderName);
         strcat (buf, comm_text ((COUNT) (name_1 + i + 1)));
     }
 }

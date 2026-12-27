@@ -197,8 +197,10 @@ typedef struct enc64
 
 /* the battle groups' pool (game/grp64.h): what the shared state has
  * room for (gstate64.c checks it on the C64) */
-#define GRP_POOL 832                /* (syscheck's peak: 700; 896 until
-                                     * the SIS's cargo came, Phase 5)   */
+#define GRP_POOL 800                /* (syscheck's peak: 700; 896 until
+                                     * the SIS's cargo came, Phase 5;
+                                     * 832 until the names came)        */
+#define SIS_NAME_SIZE 16            /* sis.h: 15 characters and a NUL  */
 
 /* --- the shared state ---------------------------------------------- */
 
@@ -315,6 +317,13 @@ typedef struct uqm_game
     ph_u16 taken_star;
     ph_u8 taken_planet, taken_orbit;
     ph_u32 taken[3];                /* NUM_SCAN_TYPES                  */
+
+    /* GLOBAL_SIS (ShipName), (CommanderName), in the C library's
+     * characters as the dialogue's text (cc65's PETSCII; the host's
+     * ASCII: game/save64.c converts its saves); the ship's menu's
+     * Settings renames (game/menuovl64.c) */
+    char ship_name[SIS_NAME_SIZE];
+    char captain_name[SIS_NAME_SIZE];
 } uqm_game;
 
 #define COMM_SHIPS    0xFF          /* the first ship's race's

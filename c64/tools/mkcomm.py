@@ -166,6 +166,7 @@ def starbase(lbl, out, srcs, name="sb", entry="_sb_run"):
     b = os.path.join(obj, name)
     run("ld65", "-C", "commovl.cfg", "-D", "__SLOT__=0x%04X" % SLOT,
         "-D", "__SLOTEND__=0x%04X" % SLOT_END, "-m", b + ".map",
+        "-Ln", b + ".lbl",              # (tools/vicesave.py: mn_type)
         "-o", b + ".bin", h + ".o", *objs, os.path.join(obj, "syms.o"),
         "c64.lib")
     data = open(b + ".bin", "rb").read()

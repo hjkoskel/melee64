@@ -63,6 +63,10 @@ ph_u8 sv_check (const ph_u8 *h, const ph_u8 *game)
     if (h[SVH_PRG] != PRG_ID_HYPER && h[SVH_PRG] != PRG_ID_SOLARSYS
             && h[SVH_PRG] != PRG_ID_ORBIT && h[SVH_PRG] != PRG_ID_COMM)
         return SV_BAD_PRG;
+    /* (the names end in the block: game/gstate64.h) */
+    if (game[SV_SHIP_NAME + SIS_NAME_SIZE - 1]
+            || game[SV_CAPTAIN_NAME + SIS_NAME_SIZE - 1])
+        return SV_BAD_SUM;
     return SV_OK;
 }
 
@@ -269,6 +273,36 @@ static void w_bytes (void *p, size_t n)
     }
 }
 
+/* a name (gstate64.h): the host's ASCII, the C64's PETSCII (cc65's:
+ * the letters' cases at $41 and $C1) in the block; made up of letters
+ * (one to n - 1, then NULs) */
+static void w_name (char *p, size_t n)
+{
+    size_t i, len;
+    ph_u8 c;
+
+    if (mode == SV_FUZZ)
+    {
+        len = 1 + rand_f () % (n - 1);
+        for (i = 0; i < n; ++i)
+            p[i] = (char) (i < len ? 0x41 + rand_f () % 26
+                           + (rand_f () & 1 ? 0x20 : 0) : 0);
+    }
+    for (i = 0; i < n; ++i)
+    {
+        c = (ph_u8) p[i];
+        if (mode == SV_PACK)
+            c = (ph_u8) (c >= 0x41 && c <= 0x5A ? c + 0x80
+                         : c >= 0x61 && c <= 0x7A ? c - 0x20 : c);
+        c = (ph_u8) io (c, 1);
+        if (mode == SV_UNPACK)
+            c = (ph_u8) (c >= 0xC1 && c <= 0xDA ? c - 0x80
+                         : c >= 0x41 && c <= 0x5A ? c + 0x20 : c);
+        if (mode != SV_FUZZ)
+            p[i] = (char) c;
+    }
+}
+
 static void walk_ev (ev64 *s);
 static void walk_fleet (fleet64 *s);
 static void walk_vel (ph_velocity *s);
@@ -283,6 +317,7 @@ static void walk_enc (enc64 *s);
 #define SVK_U32(p, n) w_u32 (p)
 #define SVK_S32(p, n) w_s32 (p)
 #define SVK_B(p, n) w_bytes (p, n)
+#define SVK_NAME(p, n) w_name ((char *) (p), n)
 #define SVK_U16A(p, n) { size_t i_; \
         for (i_ = 0; i_ < (n) / sizeof (ph_u16); ++i_) \
             w_u16 ((ph_u16 *) (void *) (p) + i_); }

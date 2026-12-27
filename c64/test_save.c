@@ -87,6 +87,13 @@ static ph_u16 pack_trip (const ph_u8 *blk, ph_u8 prg, long i)
 
 /* the packing's edges: all zero, runs at 255 and over, single zeros,
  * no zeros (as it is), the size limit */
+/* the names' ends zero, as every good block has them (sv_check) */
+static void names_end (ph_u8 *blk)
+{
+    blk[SV_SHIP_NAME + SIS_NAME_SIZE - 1] = 0;
+    blk[SV_CAPTAIN_NAME + SIS_NAME_SIZE - 1] = 0;
+}
+
 static void pack_edges (void)
 {
     static ph_u8 blk[SV_GAME_SIZE];
@@ -98,25 +105,30 @@ static void pack_edges (void)
         fail ("all zero: not runs of 255", -1);
     for (i = 0; i < SV_GAME_SIZE; ++i)
         blk[i] = (ph_u8) (i % 511 == 0 || i % 256 == 7 ? 9 : 0);
+    names_end (blk);
     pack_trip (blk, PRG_ID_HYPER, -2);
     for (i = 0; i < SV_GAME_SIZE; ++i)
         blk[i] = (ph_u8) (i & 1 ? 0 : i | 1);
+    names_end (blk);
     if (pack_trip (blk, PRG_ID_HYPER, -3) != SV_GAME_SIZE)
         fail ("single zeros: not as it is", -3);
     for (i = 0; i < SV_GAME_SIZE; ++i)
         blk[i] = (ph_u8) (i | 1);
+    names_end (blk);
     if (pack_trip (blk, PRG_ID_HYPER, -4) != SV_GAME_SIZE)
         fail ("no zeros: not as it is", -4);
-    /* the limit: packed one byte short of the block, and at it */
+    /* the limit: packed one byte short of the block, and at it (the
+     * names' two single zeros cost a byte each) */
     for (i = 0; i < SV_GAME_SIZE; ++i)
         blk[i] = (ph_u8) (i | 1);
-    blk[0] = blk[1] = 0;
-    blk[2] = 0;                     /* 3 zeros: 2 bytes */
+    names_end (blk);
+    blk[0] = blk[1] = blk[2] = blk[3] = 0;
+    blk[4] = 0;                     /* 5 zeros: 2 bytes */
     if (pack_trip (blk, PRG_ID_HYPER, -5) != SV_GAME_SIZE - 1)
-        fail ("three zeros: not one byte less", -5);
-    blk[2] = 5;                     /* 2 zeros: 2 bytes, no smaller */
+        fail ("five zeros: not one byte less", -5);
+    blk[4] = 5;                     /* 4 zeros: 2 bytes, no smaller */
     if (pack_trip (blk, PRG_ID_HYPER, -6) != SV_GAME_SIZE)
-        fail ("two zeros: not as it is", -6);
+        fail ("four zeros: not as it is", -6);
     /* a zero run of length 0, and one past the block: refused */
     file[SV_HDR] = 0;
     file[SV_HDR + 1] = 0;

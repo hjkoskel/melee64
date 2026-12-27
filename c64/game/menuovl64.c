@@ -46,12 +46,15 @@ extern ph_u8 sb_host_vic[64];
 char *sb_ultoa (unsigned long v, char *s, int radix);
 #define VIC sb_host_vic
 #define ultoa sb_ultoa
+#define SB_SFX(n) ((void) 0)
 /* the host's disk (test_sbui.c): files by name */
 ph_u8 sb_host_load (const char *name, ph_u8 *dst);
 ph_u8 sb_host_write (const char *name, const ph_u8 *p, ph_u16 n);
 ph_u8 sb_host_scratch (const char *name);
 #else
 #define VIC ((volatile ph_u8 *) 0xD000)
+#include "game/music64.h"
+#define SB_SFX(n) sfx_play (n)      /* (COMM's menu sounds) */
 ph_u8 __fastcall__ disk_load (const char *name, ph_u16 addr);
 typedef struct disk_part
 {
@@ -760,6 +763,220 @@ static ph_u8 game_over (void)
     return title ();
 }
 
+/* --- the names (UQM's Settings: NameCaptainOrShip, gameopt.c) ----------- */
+
+/* a test's typing (tools/vicesave.py, test_sbui.c): the C library's
+ * characters (gstate64.h), taken before the keyboard, one a frame; CR
+ * (0x0D) done, BS (0x08) a deletion, ESC (0x1B) as it was */
+char mn_type[20];
+static ph_u8 type_i;
+
+#ifdef SB_HOST
+#define kb_scan() 0xFF
+#define kb_shift() 0
+#define in_joy(p) 0
+#else
+unsigned char kb_scan (void);               /* kbd_c64.s */
+unsigned char kb_shift (void);
+#endif
+
+#define K_BS    0x08
+#define K_CR    0x0D
+#define K_ESC   0x1B
+#define K_STICK 0x100                       /* | IN_*: the stick's move */
+
+/* the keyboard's matrix codes (kbd_c64.s kb_scan: column * 8 + row),
+ * unshifted: letters, digits, space, - . ,; DEL, RETURN, RUN/STOP */
+static const char key_char[64] =
+{
+    0x08, 0x0D, 0, 0, 0, 0, 0, 0,
+    '3', 'w', 'a', '4', 'z', 's', 'e', 0,
+    '5', 'r', 'd', '6', 'c', 'f', 't', 'x',
+    '7', 'y', 'g', '8', 'b', 'h', 'u', 'v',
+    '9', 'i', 'j', '0', 'm', 'k', 'o', 'n',
+    0, 'p', 'l', '-', '.', 0, 0, ',',
+    0, 0, 0, 0, 0, 0, 0, 0,
+    '1', 0, 0, '2', ' ', 0, 'q', 0x1B
+};
+
+/* the stick's characters, Up/Down through them */
+static const char stick_char[65] =
+{
+    'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J',
+    'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T',
+    'U', 'V', 'W', 'X', 'Y', 'Z', 'a', 'b', 'c', 'd',
+    'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n',
+    'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x',
+    'y', 'z', '0', '1', '2', '3', '4', '5', '6', '7',
+    '8', '9', ' ', '-', '.'
+};
+
+#define NAME_X 12
+
+/* the name being typed at row y, its cursor after it (screen code $64:
+ * the font's upper half is the player's in COMM) */
+static void name_show (const char *s, ph_u8 y, ph_u8 cur)
+{
+    ph_u8 n = (ph_u8) strlen (s);
+
+    comm_clear (y, y);
+    comm_print (NAME_X, y, s, C_WHITE);
+#ifndef SB_HOST
+    ((ph_u8 *) COMM_SCREEN)[(ph_u16) y * 40 + NAME_X + n] =
+            (ph_u8) (cur ? 0x64 : 0x20);
+    ((ph_u8 *) 0xD800)[(ph_u16) y * 40 + NAME_X + n] = C_YELLOW;
+#else
+    (void) n;
+    (void) cur;
+#endif
+}
+
+/* a key (a character, K_BS, K_CR, K_ESC) or K_STICK | a stick's move,
+ * pressed or repeating; 0 none */
+static ph_u16 name_key (void)
+{
+    static ph_u8 last = 0xFF, held;
+    ph_u8 t, c;
+
+    if (mn_type[type_i])
+        return (ph_u8) mn_type[type_i++];
+#ifdef SB_HOST
+    return K_ESC;                   /* (the host: its typing used up) */
+#endif
+    t = kb_scan ();
+    if (t == 0xFF)
+    {
+        c = (ph_u8) (in_joy (2) & (IN_UP | IN_DOWN | IN_LEFT | IN_RIGHT
+                                   | IN_FIRE));
+        t = c ? (ph_u8) (0x80 | c) : 0xFF;
+    }
+    if (t != last)
+    {
+        last = t;
+        held = 0;
+    }
+    else if (t == 0xFF || ++held < 18 || (held & 3))
+        return 0;
+    if (t == 0xFF)
+        return 0;
+    if (t & 0x80)
+        return (ph_u16) (K_STICK | (t & 0x7F));
+    c = (ph_u8) key_char[t];
+    if (kb_shift ())
+    {
+        if (c >= (ph_u8) 'a' && c <= (ph_u8) 'z')
+            c = (ph_u8) (c - 'a' + 'A');
+        else if (t == 24)
+            c = (ph_u8) '\'';      /* SHIFT 7 */
+    }
+    return c;
+}
+
+/* the keys and the stick let go (not comm_wait_release: it would take
+ * a test's next scripted key) */
+static void name_release (void)
+{
+    while (kb_scan () != 0xFF || in_joy (2))
+        ;
+}
+
+/* the name (SIS_NAME_SIZE with its NUL) typed anew at row y; RUN/STOP
+ * or an empty name leaves it as it was */
+static void edit_name (char *name, ph_u8 y)
+{
+    static char buf[SIS_NAME_SIZE];
+    ph_u8 n, i, blink = 0;
+    ph_u16 k;
+
+    strcpy (buf, name);
+    n = (ph_u8) strlen (buf);
+    sb_help ("Type, or the stick's Up/Down/Left/Right",
+             "RETURN or Fire: done   RUN/STOP: undo");
+    name_release ();
+    for (;;)
+    {
+        name_show (buf, y, (ph_u8) (++blink & 16));
+        sb_frames (1);
+        k = name_key ();
+        if (!k)
+            continue;
+        if (k == K_CR || k == (K_STICK | IN_FIRE))
+        {
+            if (n)
+                strcpy (name, buf);
+            break;
+        }
+        if (k == K_ESC)
+            break;
+        if (k == K_BS || k == (K_STICK | IN_LEFT))
+        {
+            if (n)
+                buf[--n] = 0;
+            SB_SFX (SFX_MOVE);
+        }
+        else if (k == (K_STICK | IN_UP) || k == (K_STICK | IN_DOWN))
+        {
+            if (!n)
+                continue;
+            for (i = 0; i < sizeof stick_char - 1
+                    && stick_char[i] != buf[n - 1]; ++i)
+                ;
+            if (k == (K_STICK | IN_UP))
+                i = (ph_u8) (i + 1 == sizeof stick_char ? 0 : i + 1);
+            else
+                i = (ph_u8) ((i ? i : sizeof stick_char) - 1);
+            buf[n - 1] = stick_char[i];
+            SB_SFX (SFX_MOVE);
+        }
+        else if (k == (K_STICK | IN_RIGHT) || (k >= 0x20 && k < K_STICK))
+        {
+            if (n < SIS_NAME_SIZE - 1)
+            {
+                buf[n++] = (char) (k & K_STICK ? stick_char[0] : k);
+                buf[n] = 0;
+                SB_SFX (SFX_MOVE);
+            }
+            else
+                SB_SFX (SFX_NO);
+        }
+    }
+    type_i = 0;
+    mn_type[0] = 0;
+    SB_SFX (SFX_OK);
+    name_release ();
+}
+
+static char cap_item[30], ship_item[30];
+
+static void name_item (char *it, const char *what, const char *name)
+{
+    ph_u8 n;
+
+    strcpy (it, what);
+    n = (ph_u8) strlen (it);
+    strcpy (it + n, name);
+}
+
+/* the names: GLOBAL_SIS (CommanderName), (ShipName) */
+static void settings (void)
+{
+    static const char *const item[3] = { cap_item, ship_item, "Return" };
+    ph_u8 sel = 0;
+
+    for (;;)
+    {
+        sb_screen ("Settings");
+        name_item (cap_item, "Captain: ", g_uqm.captain_name);
+        name_item (ship_item, "Ship: ", g_uqm.ship_name);
+        sb_help ("Up/Down: choose   Fire: rename", "RUN/STOP: return");
+        sel = choose (item, 3, 7, sel);
+        if (sel == 0xFF || sel == 2)
+            return;
+        center (15, "Enter name", C_GREY);
+        edit_name (sel ? g_uqm.ship_name : g_uqm.captain_name, 17);
+    }
+}
+
 /* --- the ship's menu ----------------------------------------------------- */
 
 static ph_u8 quit_game (void)
@@ -777,14 +994,14 @@ static ph_u8 quit_game (void)
  * (SB_RUN_GAME: save, load, quit) */
 static ph_u8 ship_menu (ph_u8 game_only)
 {
-    static const char *const item[7] =
+    static const char *const item[8] =
     {
         "Devices", "Cargo", "Roster", "Save Game", "Load Game",
-        "Quit Game", "Return"
+        "Settings", "Quit Game", "Return"
     };
     ph_u8 sel = game_only ? 3 : 0, r;
     const char *const *it = game_only ? item + 3 : item;
-    ph_u8 n = game_only ? 4 : 7, first = game_only ? 3 : 0;
+    ph_u8 n = game_only ? 5 : 8, first = game_only ? 3 : 0;
     ph_u8 prg = game_only ? PRG_ID_COMM : g_res.u.camp.back;
 
     for (;;)
@@ -792,7 +1009,8 @@ static ph_u8 ship_menu (ph_u8 game_only)
         sb_screen (game_only ? "Game" : "Flagship");
         status_lines ();
         sb_help ("Up/Down: choose   Fire: select", "RUN/STOP: return");
-        sel = choose (it, n, 7, (ph_u8) (sel - first));
+        sel = choose (it, n, (ph_u8) (game_only ? 7 : 5),
+                (ph_u8) (sel - first));
         if (sel == 0xFF)
             return SBR_BACK;
         sel = (ph_u8) (sel + first);
@@ -817,6 +1035,9 @@ static ph_u8 ship_menu (ph_u8 game_only)
                     return SBR_LOADED;
                 break;
             case 5:
+                settings ();
+                break;
+            case 6:
                 if (quit_game ())
                     return title ();
                 break;
