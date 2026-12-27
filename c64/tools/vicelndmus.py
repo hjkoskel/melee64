@@ -24,6 +24,8 @@ def main():
     secs = int(sys.argv[3]) if len(sys.argv) > 3 else 20
     frames = vc.label(lbl, "_ld_frames")
     busy = vc.label(lbl, "_mus_busy")
+    hold = vc.label(lbl, "_mus_hold")
+    pri = vc.label(lbl, "sfx_pri")
     vice = subprocess.Popen(
         ["x64sc", "-pal", "-default", "-warp", "+sound", "-drive8type",
          "1581", "-remotemonitor", "-remotemonitoraddress",
@@ -48,10 +50,18 @@ def main():
         vc.cmd(s, "x")
         t1 = time.time()
         looks, playing, last = 0, 0, None
-        moved = 0
+        moved, fx, fx_seen, k = 0, 0, set(), 0
         while time.time() - t1 < secs:
-            time.sleep(1)
+            time.sleep(0.25)
             s = vc.connect()
+            h = vc.mem(s, hold + 2, 1)[0]
+            fx += h > 0
+            if h:
+                fx_seen.add(vc.mem(s, pri, 1)[0])
+            k += 1
+            if k % 4:
+                vc.cmd(s, "x")
+                continue
             f = vc.mem(s, frames, 1)[0]
             b = vc.mem(s, busy, 1)[0]
             looks += 1
@@ -61,6 +71,11 @@ def main():
             vc.cmd(s, "x")
         print("vicelndmus: %d looks: the frames moved in %d, the music "
               "played in %d" % (looks, moved, playing))
+        print("vicelndmus: a sound effect playing in %d of %d quick looks"
+              " (effects %s)" % (fx, k, sorted(fx_seen)))
+        if not fx:
+            bad += 1
+            print("vicelndmus: FAIL: no sound effects")
         if moved < looks - 2:
             bad += 1
             print("vicelndmus: FAIL: the lander stopped")

@@ -29,6 +29,11 @@
 #include "game/res64.h"
 #include "game/input64.h"
 #include "game/music64.h"
+#ifdef SB_HOST
+#define SB_SFX(n)
+#else
+#define SB_SFX(n) sfx_play (n)      /* (COMM's menu sounds) */
+#endif
 
 #define FLEET64_NAMES
 #undef FLEET64_DATA_H
@@ -134,6 +139,7 @@ static void refused (ph_u8 r)
         "The tank holds fuel", "The bay holds cargo", "Nothing there",
         "Part of the bomb"
     };
+    SB_SFX (SFX_NO);
     sb_message (why[r]);
 }
 

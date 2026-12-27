@@ -56,6 +56,10 @@ ph_u8 __fastcall__ disk_load (const char *name, ph_u16 addr);
 #ifdef MUS_MODE
 #include "game/music64.h"
 extern const unsigned char lnd_tune[];      /* lndmus_c64.s */
+/* its sound effects without an event bit (lndmus_c64.s sfx_tab) */
+#define LS_DEPARTS   8
+#define LS_RETURNS   9
+#define LS_DESTROYED 10
 #endif
 /* lnd_c64.s */
 void ld_irq_on (void);
@@ -198,10 +202,21 @@ panel (void)
     }
 }
 
-/* a step's events in the message line */
+/* a step's events in the message line (and their sounds) */
 static void
 events (void)
 {
+#ifdef MUS_MODE
+    static ph_u8 dying;
+
+    if (lnd.events)
+        sfx_events (lnd.events);    /* (lndmus_c64.s sfx_map) */
+    if (lnd.phase == LP_DYING && !dying)
+    {
+        dying = 1;                  /* (lander.c: as it explodes) */
+        sfx_play (LS_DESTROYED);
+    }
+#endif
     if (lnd.events & LE_PICKUP)
     {
         if (lnd.picked == LND_NONE)
@@ -648,6 +663,7 @@ main (void)
 #endif
 #ifdef MUS_MODE
     mus_start (lnd_tune);           /* (UQM's: the orbit's tune) */
+    sfx_play (LS_DEPARTS);
 #endif
     draw ();
 
@@ -695,6 +711,11 @@ main (void)
         panel ();
     }
 
+#ifdef MUS_MODE
+    /* (it plays on in the SID as the next program loads) */
+    if (lnd.crew)
+        sfx_play (LS_RETURNS);
+#endif
     while (ld_flip)                 /* (the last frame's flip: its */
         ;                           /* sprites on, then off)       */
     VIC (0x15) = 0;

@@ -1090,7 +1090,7 @@ reductions and how it is checked.
 - **Mode sounds** (lander pickup, hazards, scan, menu click) are SID
   effects in `g_sfx`. The lander's samples (`land_*.wav`) may become
   digis through the existing player (M§11.5) if the RAM allows it.
-- *As built (2026-12-26, in progress):*
+- *As built (2026-12-26/27):*
   - **The tunes:** `tools/mkmusic.py` converts UQM's 36 mode, starbase,
     slide and conversation MODs (`make uqmmusic/stamp`: `uqmmusic/<name>.bin`,
     53 KB in all, 18 KB packed), and its TRIMMED tunes: a song's opening
@@ -1168,7 +1168,33 @@ reductions and how it is checked.
     of 230, Slylandro 62 s of 126, Spathi 66 s of 148, Pkunk 76 s of
     128, the commander 115 s of 176, Mycon 161 s of 199): 30 blocks
     free, six saves of up to 4 blocks and the list.
-  - **Still to do:** the sound effects outside battle.
+  - **The sound effects** (2026-12-27; `music_c64.s` MUS_SFX): a
+    program's effects on voice 3, which the tune gives up while one
+    plays (`_mus_hold`, as the battle's). An effect is 6 bytes of the
+    program's `sfx_tab` (control, ADSR, the frequency's high byte,
+    frames, a sweep per frame); a higher number is the more important,
+    and a less important one does not cut it off. SFX_EVENTS adds
+    `sfx_events` (a mask's bits through `sfx_map`). The code and the
+    table are in the segment SFXCODE, moved at the start to $0580
+    (`prg.cfg` SFXRAM, $0580-$06FF: LANDER's LOWBSS ends at $057F,
+    COMM's screen is at $C000), so they cost the programs only their
+    callers and 3 bytes of BSS.
+    - **LANDER** (`lndmus_c64.s`; 226 bytes free, with MUS_LITE now):
+      UQM's LanderSounds as SID sounds, from the step's events
+      (`lander64.h` LE_*: shots, a creature stunned, a lifeform canned,
+      a pickup, the hold full, a crew lost, the quake, lightning and
+      lava), the departure at the start, the return at the end (playing
+      on as ORBIT loads) and the destruction as the explosion starts.
+      `make vice-lndmus` requires an effect heard.
+    - **COMM** (`commmus_c64.s`; 106 bytes free): UQM's menu sounds
+      (gameinp.c): a move on a direction, a success on fire in every
+      starbase, outfit, shipyard and game-menu screen (`ovlui64.c`
+      sb_key) and in the conversation's replies (`comm_choose`); a
+      failure when the starbase refuses (`sbovl64.c` refused).
+      `make vice-save` counts them (`sfx_n`): one a key.
+    - **Not:** ORBIT (25 bytes free: the scan's sounds), HYPER and
+      SOLARSYS (no room, as for their music), the lander's samples as
+      digis.
 
 ## 8. Data tools (new, in `c64/tools/`)
 

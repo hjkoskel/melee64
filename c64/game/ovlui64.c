@@ -22,9 +22,12 @@ extern ph_u8 sb_host_vic[64];
 char *sb_ultoa (unsigned long v, char *s, int radix);
 #define VIC sb_host_vic
 #define ultoa sb_ultoa
+#define SB_SFX(n)
 #else
 extern volatile unsigned char frame_count;  /* irq_c64.s */
 #define VIC ((volatile ph_u8 *) 0xD000)
+#include "game/music64.h"
+#define SB_SFX(n) sfx_play (n)      /* (COMM's menu sounds) */
 #endif
 
 #define C_YELLOW  7
@@ -98,11 +101,19 @@ ph_u8 sb_key (void)
         {
             last = j;
             held = 0;
+            /* UQM's menu sounds (gameinp.c): a move, a choice */
+            if (j & IN_FIRE)
+                SB_SFX (SFX_OK);
+            else if (!(j & IN_BACK))
+                SB_SFX (SFX_MOVE);
             return j;
         }
         if (j & (IN_FIRE | IN_BACK))
             continue;
         if (++held >= 18 && !(held & 3))
+        {
+            SB_SFX (SFX_MOVE);
             return j;
+        }
     }
 }

@@ -124,6 +124,14 @@ def wait_switch(orig, nxt, limit=120):
     sys.exit("vicesave: no switch to %d" % nxt)
 
 
+def sounds(s, lbl, least):
+    """the menus' sounds (music_c64.s sfx_n: those started in this COMM,
+    a move or a choice a key; RUN/STOP none) at its switch"""
+    n = vc.mem(s, vc.label(lbl, "sfx_n"), 1)[0]
+    print("vicesave: the menus' sounds: %d" % n)
+    check(n >= least, "the menus silent")
+
+
 def script(s, lbl, keys):
     a = vc.label(lbl, "_comm_script")
     vc.poke(s, a, keys + [0])
@@ -187,6 +195,7 @@ def main():
         script(s, clbl, [IN_DOWN, IN_FIRE, IN_FIRE])
         vc.cmd(s, "x")
         s, r, g = wait_switch(orig, 3)
+        sounds(s, clbl, 3)
         print("vicesave: loaded, to HYPER after %d s: prev %d game_ok %d"
               ", fast %d; the game against the file: %s"
               % (time.time() - t0, r[vc.RS_PREV], r[vc.RS_GAME_OK],
@@ -210,6 +219,7 @@ def main():
         vc.cmd(s, "x")
         t1 = time.time()
         s, r, g2 = wait_switch(orig, 3)
+        sounds(s, clbl, 6)
         print("vicesave: saved, to HYPER after %d s: fast %d; the game "
               "against the one before the menu: %s"
               % (time.time() - t1, r[RS_FAST], diff(g2, g1)))

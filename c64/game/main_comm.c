@@ -58,9 +58,11 @@ void __fastcall__ comm_phrase (ph_u8 *dst, const ph_u8 *src);
 extern const ph_u8 comm_sb_tune[], comm_alert_tune[];
 #define MUS_START(t) mus_start (t)
 #define MUS_STOP() mus_stop ()
+#define SFX(n) sfx_play (n)         /* (the menus' sounds) */
 #else
 #define MUS_START(t)
 #define MUS_STOP()
+#define SFX(n)
 #endif
 /* irq_c64.s (COMM_SPLIT): a portrait in rows 0-12, its background */
 extern volatile ph_u8 comm_split, comm_bg;
@@ -771,11 +773,15 @@ ph_u8 comm_choose (void)
     {
         j = keys ();
         if (j & IN_FIRE)
+        {
+            SFX (SFX_OK);           /* (UQM's comm.c menu sounds) */
             break;
+        }
         if (j & (IN_UP | IN_DOWN))
         {
             if (!held || held > 12)
             {
+                SFX (SFX_MOVE);
                 if ((j & IN_UP) && sel)
                     --sel;
                 else if ((j & IN_DOWN) && sel + 1 < n)

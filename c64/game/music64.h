@@ -22,6 +22,16 @@
 #define MUS_FASTCALL
 #endif
 
+/* UQM64's mode programs (music_c64.s MUS_SFX): sound effect n of the
+ * program's sfx_tab on voice 3, unless a more important (higher) one
+ * plays; the most important of an event mask's (sfx_map) */
+void MUS_FASTCALL sfx_play (unsigned char n);
+void MUS_FASTCALL sfx_events (unsigned char ev);
+/* COMM's (game/commmus_c64.s): UQM's menu sounds */
+#define SFX_MOVE 0
+#define SFX_OK   1
+#define SFX_NO   2
+
 /* start a tune (all its voices) from the beginning; NULL = stop */
 void MUS_FASTCALL mus_start (const unsigned char *tune);
 /* play a tune over the current one (a victory ditty over the battle

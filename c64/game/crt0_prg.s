@@ -63,6 +63,17 @@
         dex
         bne @mu
 .endif
+.ifdef SFX_HIGH
+        .import __SFXCODE_LOAD__, __SFXCODE_RUN__, __SFXCODE_SIZE__
+        ; the sound effects (prg.cfg SFXCODE): as MUSCODE, byte by byte
+        ldx #0
+@sf:    lda __SFXCODE_LOAD__,x
+        sta __SFXCODE_RUN__,x
+        inx
+        cpx #<__SFXCODE_SIZE__
+        bne @sf
+        .assert __SFXCODE_SIZE__ < 256, error, "SFXCODE: a page at most"
+.endif
         lda #<(__MAIN_START__ + __MAIN_SIZE__)
         sta sp
         lda #>(__MAIN_START__ + __MAIN_SIZE__)

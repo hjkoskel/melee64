@@ -21,6 +21,16 @@
 ;  loaded over the BSS, moved to its RAM by game/crt0_prg.s), the
 ;  variables in the BSS.
 ;
+;  MUS_SFX (UQM64's mode programs: C64FULLUQMPORT.md section 7.16): sound
+;  effects on voice 3, which the music leaves while one plays (_mus_hold):
+;  the program's table sfx_tab, 6 bytes an effect (control, attack /
+;  decay, sustain / release, the frequency's high byte, frames, and a
+;  sweep added to that byte each frame); sfx_play starts one unless a
+;  more important one (a higher number) still plays; sfx_events the
+;  most important of an event mask's (sfx_map: each bit's effect, 0xFF
+;  none; SFX_EVENTS).  SFX_HIGH: that code in the segment SFXCODE
+;  (prg.cfg SFXRAM, moved by the start-up as MUSCODE).
+;
 .macro mus_code
 .ifdef MUS_HIGH
         .segment "MUSCODE"
@@ -33,6 +43,13 @@
         .segment "MUSCODE"
 .else
         .rodata
+.endif
+.endmacro
+.macro sfx_code
+.ifdef SFX_HIGH
+        .segment "SFXCODE"
+.else
+        mus_code
 .endif
 .endmacro
 
@@ -239,6 +256,107 @@ _mus_stop:
         cli
         rts
 
+.ifdef MUS_SFX
+        .export _sfx_play
+        .export sfx_pri, sfx_n      ; (tools/vicelndmus.py, vicesave.py)
+        .import _sfx_tab
+.ifdef SFX_EVENTS
+        .export _sfx_events
+        .import _sfx_map
+.endif
+        .bss
+sfx_f:      .res 1              ; the effect's frequency, high byte
+sfx_sw:     .res 1              ; its sweep
+sfx_pri:    .res 1              ; its number (importance)
+        sfx_code
+
+.ifdef SFX_EVENTS
+; void __fastcall__ sfx_events (unsigned char ev): the most important
+; effect of ev's bits (sfx_map), if any
+_sfx_events:
+        ldx #7
+        ldy #$FF                ; the best so far: none
+@bit:   asl a
+        bcc @next
+        pha
+        lda _sfx_map,x
+        cmp #$FF
+        beq @skip
+        iny                     ; (none: any is better)
+        beq @take
+        dey
+        sty sfx_tmp
+        cmp sfx_tmp
+        bcc @skip
+@take:  tay
+@skip:  pla
+@next:  dex
+        bpl @bit
+        tya
+        cmp #$FF
+        bne _sfx_play
+        rts
+.endif
+sfx_tmp:    .byte 0
+sfx_n:      .byte 0             ; the effects started (the checks)
+
+; void __fastcall__ sfx_play (unsigned char n): effect n (sfx_tab) on
+; voice 3, unless a more important one still plays
+_sfx_play:
+        sei
+        ldx _mus_hold + 2
+        beq @go
+        cmp sfx_pri
+        bcc @out                ; (a more important one plays)
+@go:    inc sfx_n
+        sta sfx_pri
+        sta sfx_tmp
+        asl a
+        adc sfx_tmp             ; n * 3
+        asl a                   ; n * 6
+        tax
+        lda #0
+        sta SID + 14 + 4        ; gate off: the envelope starts again
+        sta SID + 14 + 0
+        lda #8
+        sta SID + 14 + 3        ; (pulse: a square)
+        lda _sfx_tab + 1,x
+        sta SID + 14 + 5
+        lda _sfx_tab + 2,x
+        sta SID + 14 + 6
+        lda _sfx_tab + 3,x
+        sta sfx_f
+        sta SID + 14 + 1
+        lda _sfx_tab + 5,x
+        sta sfx_sw
+        lda _sfx_tab + 4,x
+        sta _mus_hold + 2
+        lda _sfx_tab,x
+        sta SID + 14 + 4
+@out:   cli
+        rts
+
+; a frame (mus_tick, before the voices): the effect's sweep; its last
+; frame, the gate off (the music's next note takes the voice back)
+sfx_tick:
+        lda _mus_hold + 2
+        beq @out
+        cmp #1
+        bne @sweep
+        lda #0
+        sta SID + 14 + 4
+        rts
+@sweep: lda sfx_sw
+        beq @out
+        clc
+        adc sfx_f
+        sta sfx_f
+        sta SID + 14 + 1
+@out:   rts
+
+        mus_code
+.endif
+
 .ifdef MUS_MODE
 ; void mus_switch (void): the music stopped, then the resident block's
 ; switch (game/res64.h res_switch, RES_JMP_SWITCH)
@@ -278,6 +396,9 @@ gate_off:
 _mus_tick:
         lda paused
         bne @out
+.ifdef MUS_SFX
+        jsr sfx_tick
+.endif
         ldx #2
 @voice: lda _mus_hold,x
         beq :+

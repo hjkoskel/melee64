@@ -650,10 +650,14 @@ LND_FLAGS   = -DPRG_LANDER -DPH_C -DLNDSPR_AT=0xD000 -DRAND_FAST \
 NO_MUS      = --asm-define NO_MUSIC
 MUS_MODE    = -DMUS_MODE --asm-define MUS_MODE
 
+# its music and sound effects (C64FULLUQMPORT.md section 7.16): the
+# player (MUS_LITE), the effects' code and table at $0580 (SFX_HIGH)
+LND_MUS     = $(MUS_MODE) --asm-define MUS_LITE --asm-define MUS_SFX \
+              --asm-define SFX_HIGH --asm-define SFX_EVENTS
 lander.prg: NO_MUS =
 lander.prg: $(LND_PRG_SRC) $(LND_HDR) $(GAME_HDR) prg.cfg \
             game/music_c64.s game/lndmus_c64.s game/music64.h uqmmusic/stamp
-	$(CL65) $(PRG_FLAGS) $(LND_FLAGS) $(MUS_MODE) -m lander.map \
+	$(CL65) $(PRG_FLAGS) $(LND_FLAGS) $(LND_MUS) -m lander.map \
 	    -Ln lander.lbl -o $@ $(LND_PRG_SRC) game/music_c64.s \
 	    game/lndmus_c64.s
 	@rm -f game/*.o *.o
@@ -962,7 +966,7 @@ vice-lander: uqm64_l.d81 test_lander
 lander_m.prg: NO_MUS =
 lander_m.prg: $(LND_PRG_SRC) $(LND_HDR) $(GAME_HDR) prg.cfg \
               game/music_c64.s game/lndmus_c64.s game/music64.h uqmmusic/stamp
-	$(CL65) $(PRG_FLAGS) $(LND_FLAGS) $(MUS_MODE) -DLND_MUSCHK \
+	$(CL65) $(PRG_FLAGS) $(LND_FLAGS) $(LND_MUS) -DLND_MUSCHK \
 	    -m lander_m.map -Ln lander_m.lbl -o $@ $(LND_PRG_SRC) \
 	    game/music_c64.s game/lndmus_c64.s
 	@rm -f game/*.o *.o
@@ -1329,7 +1333,8 @@ comm.prg: $(COMM_PRG_SRC) $(COMM_HDR) $(GAME_HDR) $(UQM_DATA) prg.cfg \
           drive81.bin data/lrep64.h data/commdict64.h $(COMM_MUS) \
           game/music64.h uqmmusic/stamp
 	$(CL65) $(PRG_FLAGS) $(COMM_FLAGS) $(MUS_MODE) --asm-define MUS_LITE \
-	    --asm-define MUS_HIGH -Wl -D,__HIMEM__=0x7400 \
+	    --asm-define MUS_HIGH --asm-define MUS_SFX --asm-define SFX_HIGH \
+	    -Wl -D,__HIMEM__=0x7400 \
 	    -m comm.map -Ln comm.lbl -o $@ $(COMM_PRG_SRC) $(COMM_MUS)
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ comm.map 0x7400

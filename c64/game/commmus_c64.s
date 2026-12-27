@@ -15,3 +15,13 @@ _comm_sb_tune:
         .rodata
 _comm_alert_tune:
         .incbin "uqmmusic/redalert.bin"
+
+; the menus' sounds (music_c64.s MUS_SFX; UQM's MenuSounds: a move, a
+; choice made, one refused), in SFXCODE at $0580 (prg.cfg): control,
+; attack / decay, sustain / release, frequency high, frames, sweep
+        .export _sfx_tab
+        .segment "SFXCODE"
+_sfx_tab:
+        .byte $41, $02, $00, $40,  3, $00   ; 0 MENU_SOUND_MOVE: a tick
+        .byte $41, $04, $00, $30,  6, $06   ; 1 MENU_SOUND_SUCCESS: up
+        .byte $21, $06, $00, $0C, 10, $FF   ; 2 MENU_SOUND_FAILURE: a buzz
