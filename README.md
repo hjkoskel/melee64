@@ -64,7 +64,12 @@ which is the same as
 
 - **PAL only**, and the drive must be a **1581** (D81 images). Keep
   VICE's true drive emulation on (the default): the game's fast loader
-  runs in the drive. **Alt+W** toggles warp mode, handy while loading.
+  runs in the drive. **Alt+W** toggles warp mode, handy while loading
+  (VICE is silent in warp).
+- **No sound?** Check VICE's sound output driver (in its settings,
+  under Audio): "dummy" plays nothing. Choose a real one (on Linux
+  `pulse` or `alsa`), or start VICE with, say,
+  `x64sc -sound -sounddev pulse ...`.
 - **Disk 2.** The game asks for it before the intro of a new game,
   before the ending, and for Super Melee on the title ("Insert disk 2
   (the story disk)"). Press **Alt+8**, choose `uqm64s.d81`, then press
