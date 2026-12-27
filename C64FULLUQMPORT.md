@@ -1014,7 +1014,15 @@ reductions and how it is checked.
     `uqm_game` as cc65 lays it out (2,329 bytes: the groups, the
     planet records of the last landing and the clock are all in it).
     The slot list is `uqmsaves`: "UI", the version, and 6 records of
-    32 bytes (used, date, place, RU, the star's name).
+    32 bytes (used, date, place, RU, the star's name). *Version 2
+    (2026-12-27, §7.16):* the block is stored packed (`sv_zpack`: a
+    zero run as 0 and its length, 1–255; most of a game's bytes are 0),
+    the header's size word the stored size (`SV_GAME_SIZE`: as it is,
+    when packing would not make it smaller). A new game's save is 3
+    blocks (`test_save`'s real games, up to four years in: at most 559
+    bytes). `sv_load` checks the header, unpacks (refusing a run past
+    the block or of length 0) and checks the sum; the menu unpacks to
+    COMM's text buffer + $0A00 and copies the game only if it is good.
   - **Writing** (`game/dsave_c64.s`, in COMM): the KERNAL's OPEN /
     CHROUT from a list of parts, after a `S0:` scratch, with the game's
     zero page saved as for the KERNAL loads. The 1581's buffers that
@@ -1151,13 +1159,15 @@ reductions and how it is checked.
     HYPER in hyhi): its daily part (`check_race_growth`, the dispatcher)
     must stay, the missions and rare events (about 3.5 KB) could load
     when they fall due, at the cost of a load then.
-  - **The saved games' room (open):** a saved game is 10 blocks
-    (`uqmsave.N`, 6 slots, and `uqmsaves`: 61 blocks for all), on the
-    game's disk, which has 12 blocks free (17 after the portraits, 87
-    with the battles' pictures dropped; the tunes took 72, ORBIT's 3).
-    `make vice-save` writes two and fails for want of room. A new
-    game's save packs to 2–3 blocks (LZ; zero runs), the story disk has
-    2,928 blocks free.
+  - **The saved games' room:** a saved game was 10 blocks (6 slots and
+    `uqmsaves`: 61 blocks), on the game's disk, which was down to 12
+    blocks free (17 after the portraits, 87 with the battles' pictures
+    dropped; the tunes took 72, ORBIT's 3). Now the saves are packed
+    (version 2, §7.14: a new game's 3 blocks) and a song takes at most
+    2,000 bytes (`mkcomm.py` SONG_CAP: its opening loops; Syreen 84 s
+    of 230, Slylandro 62 s of 126, Spathi 66 s of 148, Pkunk 76 s of
+    128, the commander 115 s of 176, Mycon 161 s of 199): 30 blocks
+    free, six saves of up to 4 blocks and the list.
   - **Still to do:** the sound effects outside battle.
 
 ## 8. Data tools (new, in `c64/tools/`)

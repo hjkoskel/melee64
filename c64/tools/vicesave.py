@@ -45,6 +45,26 @@ PORTAL_COUNTER = 526                # data/state64.h (3 bits)
 bad = [0]
 
 
+def unpack(f):
+    """a saved game's block (game/save64.h, version 2): the file's
+    stored bytes (after its address and header) unpacked: zero runs as
+    0 and their length, as save64.c sv_zunpack"""
+    h = f[2:2 + SV_HDR]
+    n = h[4] | h[5] << 8
+    b = f[2 + SV_HDR:2 + SV_HDR + n]
+    if n == SV_GAME:
+        return list(b)
+    out, i = [], 0
+    while i < len(b):
+        if b[i]:
+            out.append(b[i])
+            i += 1
+        else:
+            out += [0] * b[i + 1]
+            i += 2
+    return out
+
+
 def check(ok, what):
     if not ok:
         print("vicesave: FAIL: %s" % what)
@@ -150,7 +170,7 @@ def main():
     subprocess.run(["c1541", "-attach", img, "-write", s0, "uqmsave.0",
                     "-write", ix, "uqmsaves"], check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    file0 = list(open(s0, "rb").read()[2 + SV_HDR:])
+    file0 = unpack(open(s0, "rb").read())
 
     vice = subprocess.Popen(
         ["x64sc", "-pal", "-default", "-warp", "+sound", "-drive8type",
@@ -233,7 +253,10 @@ def main():
     subprocess.run(["c1541", "-attach", img, "-read", "uqmsave.1", s1,
                     "-read", "uqmsaves", ix1], check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    body = list(open(s1, "rb").read()[2 + SV_HDR:])
+    raw1 = open(s1, "rb").read()
+    body = unpack(raw1)
+    print("vicesave: uqmsave.1: %d bytes on the disk (%d blocks)"
+          % (len(raw1), (len(raw1) + 253) // 254))
     print("vicesave: uqmsave.1 against the game saved: %s"
           % diff(body, g1))
     check(body == g1, "uqmsave.1 is not the game")

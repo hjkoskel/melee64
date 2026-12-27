@@ -266,8 +266,9 @@ static void ship_menu_checks (void)
     memset (disk, 0, sizeof disk);
     flight_game ();
     run (SB_RUN_MENU, "DDDFDFFB");
-    check (find ("uqmsave.1") >= 0 && disk[find ("uqmsave.1")].len == SV_FILE,
-            "no saved game");
+    check (find ("uqmsave.1") >= 0 && disk[find ("uqmsave.1")].len < SV_FILE
+            && disk[find ("uqmsave.1")].len > 2 + SV_HDR,
+            "no saved game (packed: smaller)");
     check (find ("uqmsaves") >= 0, "no slot list");
     check (strstr (printed, "Game saved|") != 0, "not saved");
     sv_pack (&g_uqm, saved);

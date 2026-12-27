@@ -34,7 +34,7 @@ ph_u16 sv_sum (const ph_u8 *p, ph_u16 n)
     return (ph_u16) (a | b << 8);
 }
 
-void sv_header (ph_u8 *h, ph_u8 prg, const ph_u8 *game)
+void sv_header (ph_u8 *h, ph_u8 prg, const ph_u8 *game, ph_u16 stored)
 {
     ph_u16 s = sv_sum (game, SV_GAME_SIZE);
 
@@ -42,8 +42,8 @@ void sv_header (ph_u8 *h, ph_u8 prg, const ph_u8 *game)
     h[SVH_MAGIC1] = 0x53;
     h[SVH_VERSION] = SV_VERSION;
     h[SVH_PRG] = prg;
-    h[SVH_SIZE] = (ph_u8) SV_GAME_SIZE;
-    h[SVH_SIZE + 1] = (ph_u8) (SV_GAME_SIZE >> 8);
+    h[SVH_SIZE] = (ph_u8) stored;
+    h[SVH_SIZE + 1] = (ph_u8) (stored >> 8);
     h[SVH_SUM] = (ph_u8) s;
     h[SVH_SUM + 1] = (ph_u8) (s >> 8);
 }
@@ -55,7 +55,7 @@ ph_u8 sv_check (const ph_u8 *h, const ph_u8 *game)
     if (h[SVH_MAGIC0] != 0x55 || h[SVH_MAGIC1] != 0x53)
         return SV_BAD_MAGIC;
     if (h[SVH_VERSION] != SV_VERSION
-            || (h[SVH_SIZE] | h[SVH_SIZE + 1] << 8) != SV_GAME_SIZE)
+            || (ph_u16) (h[SVH_SIZE] | h[SVH_SIZE + 1] << 8) > SV_GAME_SIZE)
         return SV_BAD_VERSION;
     s = sv_sum (game, SV_GAME_SIZE);
     if (h[SVH_SUM] != (ph_u8) s || h[SVH_SUM + 1] != (ph_u8) (s >> 8))
@@ -64,6 +64,79 @@ ph_u8 sv_check (const ph_u8 *h, const ph_u8 *game)
             && h[SVH_PRG] != PRG_ID_ORBIT && h[SVH_PRG] != PRG_ID_COMM)
         return SV_BAD_PRG;
     return SV_OK;
+}
+
+ph_u16 sv_zpack (const ph_u8 *game, ph_u8 *out)
+{
+    ph_u16 i = 0, n = 0;
+    ph_u8 r;
+
+    while (i < SV_GAME_SIZE)
+    {
+        if (game[i])
+        {
+            if (n >= SV_GAME_SIZE - 1)
+                goto as_is;
+            out[n++] = game[i++];
+            continue;
+        }
+        for (r = 0; i < SV_GAME_SIZE && !game[i] && r < 255; ++i)
+            ++r;
+        if (n >= SV_GAME_SIZE - 2)
+            goto as_is;
+        out[n++] = 0;
+        out[n++] = r;
+    }
+    return n;
+as_is:
+    memcpy (out, game, SV_GAME_SIZE);
+    return SV_GAME_SIZE;
+}
+
+ph_u8 sv_zunpack (const ph_u8 *in, ph_u16 n, ph_u8 *game)
+{
+    ph_u16 o = 0;
+    ph_u8 r;
+
+    if (n == SV_GAME_SIZE)
+    {
+        memcpy (game, in, SV_GAME_SIZE);
+        return 1;
+    }
+    while (n)
+    {
+        if (*in)
+        {
+            if (o == SV_GAME_SIZE)
+                return 0;
+            game[o++] = *in++;
+            --n;
+            continue;
+        }
+        if (n < 2)
+            return 0;
+        r = in[1];
+        in += 2;
+        n -= 2;
+        if (!r || r > SV_GAME_SIZE - o)
+            return 0;
+        memset (game + o, 0, r);
+        o += r;
+    }
+    return (ph_u8) (o == SV_GAME_SIZE);
+}
+
+ph_u8 sv_load (const ph_u8 *h, ph_u8 *game)
+{
+    ph_u16 n = (ph_u16) (h[SVH_SIZE] | h[SVH_SIZE + 1] << 8);
+
+    if (h[SVH_MAGIC0] != 0x55 || h[SVH_MAGIC1] != 0x53)
+        return SV_BAD_MAGIC;
+    if (h[SVH_VERSION] != SV_VERSION || n > SV_GAME_SIZE)
+        return SV_BAD_VERSION;
+    if (!sv_zunpack (h + SV_HDR, n, game))
+        return SV_BAD_SUM;
+    return sv_check (h, game);
 }
 
 void sv_record (ph_u8 *rec, ph_u8 prg)

@@ -469,8 +469,16 @@ static ph_u8 file_head[2 + SV_HDR];     /* the load address, the header */
 #ifdef SB_HOST
 extern ph_u8 sb_host_buf[];
 #define LOAD_BUF sb_host_buf
+static ph_u8 unpk_buf[SV_GAME_SIZE];
+#define UNPK_BUF unpk_buf
 #else
+/* a saved game read (at most SV_FILE - 2 bytes), and its block
+ * unpacked after it (sv_load) */
 #define LOAD_BUF ((ph_u8 *) COMM_TEXT_BUF)
+#define UNPK_BUF ((ph_u8 *) COMM_TEXT_BUF + 0x0A00)
+/* the block packed to be written: in the overlay (in the slot), as
+ * disk_write reads its parts with the KERNAL in (not under it) */
+static ph_u8 pack_buf[SV_GAME_SIZE];
 #endif
 
 static ph_u8 *rec (ph_u8 slot)
@@ -595,8 +603,9 @@ static ph_u8 disk_error (ph_u8 e)
 static void save_game (ph_u8 prg)
 {
     ph_u8 slot = pick_slot ("Save Game", 0), e;
+    ph_u16 n;
 #ifdef SB_HOST
-    static ph_u8 file[SV_FILE];
+    static ph_u8 file[SV_FILE], block[SV_GAME_SIZE];
 #else
     disk_part part[4];
 #endif
@@ -611,18 +620,21 @@ static void save_game (ph_u8 prg)
     file_head[0] = 0x00;            /* (loaded to COMM_TEXT_BUF) */
     file_head[1] = 0xE0;
 #ifdef SB_HOST
-    sv_pack (&g_uqm, file + 2 + SV_HDR);
-    sv_header (file_head + 2, prg, file + 2 + SV_HDR);
+    sv_pack (&g_uqm, block);
+    n = sv_zpack (block, file + 2 + SV_HDR);
+    sv_header (file_head + 2, prg, block, n);
     memcpy (file, file_head, sizeof file_head);
     e = sb_host_scratch (save_name);
     if (!disk_error (e))
-        e = sb_host_write (save_name, file, SV_FILE);
+        e = sb_host_write (save_name, file, (ph_u16) (2 + SV_HDR + n));
 #else
-    sv_header (file_head + 2, prg, (const ph_u8 *) &g_uqm);
+    /* packed (save64.h) */
+    n = sv_zpack ((const ph_u8 *) &g_uqm, pack_buf);
+    sv_header (file_head + 2, prg, (const ph_u8 *) &g_uqm, n);
     part[0].addr = file_head;
     part[0].len = sizeof file_head;
-    part[1].addr = &g_uqm;
-    part[1].len = SV_GAME_SIZE;
+    part[1].addr = pack_buf;
+    part[1].len = n;
     part[2].len = 0;
     e = disk_cmd (scratch_cmd);
     if (!disk_error (e))
@@ -683,7 +695,7 @@ static ph_u8 load_game (void)
     if (r)
         r = SV_BAD_MAGIC;
     else
-        r = sv_check (LOAD_BUF, LOAD_BUF + SV_HDR);
+        r = sv_load (LOAD_BUF, UNPK_BUF);
     if (r != SV_OK)
     {
         sb_message (r == SV_BAD_VERSION ? "Saved by another version"
@@ -692,9 +704,9 @@ static ph_u8 load_game (void)
         return 0;
     }
 #ifdef SB_HOST
-    sv_unpack (&g_uqm, LOAD_BUF + SV_HDR);
+    sv_unpack (&g_uqm, UNPK_BUF);
 #else
-    memcpy (&g_uqm, LOAD_BUF + SV_HDR, SV_GAME_SIZE);
+    memcpy (&g_uqm, UNPK_BUF, SV_GAME_SIZE);
 #endif
     g_res.u.camp.back = LOAD_BUF[SVH_PRG];
     return 1;

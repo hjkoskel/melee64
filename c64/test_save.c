@@ -5,11 +5,12 @@
  *    test_save [n]           n fuzzed games (default 1000): every field
  *                            random, written in the C64's format, read
  *                            back, written again: the same state, the
- *                            same bytes; the header's check finds a
- *                            flipped bit, a wrong magic, version or
- *                            program.  Then real games (a new game, days
- *                            passed) the same way, and their slot list
- *                            records.
+ *                            same bytes; packed (sv_zpack) and back; the
+ *                            header's check finds a flipped bit, a wrong
+ *                            magic, version or program.  Then real games
+ *                            (a new game, days passed) the same way (the
+ *                            largest packed: its blocks), and their slot
+ *                            list records; the packing's edges.
  *    test_save --offsets svoff.s
  *                            the format's offsets against cc65's layout
  *                            (tools/svoff.c compiled with cc65 -S)
@@ -55,6 +56,80 @@ static void fail (const char *what, long i)
 
 static uqm_game g1, g2;
 static ph_u8 a[SV_GAME_SIZE], b[SV_GAME_SIZE], h[SV_HDR];
+static ph_u8 file[2 + SV_FILE];
+static ph_u16 packed_max;
+
+/* the block packed and unpacked: the same; the file read (sv_load) the
+ * same; its stored size */
+static ph_u16 pack_trip (const ph_u8 *blk, ph_u8 prg, long i)
+{
+    static ph_u8 c[SV_GAME_SIZE];
+    ph_u16 n = sv_zpack (blk, file + SV_HDR);
+
+    if (n > SV_GAME_SIZE)
+        fail ("packed: over the block's size", i);
+    if (!sv_zunpack (file + SV_HDR, n, c) || memcmp (blk, c, SV_GAME_SIZE))
+        fail ("packed and unpacked: other bytes", i);
+    sv_header (file, prg, blk, n);
+    memset (c, 0xA5, sizeof c);
+    if (sv_load (file, c) != SV_OK || memcmp (blk, c, SV_GAME_SIZE))
+        fail ("sv_load: not the game", i);
+    if (n < SV_GAME_SIZE && n > 0)
+    {
+        /* one stored byte changed: refused */
+        file[SV_HDR + n / 2] ^= 0x10;
+        if (sv_load (file, c) == SV_OK)
+            fail ("a damaged packed block taken", i);
+        file[SV_HDR + n / 2] ^= 0x10;
+    }
+    return n;
+}
+
+/* the packing's edges: all zero, runs at 255 and over, single zeros,
+ * no zeros (as it is), the size limit */
+static void pack_edges (void)
+{
+    static ph_u8 blk[SV_GAME_SIZE];
+    ph_u16 i, n;
+
+    memset (blk, 0, sizeof blk);
+    n = pack_trip (blk, PRG_ID_HYPER, -1);
+    if (n != 2 * ((SV_GAME_SIZE + 254) / 255))
+        fail ("all zero: not runs of 255", -1);
+    for (i = 0; i < SV_GAME_SIZE; ++i)
+        blk[i] = (ph_u8) (i % 511 == 0 || i % 256 == 7 ? 9 : 0);
+    pack_trip (blk, PRG_ID_HYPER, -2);
+    for (i = 0; i < SV_GAME_SIZE; ++i)
+        blk[i] = (ph_u8) (i & 1 ? 0 : i | 1);
+    if (pack_trip (blk, PRG_ID_HYPER, -3) != SV_GAME_SIZE)
+        fail ("single zeros: not as it is", -3);
+    for (i = 0; i < SV_GAME_SIZE; ++i)
+        blk[i] = (ph_u8) (i | 1);
+    if (pack_trip (blk, PRG_ID_HYPER, -4) != SV_GAME_SIZE)
+        fail ("no zeros: not as it is", -4);
+    /* the limit: packed one byte short of the block, and at it */
+    for (i = 0; i < SV_GAME_SIZE; ++i)
+        blk[i] = (ph_u8) (i | 1);
+    blk[0] = blk[1] = 0;
+    blk[2] = 0;                     /* 3 zeros: 2 bytes */
+    if (pack_trip (blk, PRG_ID_HYPER, -5) != SV_GAME_SIZE - 1)
+        fail ("three zeros: not one byte less", -5);
+    blk[2] = 5;                     /* 2 zeros: 2 bytes, no smaller */
+    if (pack_trip (blk, PRG_ID_HYPER, -6) != SV_GAME_SIZE)
+        fail ("two zeros: not as it is", -6);
+    /* a zero run of length 0, and one past the block: refused */
+    file[SV_HDR] = 0;
+    file[SV_HDR + 1] = 0;
+    if (sv_zunpack (file + SV_HDR, 2, blk))
+        fail ("a run of 0 taken", -7);
+    for (i = 0; i < 20; ++i)
+    {
+        file[SV_HDR + 2 * i] = 0;
+        file[SV_HDR + 2 * i + 1] = 255;
+    }
+    if (sv_zunpack (file + SV_HDR, 40, blk))
+        fail ("runs past the block taken", -8);
+}
 
 /* g1 to the format and back: the same; its header checked */
 static void round_trip (long i)
@@ -69,7 +144,10 @@ static void round_trip (long i)
     sv_pack (&g2, b);
     if (memcmp (a, b, sizeof a))
         fail ("written again: other bytes", i);
-    sv_header (h, PRG_ID_HYPER, a);
+    k = pack_trip (a, PRG_ID_HYPER, i);
+    if (k > packed_max && i >= 0 && g1.seed == g_uqm.seed)
+        packed_max = k;
+    sv_header (h, PRG_ID_HYPER, a, SV_GAME_SIZE);
     if (sv_check (h, a) != SV_OK)
         fail ("a good save refused", i);
     /* a bit flipped anywhere: found */
@@ -130,8 +208,10 @@ static int fuzz (long n)
         if (i % 3 == 0 && strcmp ((char *) rec + SVR_NAME, "Sol"))
             fail ("the record's star", n + i);
     }
-    printf ("test_save: %ld fuzzed games, 40 real ones, %d failures\n", n,
-            bad);
+    pack_edges ();
+    printf ("test_save: %ld fuzzed games, 40 real ones (packed: at most %u"
+            " bytes, %u blocks), %d failures\n", n, (unsigned) packed_max,
+            (unsigned) ((2 + SV_HDR + packed_max + 253) / 254), bad);
     return bad != 0;
 }
 
@@ -235,8 +315,9 @@ static void scenario_samatra (void)
 static int write_scenario (const char *what, const char *save,
         const char *index)
 {
-    static ph_u8 file[SV_FILE], ix[SV_INDEX];
+    static ph_u8 ix[SV_INDEX];
     ph_u8 prg = PRG_ID_HYPER;
+    ph_u16 n;
 
     if (!strcmp (what, "samatra"))
     {
@@ -252,9 +333,10 @@ static int write_scenario (const char *what, const char *save,
     }
     file[0] = 0x00;
     file[1] = 0xE0;
-    sv_pack (&g_uqm, file + 2 + SV_HDR);
-    sv_header (file + 2, prg, file + 2 + SV_HDR);
-    put_file (save, file, sizeof file);
+    sv_pack (&g_uqm, a);
+    n = sv_zpack (a, file + 2 + SV_HDR);
+    sv_header (file + 2, prg, a, n);
+    put_file (save, file, (size_t) (2 + SV_HDR + n));
     memset (ix, 0, sizeof ix);
     ix[0] = 0x00;
     ix[1] = 0xE0;
@@ -264,13 +346,12 @@ static int write_scenario (const char *what, const char *save,
     sv_record (ix + 2 + SV_INDEX_HDR, prg);
     put_file (index, ix, sizeof ix);
     printf ("test_save: %s: %s (%u bytes), %s\n", what, save,
-            (unsigned) sizeof file, index);
+            (unsigned) (2 + SV_HDR + n), index);
     return 0;
 }
 
 static int check_file (const char *path)
 {
-    static ph_u8 file[SV_FILE + 1];
     FILE *f = fopen (path, "rb");
     size_t n;
     ph_u8 r;
@@ -282,14 +363,16 @@ static int check_file (const char *path)
     }
     n = fread (file, 1, sizeof file, f);
     fclose (f);
-    if (n != SV_FILE)
+    if (n > SV_FILE || n < 2 + SV_HDR
+            || n != 2u + SV_HDR + (file[2 + SVH_SIZE]
+                | file[2 + SVH_SIZE + 1] << 8))
     {
-        printf ("test_save: %s: %lu bytes, not %d\n", path,
-                (unsigned long) n, SV_FILE);
+        printf ("test_save: %s: %lu bytes, not its header's\n", path,
+                (unsigned long) n);
         return 1;
     }
-    r = sv_check (file + 2, file + 2 + SV_HDR);
-    sv_unpack (&g_uqm, file + 2 + SV_HDR);
+    r = sv_load (file + 2, a);
+    sv_unpack (&g_uqm, a);
     printf ("test_save: %s: %s; %u.%u.%u, program %u, RU %lu, fuel %lu, "
             "crew %u\n", path, r == SV_OK ? "good" : "BAD",
             g_uqm.day_index, g_uqm.month_index, g_uqm.year_index,

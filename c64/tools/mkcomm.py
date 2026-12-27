@@ -73,21 +73,26 @@ SONG = {n: "comm/%s/%s.mod" % (r, r) for n, r in [
     ("zoqfot", "zoqfotpik")]}
 
 
+# a song's bytes at most (its opening, looping, past it): the game's
+# disk keeps room for the saved games (C64FULLUQMPORT.md section 7.16)
+SONG_CAP = 2000
+
+
 def fit_tune(base, portrait, mod):
     """the song (tools/mod2sid.py convert_song) after the overlay's base
     in the slot: whole if it fits (the overlay and it in the slot, the
-    file with the portrait in it too), else its opening, as long as
-    fits (C64FULLUQMPORT.md section 7.16)"""
+    file with the portrait in it too, SONG_CAP), else its opening, as
+    long as fits (C64FULLUQMPORT.md section 7.16)"""
     def fits(t):
         d = base + t
-        if SLOT + len(d) > SLOT_END:
+        if len(t) > SONG_CAP or SLOT + len(d) > SLOT_END:
             return False
         f = mt.pack_in_place(d, SLOT, SLOT_END + MARGIN)
         return (f[0] | f[1] << 8) - 2 - len(portrait) >= SLOT
     whole, end, _ = m2s.convert_song(mod, {})
     if fits(whole):
         return whole, ""
-    lo, hi = 0, len(whole)              # (the budget, in bytes)
+    lo, hi = 0, min(len(whole), SONG_CAP + 1)  # (the budget, in bytes)
     best = b""
     while hi - lo > 16:
         mid = (lo + hi) // 2

@@ -9,18 +9,24 @@
  *      2 bytes   the load address (any: it is loaded to a given one)
  *      SV_HDR    the header (SVH_*): "US", SV_VERSION, the program to
  *                go on in (PRG_ID_HYPER, _SOLARSYS, _ORBIT, or _COMM at
- *                the starbase), the block's size, its Fletcher-16 sum
- *      SV_GAME_SIZE  uqm_game's bytes (cc65's layout: no padding,
- *                little-endian; game/save64f.h lists its fields)
+ *                the starbase), the stored block's size, the block's
+ *                Fletcher-16 sum
+ *      the block: uqm_game's SV_GAME_SIZE bytes (cc65's layout: no
+ *                padding, little-endian; game/save64f.h lists its
+ *                fields), stored packed (sv_zpack: its zero runs; most
+ *                of a game's bytes are 0), or as it is (SV_GAME_SIZE
+ *                bytes stored) if it would not be smaller
  *    "uqmsaves", the slot list, a PRG file:
  *      2 bytes   the load address
  *      3 bytes   "UI", SV_VERSION
  *      SV_SLOTS records of SV_REC bytes (SVR_*): used, the date, where,
  *                the RU, the star's name
  *
- *  The C64 writes the block from the resident state as it is and reads
+ *  The C64 packs the block from the resident state as it is and reads
  *  it back the same way; the host (test_save) converts its own struct
- *  to and from the format (sv_pack, sv_unpack).
+ *  to and from the format (sv_pack, sv_unpack).  (Version 1, 2026-12:
+ *  the block as it is, 10 blocks a game; packed, a new game's is 3:
+ *  six fit on the game's disk, C64FULLUQMPORT.md section 7.16.)
  *
  *  Strict C89.
  */
@@ -31,7 +37,7 @@
 #include "gstate64.h"
 
 #define SV_SLOTS     6
-#define SV_VERSION   1
+#define SV_VERSION   2
 #define SV_GAME_SIZE 2329           /* cc65's sizeof (uqm_game): save64.c
                                      * checks it on the C64            */
 /* the header */
@@ -39,10 +45,12 @@
 #define SVH_MAGIC1   1              /* 'S'                             */
 #define SVH_VERSION  2
 #define SVH_PRG      3              /* the program to go on in          */
-#define SVH_SIZE     4              /* SV_GAME_SIZE (word)              */
+#define SVH_SIZE     4              /* the stored block's size (word):
+                                     * SV_GAME_SIZE as it is, less
+                                     * packed                          */
 #define SVH_SUM      6              /* sv_sum of the block (word)       */
 #define SV_HDR       8
-#define SV_FILE      (2 + SV_HDR + SV_GAME_SIZE)
+#define SV_FILE      (2 + SV_HDR + SV_GAME_SIZE)  /* (at most)       */
 /* the slot list's records */
 #define SVR_USED     0              /* 1: a game is saved there          */
 #define SVR_DAY      1
@@ -71,10 +79,23 @@
 
 /* Fletcher-16 of n bytes (the two sums mod 255: low, high) */
 ph_u16 sv_sum (const ph_u8 *p, ph_u16 n);
-/* the header (SV_HDR bytes) of the block game, to go on in prg */
-void sv_header (ph_u8 *h, ph_u8 prg, const ph_u8 *game);
-/* is it a good save: SV_OK, or what is wrong */
+/* the header (SV_HDR bytes) of the block game, to go on in prg,
+ * stored in stored bytes (sv_zpack's) */
+void sv_header (ph_u8 *h, ph_u8 prg, const ph_u8 *game, ph_u16 stored);
+/* is it a good save (game: the block unpacked): SV_OK, or what is
+ * wrong */
 ph_u8 sv_check (const ph_u8 *h, const ph_u8 *game);
+/* the block game packed to out (room for SV_GAME_SIZE bytes): zero
+ * runs as 0 and their length (1 .. 255), other bytes as they are; its
+ * size, less than SV_GAME_SIZE, or SV_GAME_SIZE with the block copied
+ * as it is (it would not be smaller) */
+ph_u16 sv_zpack (const ph_u8 *game, ph_u8 *out);
+/* the stored block (n bytes, sv_zpack's) to game's SV_GAME_SIZE bytes:
+ * 1, or 0 if it does not come out at that size */
+ph_u8 sv_zunpack (const ph_u8 *in, ph_u16 n, ph_u8 *game);
+/* a saved game read: its header h, the stored block after it, unpacked
+ * to game (SV_GAME_SIZE bytes) and checked: SV_OK, or what is wrong */
+ph_u8 sv_load (const ph_u8 *h, ph_u8 *game);
 /* the slot list's record (SV_REC bytes) of g_uqm, saved to go on in
  * prg */
 void sv_record (ph_u8 *rec, ph_u8 prg);
