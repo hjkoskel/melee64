@@ -142,6 +142,8 @@ void comm_wait_release (void);
 #define SBR_LOADED  2               /* a saved game in g_uqm; the program
                                      * to go on in g_res.u.camp.back   */
 #define SBR_NEW     3               /* a new game                      */
+#define SBR_MELEE   4               /* SuperMelee: disk 2 in the drive
+                                     * (MELEE is on it)                */
 typedef struct sb_ovl
 {
     ph_u8 (*run) (ph_u8 what);

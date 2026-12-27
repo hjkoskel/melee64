@@ -60,6 +60,44 @@ unsigned char plat_flip_wait (void)
 #include "game/camp64.h"
 #endif
 
+#ifdef UQM_MELEE
+/* UQM64's SuperMelee (from its title, on its disk 2: C64FULLUQMPORT.md
+ * section 7.1): back to the title, on the game's disk (disk 1, its
+ * boot file "uqm64" there), asked for until it is in the drive */
+ph_u8 __fastcall__ disk_load (const char *name, ph_u16 addr);
+
+void uqm_title (void)
+{
+    ph_u8 e, last = 0xFF;
+
+    r64_text_mode ();
+    r64_clear ();
+    for (;;)
+    {
+        if (g_res.fast)
+            g_res.fast |= 0x80;     /* (another disk: game/drive.s) */
+        if (disk_load ("uqm64", 0x4000u) == 0)
+            break;
+        r64_print_centered (10, "INSERT DISK 1 (THE GAME DISK)", C_WHITE);
+        r64_print_centered (12, "AND PRESS FIRE", C_GREY);
+        do
+        {
+            plat_sync (1);
+            e = (ph_u8) (in_joy (1) | in_joy (2) | in_keys ());
+            e = (ph_u8) (e & ~last & IN_FIRE);
+            last = (ph_u8) (in_joy (1) | in_joy (2) | in_keys ());
+        } while (!e);
+        r64_clear ();
+    }
+    memset (&g_res.u, 0, sizeof g_res.u);
+    g_res.melee_ok = 0;
+    g_res.game_ok = 0;              /* COMM: the title */
+    g_res.next = PRG_ID_COMM;
+    g_res.prev = PRG_ID_MELEE;
+    res_switch ();
+}
+#endif
+
 /* PRG_AUTOTEST (make vice-switch): no player.  MELEE starts a CPU vs
  * CPU battle of random fleets at once, BATTLE stops it after
  * AUTOTEST_STEPS steps; after AUTOTEST_SWITCHES switches MELEE stops
@@ -117,6 +155,9 @@ int main (void)
     menu.count[0] = menu.count[1] = 0;
     b64_menu_random_fleet (&menu, 0);
     b64_menu_random_fleet (&menu, 1);
+#elif defined (UQM_MELEE)
+    if (game_menu (&menu))
+        uqm_title ();               /* (never returns) */
 #else
     game_menu (&menu);
 #endif

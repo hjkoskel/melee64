@@ -305,6 +305,19 @@ static void ship_menu_checks (void)
     check (answer == SBR_LOADED && g_res.u.camp.back == PRG_ID_COMM,
             "the title's load");
 
+    /* SuperMelee: disk 1 in the drive (no "si"): refused, back, then a
+     * new game; disk 2 put in ("si" there): SuperMelee */
+    run (SB_RUN_TITLE, "DDFFBUUF");
+    check (answer == SBR_NEW && strstr (printed, "Not disk 2|") != 0,
+            "disk 1 taken for disk 2");
+    {
+        static const ph_u8 si[4] = { 0x00, 0xC0, 0x01, 0x02 };
+
+        sb_host_write ("si", si, sizeof si);
+    }
+    run (SB_RUN_TITLE, "DDFF");
+    check (answer == SBR_MELEE, "no SuperMelee from disk 2");
+
     /* the game's end: the Utwig bomb (devices: its flag), then the
      * title's new game */
     flight_game ();

@@ -379,6 +379,9 @@ static void draw_menu (const b64_menu *m)
                 m->music ? C_LGREY : C_DGREY);
         r64_print_centered (17, "UP/DOWN, FIRE: MODE  LEFT/RIGHT: MUSIC", C_GREY);
         r64_print_centered (19, "P1 = PORT 1   P2 = PORT 2", C_GREY);
+#ifdef UQM_MELEE
+        r64_print_centered (21, "RUN/STOP: BACK TO THE TITLE", C_GREY);
+#endif
         r64_print_centered (22, "PAL C64 ONLY", C_DGREY);
         /* licences (melee64port.md section 1): UQM content is CC BY-NC-SA
          * 2.5, its code GPL */
@@ -467,6 +470,14 @@ static void draw_menu (const b64_menu *m)
     }
 }
 
+#ifdef UQM_MELEE
+/* a test's keys (tools/vicemelee.py): IN_* bits, or MELEE_STOP (the
+ * RUN/STOP key), one a frame, until a 0 */
+#define MELEE_STOP 0x80
+ph_u8 melee_script[12];
+static ph_u8 ms_i;
+#endif
+
 int game_menu (b64_menu *m)
 {
     ph_u8 dirty = 1;
@@ -485,11 +496,20 @@ int game_menu (b64_menu *m)
         }
         plat_sync (1);
         e = menu_edges ();
+#ifdef UQM_MELEE
+        if (melee_script[ms_i])
+            e = (unsigned char) melee_script[ms_i++];
+#endif
         if (e == 0)
             continue;                   /* (no attract demo: user's choice) */
         dirty = 1;
         if (m->screen == MENU_START && (e & IN_FIRE))
             return 0;
+#ifdef UQM_MELEE
+        /* (UQM64's SuperMelee, from its title: back there) */
+        if (m->screen == MENU_MODE && (in_stop () || e == MELEE_STOP))
+            return 1;
+#endif
         if (e & IN_UP)
             b64_menu_event_do (m, MENU_UP);
         else if (e & IN_DOWN)

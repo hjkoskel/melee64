@@ -545,6 +545,33 @@ reductions and how it is checked.
 - **Title menu:** NEW GAME, LOAD GAME, SUPER MELEE, CREDITS. SUPER MELEE
   switches to the MELEE program (today's MELEE64 menu), which switches
   to BATTLE for each battle and back. The battle is unchanged.
+- *As built (2026-12-27; the user chose disk 2):* the title's menu is
+  New Game, Load Game, Super Melee (`menuovl64.c` title; UQM's credits
+  are the end's). SuperMelee lives on the **story disk**
+  (`uqm64s.d81`), so the game's disk keeps its room: there MELEE
+  (`melee_u`, MELEE64's menu built `-DUQM_MELEE`, 29 blocks),
+  MELEE64's BATTLE with its loading pictures (`battle_u`, the same
+  `battle.prg` packed for UQM64's resident block, 88 blocks), the ship
+  files, the race overlays (`ovl/`, MELEE64's), the sounds and the
+  pictures `p??`: 730 blocks, 2,198 left. Super Melee asks for disk 2
+  ("Insert disk 2 (the story disk) and press fire", RUN/STOP back to
+  the menu); fire looks for the intro's script `si` on the disk in the
+  drive (the loader's directory cache flushed: `res_state.fast` bit 7)
+  and says "Not disk 2" when it is not there. Found, the menu answers
+  `SBR_MELEE` and COMM switches to MELEE (`main_comm.c` dispatch).
+  MELEE's mode screen adds "RUN/STOP: BACK TO THE TITLE"
+  (`game64.c` game_menu returns 1); `main_c64.c` uqm_title then asks
+  for disk 1 until its boot file `uqm64` loads, clears `g_res.u` and
+  `game_ok`, and switches to COMM, which shows the title. MELEE64's
+  own disk and programs are unchanged byte for byte (`melee.prg`,
+  `battle.prg`, `melee64.prg`, `melee64.d64`, `res.bin`, `drive.bin`).
+  - Checks: `test_sbui` (the title on the host: disk 1 refused, "Not
+    disk 2", back, a new game; with `si` there, `SBR_MELEE`);
+    `make vice-melee` (`tools/vicemelee.py`): the title, Super Melee,
+    the prompt; disk 2 attached, fire: MELEE from COMM; CPU vs CPU
+    (`game64.c` melee_script, a test's keys): MELEE64's BATTLE from
+    disk 2, its frames counting (`SHOT_melee.png`); cut short to MELEE;
+    disk 1 attached, RUN/STOP: COMM's title, no game. 16 s with warp.
 - **New game:** name the captain and the flagship (`outfit.c`
   `onNamingDone`), then the intro (§7.15), then the start state from
   `InitGameStructures`: Sol, near Pluto, 17 Feb 2155.
@@ -1187,7 +1214,8 @@ reductions and how it is checked.
     free, six saves of up to 4 blocks and the list. After the menu
     sounds and the names' editor (the ship's menu's overlay, 4 blocks
     more): 24 free, six saves of 3 blocks (`test_save`'s real games: at
-    most 576 bytes) and the list take 19.
+    most 576 bytes) and the list take 19. With the title's Super Melee
+    (§7.1; its disk check in the same overlay): 23 free.
   - **The sound effects** (2026-12-27; `music_c64.s` MUS_SFX): a
     program's effects on voice 3, which the tune gives up while one
     plays (`_mus_hold`, as the battle's). An effect is 6 bytes of the
@@ -2278,7 +2306,8 @@ situation, in `test_ship` and, for the Portal Spawner, on the C64):**
   starts at once, as UQM's: the names came on 2026-12-27, in the ship's
   menu's Settings, §7.14); the intro and ending slides (Phase 9);
   SuperMelee from the
-  title (the MELEE program is on MELEE64's disk); the save disk apart
+  title (the MELEE program is on MELEE64's disk; it came on 2026-12-27,
+  from the story disk, §7.1); the save disk apart
   from the game's; a VICE run of the menu from SOLARSYS and ORBIT (the
   same calls as their conversations, which `vice-trip` and `vice-camp`
   check).
@@ -2350,7 +2379,8 @@ host, the last battle won on the C64 and on to the end's title):**
   report banks and the credits the rest of what Phase 9 added); the
   story disk (`uqm64s.d81`, "uqm64 story") holds the two scripts and
   the 12 pictures in 232 blocks, 2,928 free, room for the
-  presentations' music.
+  presentations' music. (SuperMelee came there on 2026-12-27, §7.1:
+  2,198 free.)
 - **Not yet:** the presentations' music (came with §7.16); a single
   continuous
   playthrough on the C64 (the steps between a new game and the

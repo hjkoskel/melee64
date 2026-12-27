@@ -1293,6 +1293,13 @@ static void device_effect (void)
 
 static void dispatch (ph_u8 r)
 {
+    if (r == SBR_MELEE)
+    {                               /* SuperMelee, from disk 2 */
+        g_res.melee_ok = 0;
+        g_res.next = PRG_ID_MELEE;
+        g_res.prev = PRG_ID_COMM;
+        res_switch ();
+    }
     if (r == SBR_NEW)
         new_game ();
     if (r == SBR_LOADED)

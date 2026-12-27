@@ -1,6 +1,6 @@
 /*
  *  menuovl64.c - the ship's menu, the COMM program's overlay "mn"
- *  (C64FULLUQMPORT.md §7.12, §7.14, §7.15): devices, cargo, roster,
+ *  (C64FULLUQMPORT.md §7.1, §7.12, §7.14, §7.15): devices, cargo, roster,
  *  saving and loading, quitting; the title's menu (a new game, a saved
  *  one) and the game's end.  UQM's devices.c, cargo.c and roster.c
  *  screens, gameopt.c's save and load, restart.c's menu, in COMM's text
@@ -717,9 +717,43 @@ static ph_u8 load_game (void)
 
 /* --- the title, the end -------------------------------------------------- */
 
+/* SuperMelee (UQM's title menu): disk 2, the story disk, in the drive
+ * (MELEE, its BATTLE and its ships are there: C64FULLUQMPORT.md section
+ * 7.1); its intro's script "si" the sign.  1: there; 0: RUN/STOP */
+static ph_u8 melee_disk (void)
+{
+    ph_u8 j;
+
+    sb_screen ("Super Melee");
+    center (9, "Insert disk 2 (the story disk)", C_WHITE);
+    center (11, "and press fire.", C_GREY);
+    sb_help ("Fire: go on", "RUN/STOP: back");
+    VIC[0x11] = 0x1B;
+    for (;;)
+    {
+        j = sb_key ();
+        if (j & IN_BACK)
+            return 0;
+        if (!(j & IN_FIRE))
+            continue;
+#ifdef SB_HOST
+        j = sb_host_load ("si", LOAD_BUF);
+#else
+        if (g_res.fast)
+            g_res.fast |= 0x80;     /* (another disk: game/drive.s) */
+        j = disk_load ("si", (ph_u16) LOAD_BUF);
+#endif
+        if (!j)
+            return 1;
+        sb_message ("Not disk 2");
+        SB_SFX (SFX_NO);
+    }
+}
+
 static ph_u8 title (void)
 {
-    static const char *const item[2] = { "New Game", "Load Game" };
+    static const char *const item[3] =
+        { "New Game", "Load Game", "Super Melee" };
     ph_u8 sel = 0;
 
     for (;;)
@@ -731,11 +765,13 @@ static ph_u8 title (void)
         center (8, "for the Commodore 64", C_GREY);
         comm_rule (10);
         sb_help ("Up/Down: choose   Fire: select", 0);
-        sel = choose (item, 2, 13, sel);
+        sel = choose (item, 3, 13, sel);
         if (sel == 0)
             return SBR_NEW;
         if (sel == 1 && load_game ())
             return SBR_LOADED;
+        if (sel == 2 && melee_disk ())
+            return SBR_MELEE;
         sel = sel == 0xFF ? 0 : sel;
     }
 }

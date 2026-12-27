@@ -385,6 +385,17 @@ melee.prg: $(MELEE_SRC) $(GAME_HDR) prg.cfg
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ melee.map $(RES_BASE)
 
+# UQM64's SuperMelee (C64FULLUQMPORT.md section 7.1): MELEE's menu with
+# a way back to the title (UQM_MELEE), on disk 2 (uqm64s.d81) with
+# MELEE64's BATTLE, both packed for UQM64's resident block (lzb)
+melee_u.prg: $(MELEE_SRC) game/disk_c64.s $(GAME_HDR) prg.cfg
+	$(CL65) $(PRG_FLAGS) -DPRG_MELEE -DUQM_MELEE --asm-define NO_BATTLE \
+	    --asm-define RESIDENT -m melee_u.map -Ln melee_u.lbl -o $@ \
+	    $(MELEE_SRC) game/disk_c64.s
+	@$(PYTHON) tools/prginfo.py $@ melee_u.map $(RES_BASE)
+battle_u.pk: battle.prg tools/pack.py tools/lzb.py
+	$(PYTHON) tools/pack.py --stream $(RES_BASE) --hi --ent --lzb $< $@
+
 battle.prg: $(BATTLE_SRC) $(GAME_HDR) prg.cfg
 	$(CL65) $(PRG_FLAGS) -DPRG_BATTLE --asm-define RESIDENT -m battle.map \
 	    -Ln battle.lbl \
@@ -916,6 +927,11 @@ vice-camp: uqm64_v.d81 test_starbase
 # HYPER's menu, the Portal Spawner used (tools/vicesave.py)
 vice-save: uqm64.d81 test_save
 	$(PYTHON) tools/vicesave.py uqm64.d81 comm.lbl hyper.lbl save.png
+# SuperMelee from the title (tools/vicemelee.py): disk 2 asked for, MELEE
+# and a CPU battle from it, back to the title on disk 1
+vice-melee: uqm64.d81 uqm64s.d81
+	$(PYTHON) tools/vicemelee.py uqm64.d81 uqm64s.d81 comm.lbl \
+	    melee_u.lbl battle.lbl
 # COMM's reports and the end (tools/viceend.py): Phase 9
 vice-end: uqm64.d81 test_save
 	$(PYTHON) tools/viceend.py uqm64.d81 comm.lbl end.png
@@ -1373,11 +1389,22 @@ sids: uqmmusic/stamp game/music_c64.s
 slides:
 	$(PYTHON) tools/mkslides.py $(UQM_DIR)/content/base data/slides \
 	    data/slides64.h
-# the story disk: the presentations (SLIDES asks for it)
-uqm64s.d81: $(wildcard data/slides/s*)
+# the story disk: the presentations (SLIDES asks for it), and SuperMelee
+# (the title asks for it): MELEE (melee_u), MELEE64's BATTLE with its
+# ships, race overlays (ovl/) and loading pictures (data/pics)
+uqm64s.d81: $(wildcard data/slides/s*) melee_u.pk battle_u.pk ovl \
+            $(wildcard data/pics/p??)
 	c1541 -format "uqm64 story,u7" d81 $@ >/dev/null
 	for f in data/slides/s*; do \
 	    c1541 $@ -write $$f $$(basename $$f) >/dev/null; done
+	c1541 $@ -write melee_u.pk melee -write battle_u.pk battle >/dev/null
+	for f in data/ships/s*.spr; do \
+	    c1541 $@ -write $$f $$(basename $$f .spr) >/dev/null; done
+	for f in data/digi/d?? data/digi/e?? data/pics/p??; do \
+	    c1541 $@ -write $$f $$(basename $$f) >/dev/null; done
+	for f in ovl/R??A ovl/R??B; do \
+	    c1541 $@ -write $$f \
+	    $$(basename $$f | tr '[:upper:]' '[:lower:]') >/dev/null; done
 	c1541 $@ -list 2>/dev/null | tail -1
 	$(PYTHON) tools/chkhash.py $@ >/dev/null
 
@@ -1463,6 +1490,8 @@ clean:
 	rm -f res.bin resuqm.bin res.o drive.bin drive81.bin boot.prg bootp.prg melee.prg battle.prg melee.pk battle.pk battlec.prg battlec.pk \
 	      melee.map melee.lbl battle.map battle.lbl battlec.map battlec.lbl melee_t.* battle_t.* \
 	      melee64_switch.d64 vice_switch.png
+	rm -f melee_u.prg melee_u.pk melee_u.map melee_u.lbl battle_u.pk \
+	      uqm64_ml.d81 uqm64s_ml.d81 SHOT_melee.png SHOT_melee_fail.png
 	rm -f starmap.prg starmap_t.prg starmap.pk starmap_t.pk starmap.map \
 	      starmap.lbl starmap_t.map starmap_t.lbl uqmboot.prg uqmbootp.prg \
 	      starmap_p.* uqm64.d81 uqm64_v.d81 uqm64_t.d81 uqm64_p.d81 test_starmap evport evuqm ev_*.bin \
