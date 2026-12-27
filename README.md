@@ -1,16 +1,118 @@
-# MELEE64
+# MELEE64 and UQM64
 
-A port of **SuperMelee**, the ship-versus-ship battle mode of
-[The Ur-Quan Masters](https://sourceforge.net/projects/sc2/) (the open
-source release of Star Control II), to the **Commodore 64** (PAL).
+Ports of [The Ur-Quan Masters](https://sourceforge.net/projects/sc2/)
+(the open source release of Star Control II) to the **Commodore 64**
+(PAL):
+
+- **UQM64**: the whole adventure (hyperspace, solar systems, planets
+  and the lander, the starbase, conversations, campaign battles, the
+  intro and the ending, saved games) and SuperMelee, on two 1581 disk
+  images. Work in progress: see [`C64FULLUQMPORT.md`](C64FULLUQMPORT.md).
+- **MELEE64**: SuperMelee alone, on one 1541 disk image (below).
 
 Made by **Henri Koskela**, based on The Ur-Quan Masters (UQM) by Toys for
-Bob, Inc. and the UQM team: the battle physics, the ships' rules, weapons
-and specials, the computer player's ideas, the graphics, sounds and
-music all come from UQM's code and content, rewritten and converted for
-the C64.
+Bob, Inc. and the UQM team: the game's rules, the battle physics, the
+ships, the computer player's ideas, the dialogue, the graphics, sounds
+and music all come from UQM's code and content, rewritten and converted
+for the C64.
 
-## Play
+## UQM64: compile and run in VICE
+
+### What you need
+
+- [cc65](https://cc65.github.io/) 2.18 (`cl65`, `ld65`, `ca65`)
+- GNU make, a host C compiler (gcc or clang: the build compiles host
+  tools and runs UQM's dialogue scripts on the host to extract the
+  texts), Python 3, git
+- [VICE](https://vice-emu.sourceforge.io/) 3.x: `c1541` writes the disk
+  images, `x64sc` runs the game (tested with VICE 3.10)
+- The UQM source tree, cloned into `uqm/` next to `c64/` (git ignores
+  it). The dialogue scripts, texts and music are read from it at build
+  time:
+
+      git clone https://github.com/davidben/uqm uqm
+
+  (tested with its commit `26c96cd`, UQM 0.7.0).
+
+The converted graphics, portraits, pictures and sounds in `c64/data/` are
+committed, so the build needs neither Pillow nor the picture converter.
+
+### Build
+
+From `c64/`:
+
+    make uqm64.d81 uqm64s.d81
+
+This builds every program and writes two disk images:
+
+| Image | Disk | What is on it |
+|---|---|---|
+| `uqm64.d81` | disk 1, the game disk | the boot file, all the game's programs, the dialogue, the ships, your saved games |
+| `uqm64s.d81` | disk 2, the story disk | the intro and ending pictures, SuperMelee with its ships |
+
+A first build from a fresh clone takes about 3–4 minutes. `make test`
+runs the host tests (the game's rules, saving and loading, the menus,
+the lander and more).
+
+### Run
+
+    make run-uqm64
+
+which is the same as
+
+    x64sc -pal -drive8type 1581 -autostart uqm64.d81
+
+- **PAL only**, and the drive must be a **1581** (D81 images). Keep
+  VICE's true drive emulation on (the default): the game's fast loader
+  runs in the drive. **Alt+W** toggles warp mode, handy while loading.
+- **Disk 2.** The game asks for it before the intro of a new game,
+  before the ending, and for Super Melee on the title ("Insert disk 2
+  (the story disk)"). Press **Alt+8**, choose `uqm64s.d81`, then press
+  fire. When it asks for disk 1 again, attach `uqm64.d81` the same way.
+  (RUN/STOP skips the intro if you would rather not swap.)
+- **Saved games** are written to `uqm64.d81` itself (6 slots), so
+  `make uqm64.d81` again erases them: to keep a game, play from a copy
+  of the image.
+- On a real C64 it would need a 1581 drive (the fast loader runs in
+  the drive): `LOAD"*",8` and `RUN`. So far it is tested in VICE only.
+
+### Controls
+
+A joystick in **port 2** and the keyboard. In VICE, pick the host
+joystick or a keyset for port 2 in the settings' input devices
+(**Alt+J** swaps ports 1 and 2, **Alt+Shift+J** turns the keyset
+joystick on and off). VICE maps the C64's **RUN/STOP** to **Esc** on a
+PC keyboard.
+
+| Where | Controls |
+|---|---|
+| Menus | up / down (or cursor keys), fire (or RETURN) chooses, RUN/STOP goes back |
+| Hyperspace | left / right turn, up thrusts, **fire** opens the star map, **M** the ship's menu |
+| Star map | the stick moves the cursor, fire sets (or clears) the autopilot's target, Z / X zoom, RUN/STOP goes back |
+| Solar system | left / right turn, up thrusts; fly into a planet to orbit it; **fire** opens the ship's menu |
+| Orbit | left / right pick an item, fire chooses it, **M** the ship's menu |
+| Lander | left / right turn, up thrusts, fire shoots, RETURN takes off |
+| Conversations | up / down pick a reply, fire says it |
+| Battles | left / right turn, up thrusts, fire uses the weapon, down the special |
+
+The ship's menu has Devices, Cargo, Roster, Save Game, Load Game,
+Settings (the captain's and the ship's names) and Quit Game.
+
+### Checks in VICE
+
+Besides `make test`, targets such as `make vice-slice` (a new game to
+the starbase and hyperspace), `vice-trip`, `vice-camp`, `vice-save`,
+`vice-melee` and `vice-slides` run the C64 programs headless in VICE
+(warp, a remote monitor on port 6512), many of them against the host
+build.
+They take from 15 s to a few minutes each.
+
+## MELEE64: SuperMelee alone
+
+A port of **SuperMelee**, the ship-versus-ship battle mode, on one 1541
+disk image.
+
+### Play
 
 Download [`c64/melee64.d64`](c64/melee64.d64) and start it in a C64
 emulator, for example [VICE](https://vice-emu.sourceforge.io/):
@@ -57,7 +159,7 @@ VICE as a stock PAL C64, not yet on real hardware.
 - **Sound**: SID effects, a digitized sound per race (6581 and 8580),
   UQM's battle music and each race's victory ditty.
 
-## Build
+### Build
 
 Needs [cc65](https://cc65.github.io/) (2.18), Python 3, a C compiler for
 the host tests, and VICE (its `c1541` writes the disk image; `x64sc` runs
@@ -81,34 +183,39 @@ speed work, verification and open work.
 
 ## Layout
 
-    c64/game/        the game (C89 for cc65, speed-critical parts in
-                     6502 assembler), races in c64/game/races/
-    c64/data/        generated data (graphics, music, sounds, pictures)
-    c64/tools/       converters, packer, disk and check scripts
-    c64/dittys/,     UQM's music modules (victory ditties, battle music)
+    c64/game/          the game (C89 for cc65, speed-critical parts in
+                       6502 assembler), races in c64/game/races/; one
+                       main_*.c per UQM64 program (HYPER, SOLARSYS,
+                       ORBIT, LANDER, COMM, STARMAP, SLIDES, ...)
+    c64/data/          generated data (graphics, music, sounds,
+                       pictures, portraits, the intro's slides)
+    c64/tools/         converters, packer, disk and check scripts
+    c64/dittys/,       UQM's music modules (victory ditties, battle music)
     c64/rawmusic/
-    c64/melee64.d64  the ready disk image
-    melee64port.md   design and status document
+    c64/melee64.d64    MELEE64's ready disk image
+    uqm/               UQM's source tree (cloned by you; ignored by git)
+    C64FULLUQMPORT.md  UQM64's plan, design and status document
+    melee64port.md     MELEE64's design and status document
 
 ## Licence
 
-MELEE64 uses the same licences as The Ur-Quan Masters (see
+MELEE64 and UQM64 use the same licences as The Ur-Quan Masters (see
 [`COPYING`](COPYING), which includes UQM's own `COPYING` in full):
 
 - **Code**: GNU General Public License, version 2 or (at your option)
-  any later version.  This covers MELEE64's own code and the code ported
-  from UQM.
+  any later version.  This covers MELEE64's and UQM64's own code and
+  the code ported from UQM.
 - **Content** taken and converted from UQM (graphics, sounds, music,
-  ditties): copyright (C) 1992, 1993, 2002 Toys for Bob, Inc. or their
+  ditties, portraits, pictures, the dialogue's text): copyright (C) 1992, 1993, 2002 Toys for Bob, Inc. or their
   respective creators, under **Creative Commons
   Attribution-NonCommercial-ShareAlike 2.5**: it may not be used
   commercially.
 - **Documentation**: Creative Commons Attribution 2.0.
 
-Copyright (C) 2026 Henri Koskela, for MELEE64.  The Ur-Quan Masters:
-Copyright (C) 1992, 2002 Toys for Bob, Inc.  Star Control is a trademark
-of its respective owner; MELEE64 is a non-commercial fan port and is not
-affiliated with or endorsed by its owners.
+Copyright (C) 2026 Henri Koskela, for MELEE64 and UQM64.  The Ur-Quan
+Masters: Copyright (C) 1992, 2002 Toys for Bob, Inc.  Star Control is a
+trademark of its respective owner; MELEE64 and UQM64 are non-commercial
+fan ports and are not affiliated with or endorsed by its owners.
 
 `c64/rawmusic/maru.sid` is a C64 conversion of "SC2 Maru Combat 1" by
 Maruku (Megawatts), kept as a listening reference; it is not used by the
