@@ -88,6 +88,8 @@
 /ssovl_t/
 /ssovl_trip/
 /ssovl_slice/
+# the rare game events' files (tools/mkgev.sh: gevh, gevs, on the disks)
+/gev/
 /orovl/
 /orovl_t/
 /orovl_trip/

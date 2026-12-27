@@ -74,8 +74,10 @@ const ph_u8 *hr_sprmem;
 #define P_X       3
 #define P_Y       4
 #define P_FUEL    6
-#define P_DATE    9
-#define P_AUTO    12
+#define P_CREW    9                 /* the flagship's crew */
+#define P_ESC     10                /* how many escorts */
+#define P_DATE    12
+#define P_AUTO    13
 #define P_MSG     14
 
 #define INK_TEXT  (8 | 1)           /* multicolour, white */
@@ -368,9 +370,19 @@ static void draw_date (void)
  * hyhi: loaded before the first) */
 static void draw_panel (void)
 {
+    char b[5];
+
     text_at (P_COL, P_TITLE, last_side >= 2 ? "QUASISPACE" : "HYPERSPACE",
             10, INK_LABEL);
     text_at (P_COL, P_FUEL, "FUEL", 10, INK_LABEL);
+    /* the crew and the escorts: as they are until a switch (an
+     * encounter's battle, the starbase) */
+    text_at (P_COL, P_CREW, "CREW", 5, INK_LABEL);
+    text_at (P_COL + 5, P_CREW, fmt_u (b, g_uqm.crew_enlisted, 5, 0), 5,
+            INK_TEXT);
+    text_at (P_COL, P_ESC, "ESCORTS", 7, INK_LABEL);
+    text_at (P_COL + 7, P_ESC, fmt_u (b, g_uqm.n_escorts, 3, 0), 3,
+            INK_TEXT);
     draw_coords ();
     draw_fuel (INK_TEXT);
     draw_date ();

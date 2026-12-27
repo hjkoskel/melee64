@@ -436,5 +436,13 @@ void AddInitialGameEvents (void);
 void EventHandler (ph_u8 selector);
 void SetRaceDest (ph_u8 which_race, ph_i16 x, ph_i16 y, ph_u8 days_left,
         ph_u8 func_index);
+/* gameevr64.c: the rarer events, which EventHandler hands on (in HYPER
+ * and SOLARSYS a file, GEV_LOAD: the program's gev_load brings it into
+ * gev_slot, gev_in then 1) */
+void gev_rare (ph_u8 selector);
+#ifdef GEV_LOAD
+extern ph_u8 gev_in;
+void gev_load (void);
+#endif
 
 #endif /* GSTATE64_H */

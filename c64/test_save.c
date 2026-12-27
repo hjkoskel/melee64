@@ -324,6 +324,22 @@ static void scenario_samatra (void)
     SET_GAME_STATE (CHMMR_BOMB_STATE, 3);
 }
 
+/* Sol's system, at its edge, as the flagship comes in from hyperspace
+ * (tools/vicegev.py) */
+static void scenario_sol (void)
+{
+    ph_u16 i;
+
+    scenario_hyper ();
+    for (i = 0; star_table[i].index != SOL_DEFINED; ++i)
+        ;
+    g_uqm.cur_star = (ph_u16) (i + 1);
+    uqm_set_star (g_uqm.cur_star);
+    g_uqm.activity = IN_INTERPLANETARY;
+    g_uqm.ip_planet = 0;
+    g_uqm.in_orbit = 0;
+}
+
 static int write_scenario (const char *what, const char *save,
         const char *index)
 {
@@ -334,6 +350,11 @@ static int write_scenario (const char *what, const char *save,
     if (!strcmp (what, "samatra"))
     {
         scenario_samatra ();
+        prg = PRG_ID_SOLARSYS;
+    }
+    else if (!strcmp (what, "sol"))
+    {
+        scenario_sol ();
         prg = PRG_ID_SOLARSYS;
     }
     else if (!strcmp (what, "hyper"))

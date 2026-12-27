@@ -40,6 +40,23 @@ extern volatile unsigned char frame_count;  /* irq_c64.s */
 void irq_install (void);
 unsigned char in_keys (void);               /* keys_c64.s */
 
+#ifdef GEV_LOAD
+ph_u8 __fastcall__ disk_load (const char *name, ph_u16 addr);
+
+/* the rare game events' file (gameev64.c), when one falls due: into the
+ * bitmap after the loader's save (gev_c64.s), the screen blank; the
+ * view is drawn anew after (main) */
+void
+gev_load (void)
+{
+    *(volatile unsigned char *) 0xD011 &= (unsigned char) ~0x10;
+    while (disk_load ("gevs", 0) != 0)
+        VIC_BORDER = 2;
+    VIC_BORDER = 0;
+    gev_in = 1;
+}
+#endif
+
 #ifdef SS_RCHK
 #define CIA2 ((volatile unsigned char *) 0xDD00)
 
@@ -333,7 +350,18 @@ main (void)
             ss_end ();
             go (PRG_ID_HYPER);
         }
-        ssr_frame ();
+#ifdef GEV_LOAD
+        if (gev_in)                 /* the rare events' file took the */
+            ssr_invalidate ();      /* bitmap: the view anew */
+#endif
+        ssr_frame ();               /* (main's one call: vicecamp.py) */
+#ifdef GEV_LOAD
+        if (gev_in)
+        {
+            gev_in = 0;
+            *(volatile unsigned char *) 0xD011 |= 0x10;
+        }
+#endif
     }
 #endif
     return 0;

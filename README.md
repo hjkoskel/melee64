@@ -103,11 +103,14 @@ PC keyboard.
 The ship's menu has Devices, Cargo, Roster, Save Game, Load Game,
 Settings (the captain's and the ship's names) and Quit Game.
 
+In hyperspace and in a solar system, the panel on the right shows where
+you are, the fuel, the flagship's crew and how many escorts fly with it.
+
 ### Checks in VICE
 
 Besides `make test`, targets such as `make vice-slice` (a new game to
 the starbase and hyperspace), `vice-trip`, `vice-camp`, `vice-save`,
-`vice-melee` and `vice-slides` run the C64 programs headless in VICE
+`vice-melee`, `vice-slides` and `vice-gev` run the C64 programs headless in VICE
 (warp, a remote monitor on port 6512), many of them against the host
 build.
 They take from 15 s to a few minutes each.

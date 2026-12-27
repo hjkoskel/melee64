@@ -599,6 +599,18 @@ reductions and how it is checked.
   the program goes on as it was (ORBIT: no encounter, as back from the
   lander). Scan and Starmap stay where they were (ORBIT's scan menu,
   HYPER's fire).
+- **As built (2026-12-27): the ship's lines.** HYPER's panel (10
+  columns of its 3x5 font) shows CREW (the flagship's, `crew_enlisted`)
+  and ESCORTS (how many ships fly with it) under FUEL; the date moved
+  down to row 12, AUTOPILOT to 13 (`hyrender64.c` draw_panel).
+  SOLARSYS's bitmap panel shows "Fuel" (to the hundredth, as HYPER's),
+  "Crew" and "Escorts" under the planet's line (`ipdraw64.c`
+  SHIP_LINES; its test build, SS_RCHK, has no room for them). Both are
+  drawn as the program starts or draws its view again: the crew and
+  the escorts change only in other programs (a battle, the starbase).
+  Totals only, no line per ship (the choice made: the layout kept). The
+  room came from the rare game events, now a file each program loads
+  when one falls due (§7.13, and §7.16 "HYPER and SOLARSYS").
 
 ### 7.3 Hyperspace
 
@@ -1013,6 +1025,9 @@ reductions and how it is checked.
 - **Events:** `gameev.c` (Arilou portal, race growth, Kohr-Ah genocide,
   Pkunk, Thraddash, Ilwrath, Utwig/Supox and Mycon missions) is ported
   exactly. Fleet strengths and positions follow UQM day for day.
+  HYPER and SOLARSYS keep only the daily events (`gameev64.c`) and load
+  the rest (`gameevr64.c`) as a file when one falls due (2026-12-27,
+  §7.16 "HYPER and SOLARSYS").
 - **Oracle:** `tools/evoracle` runs UQM's own `clock.c` and `gameev.c`
   headless, from the start state and from a set of story states, and
   dumps the fleet info per day until 2160. The port's host build and a
@@ -1192,17 +1207,36 @@ reductions and how it is checked.
   - **Disk room:** the campaign's battles show no ship picture while a
     ship loads (UQM has none): `data/pics` (80 blocks, 27 files) is
     MELEE64's only. `battlec` has 671 bytes free (306 before).
-  - **HYPER and SOLARSYS: no room yet.** SOLARSYS has 41 bytes free and
-    no free RAM in its VIC bank, under the I/O or above the bitmap; its
-    start-only code is already in ENTCODE (a call-graph search finds 14
-    bytes more; the code run only before a switch is 232), and cc65's
-    `-Ors` is already its smallest. HYPER has 147 bytes free and 331 in
-    hyhi; its RAM under the I/O is all sprite frames, and its start-only
-    code is about 320 bytes. Both need about 950 bytes or more. The one
-    large block in both is the game events (`gameev64.c`, 4.6 KB; in
-    HYPER in hyhi): its daily part (`check_race_growth`, the dispatcher)
-    must stay, the missions and rare events (about 3.5 KB) could load
-    when they fall due, at the cost of a load then.
+  - **HYPER and SOLARSYS** had no room (SOLARSYS 41 bytes free, HYPER
+    147 and 331 in hyhi). As built (2026-12-27): the missions and the
+    rare events (`gameevr64.c` gev_rare: the Kohr-Ah's victory and
+    genocide, the Pkunk's, Thraddash's, Ilwrath's and Mycon's missions,
+    the Zoq-Fot-Pik's distress and death, the Shofixti's return, the
+    Utwig and Supox, the Spathi's shield, the Arilou's check on the
+    Umgah, the Yehat's rebellion; 3.6 KB) are a file each program loads
+    when one falls due (`GEV_LOAD`: `gevh`, `gevs`, 15 blocks each,
+    linked against the program's labels by `tools/mkgev.sh`, as
+    SOLARSYS's special systems are). The daily part stays
+    (`gameev64.c`: the Arilou's portal, the hyperspace encounters, the
+    races' growth, the Slylandro's), and its dispatcher hands the rest
+    on. HYPER's slot is after hyhi's code under the KERNAL, over its
+    start-only part (`gnew64.c` in HINEW: a new game, run before any
+    event; hyhi loads again each time HYPER starts); the file stays
+    there while HYPER runs. The load takes the screen (the loader's
+    save is $C000), and `hr_init` draws it again. SOLARSYS's slot is
+    its bitmap at $E300 (where its start-only code was), so each event
+    loads it again: the screen off meanwhile, the view drawn again after
+    (`ssr_invalidate`). Only the flight's clock (`GameClockTick`) runs
+    events in either program, never their start-up code. Other programs
+    keep the events linked in (COMM, STARMAP, ORBIT). `make evcheck`
+    still matches UQM every day; `make vice-gev` (`tools/vicegev.py`)
+    makes the Yehat's rebellion fall due in each program's flight
+    (`test_save -w hyper`, `-w sol`) and checks its result and the
+    screen. Free now: SOLARSYS 2,997 bytes (the panel's lines took
+    300), HYPER 140 and 3,664 under the KERNAL after hyhi (3,712 of
+    them the slot); ORBIT 13, COMM 90 (the dispatcher's call). The
+    game's disk: 12 blocks free (23 before: the two files 30 blocks,
+    the programs 19 fewer).
   - **The saved games' room:** a saved game was 10 blocks (6 slots and
     `uqmsaves`: 61 blocks), on the game's disk, which was down to 12
     blocks free (17 after the portraits, 87 with the battles' pictures
@@ -1240,9 +1274,9 @@ reductions and how it is checked.
       sb_key) and in the conversation's replies (`comm_choose`); a
       failure when the starbase refuses (`sbovl64.c` refused).
       `make vice-save` counts them (`sfx_n`): one a key.
-    - **Not:** ORBIT (25 bytes free: the scan's sounds), HYPER and
-      SOLARSYS (no room, as for their music), the lander's samples as
-      digis.
+    - **Not:** ORBIT (13 bytes free: the scan's sounds), HYPER and
+      SOLARSYS (no room then, as for their music; SOLARSYS has room
+      now, above), the lander's samples as digis.
 
 ## 8. Data tools (new, in `c64/tools/`)
 

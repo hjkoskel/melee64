@@ -27,9 +27,13 @@
 
 /* the program's own files (hyper.cfg), both to $E000: the sprites and
  * the font (hr_setup copies them into the VIC's bank), then the code
- * and data run there.  PETSCII names: before the ASCII charmap. */
+ * and data run there; the rare game events' (gameev64.c GEV_LOAD), to
+ * its slot.  PETSCII names: before the ASCII charmap. */
 static const char nm_spr[] = "hyspr";
 static const char nm_hi[] = "hyhi";
+#ifdef GEV_LOAD
+static const char nm_gev[] = "gevh";
+#endif
 
 /* the messages are ASCII, as the panel's font: cc65 would make the
  * literals PETSCII */
@@ -299,6 +303,19 @@ load (const char *name)
     *(volatile unsigned char *) 0xD020 = 0;
 }
 
+#ifdef GEV_LOAD
+/* the rare game events' file (gameev64.c), when one falls due: into
+ * its slot after the code under the KERNAL, where it stays; the
+ * loader's save takes the screen (hr_init after: main) */
+void
+gev_load (void)
+{
+    hr_off ();
+    load (nm_gev);
+    gev_in = 2;
+}
+#endif
+
 #ifndef HY_RCHK
 /* comm.c RaceCommunication: the first encounter's ships to COMM, the
  * conversation, maybe the battle */
@@ -462,6 +479,13 @@ main (void)
         fire_was = (unsigned char) (joy & IN_FIRE);
 
         ev = hy_step (inp);
+#ifdef GEV_LOAD
+        if (gev_in == 2)
+        {
+            gev_in = 1;             /* (the screen anew: gev_load) */
+            hr_init ();
+        }
+#endif
         if (ev & HE_MENU)
         {
             hy_save ();

@@ -122,6 +122,39 @@ panel_line (ph_u8 y, const char *s, ph_u8 fg)
     bm_text (SSR_PANEL_X + 2, y, s, fg, 0);
 }
 
+/* SHIP_LINES: SOLARSYS's panel shows the ship's fuel, crew and escorts
+ * (its test build, SS_RCHK, has no room) */
+#if defined (PRG_SOLARSYS) && !defined (SS_RCHK)
+#define SHIP_LINES
+#endif
+
+#ifdef SHIP_LINES
+/* v in decimal at p (frac 1: tenths, as the stars' coordinates, its last
+ * digit after a point); its end */
+static char *
+put_dec (char *p, ph_u16 v, ph_u8 frac)
+{
+    char d[6];
+    ph_u8 n = 0;
+
+    do
+    {
+        d[n++] = (char) ('0' + v % 10);
+        v = (ph_u16) (v / 10);
+    } while (v || n <= frac);
+    while (n > frac)
+        *p++ = d[--n];
+    if (frac)
+    {
+        *p++ = '.';
+        *p++ = d[0];
+    }
+    *p = 0;
+    return p;
+}
+
+#define put_tenths(p, v) put_dec (p, v, 1)
+#else
 static char *
 put_tenths (char *p, ph_u16 v)
 {
@@ -141,6 +174,55 @@ put_tenths (char *p, ph_u16 v)
     *p = 0;
     return p;
 }
+
+#endif
+
+#ifdef SHIP_LINES
+/* the ship's lines: a label of 8, ship_v, ship_tail */
+static char ship_buf[16], ship_tail[4];
+static ph_u16 ship_v;
+
+static void
+ship_line (ph_u8 y, const char *label)
+{
+    memcpy (ship_buf, label, 8);
+    strcpy (put_dec (ship_buf + 8, ship_v, 0), ship_tail);
+    panel_line (y, ship_buf, C_WHITE);
+}
+
+/* the ship: its fuel (as HYPER's, to the hundredth), the crew, how many
+ * escorts (all as they are until a switch) */
+static void
+ship_lines (void)
+{
+    static ph_u32 f;
+    static ph_u8 h, t;
+
+    /* (f / FUEL_TANK_SCALE, f % FUEL_TANK_SCALE: by subtraction, without
+     * the runtime's 32-bit division) */
+    f = g_uqm.fuel;
+    for (ship_v = 0; f >= 100u * FUEL_TANK_SCALE; ship_v += 100)
+        f -= 100u * FUEL_TANK_SCALE;
+    for (h = (ph_u8) (ph_u16) f, t = (ph_u8) ((ph_u16) f >> 8); t || h >= 100; )
+    {
+        if (h < 100)
+            --t;
+        h -= 100;
+        ++ship_v;
+    }
+    for (t = '0'; h >= 10; h -= 10)
+        ++t;
+    ship_tail[0] = '.';
+    ship_tail[1] = (char) t;
+    ship_tail[2] = (char) ('0' + h);
+    ship_line (80, "Fuel    ");
+    ship_tail[0] = 0;
+    ship_v = g_uqm.crew_enlisted;
+    ship_line (90, "Crew    ");
+    ship_v = g_uqm.n_escorts;
+    ship_line (100, "Escorts ");
+}
+#endif
 
 void
 ip_panel (ph_u8 planet)
@@ -181,4 +263,7 @@ ip_panel (ph_u8 planet)
         }
         panel_line (60, buf, C_LTGREEN);
     }
+#ifdef SHIP_LINES
+    ship_lines ();
+#endif
 }

@@ -465,7 +465,8 @@ UQM_DIR     = ../uqm
 UQM_ASM     = game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
               game/music_c64.s game/keys_c64.s game/kbd_c64.s game/bm_c64.s \
               game/rand_c64.s game/sqrt_c64.s
-GSTATE_SRC  = game/gstate64.c game/gnew64.c game/clock64.c game/gameev64.c
+GSTATE_SRC  = game/gstate64.c game/gnew64.c game/clock64.c game/gameev64.c \
+              game/gameevr64.c
 # the solar systems' generators (tools/sysoracle checks them)
 SYS_SRC     = game/sysgen64.c game/sysspec64.c game/plan64.c game/grp64.c
 UQM_DATA    = data/state64.h data/stars64.h data/fleet64.h data/tiny64.h \
@@ -531,14 +532,31 @@ SS_RAND     = --asm-define RAND_FAST --asm-define RAND_SHIFT
 SS_OVL_DEP  = game/sysspec64.c game/sysgen64.h game/ssovl_c64.s ssovl.cfg \
               tools/mkssovl.sh tools/mksyms.py
 
-solarsys.prg: $(SOLARSYS_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg
+# The rare game events (game/gameevr64.c: the missions, the Kohr-Ah's
+# frenzy, ...) in HYPER and SOLARSYS: a file loaded into a slot when one
+# falls due (gameev64.c GEV_LOAD, tools/mkgev.sh), which leaves the
+# programs room.  HYPER's slot: after its code under the KERNAL (hyper.cfg
+# GEVSLOT, GEV_HY_SIZE bytes); SOLARSYS's: its bitmap after the loader's
+# save, which it draws anew after.  The checks' builds (hyper_t,
+# solarsys_t) keep them linked.
+GEV_HY_SIZE  = 0x0E80
+GEV_HY_FLAGS = -DGEV_LOAD --asm-define GEV_SIZE=$(GEV_HY_SIZE)
+GEV_SS_SIZE  = 0x1C40
+GEV_SS_FLAGS = -DGEV_LOAD --asm-define GEV_SLOT=0xE300
+GEV_DEP      = game/gameevr64.c game/gevovl_c64.s ssovl.cfg tools/mkgev.sh \
+               tools/mksyms.py
+# SOLARSYS's sources with the slot instead of the events
+GEV_SS_SRC   = $(filter-out game/gameevr64.c,$(SOLARSYS_SRC)) game/gev_c64.s
+solarsys.prg: $(GEV_SS_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg
 	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN $(SS_ASFLAGS) $(SS_RAND) $(SS_IOFLAGS) \
-	    -m solarsys.map -Ln solarsys.lbl -o $@ $(SOLARSYS_SRC)
+	    $(GEV_SS_FLAGS) -m solarsys.map -Ln solarsys.lbl -o $@ $(GEV_SS_SRC)
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ solarsys.map $(RES_BASE)
 # its overlays, linked against its labels
 ssovl/ssfl1: solarsys.prg $(SS_OVL_DEP)
 	sh tools/mkssovl.sh solarsys.lbl ssovl ssfl 0xC800 0x300 $(SS_FLAGS)
+gev/gevs: solarsys.prg $(GEV_DEP)
+	sh tools/mkgev.sh solarsys.lbl $@ $(GEV_SS_SIZE) $(SS_FLAGS)
 
 # the flight check (SS_RCHK: game/sstest64.c instead of the player;
 # SS_NO_EVENTS: the game's events do nothing, as test_solarsys's: they
@@ -729,7 +747,7 @@ lndspr.prg: data/lndspr.bin
 # there).  NO_BATTLE: no digitized sounds; RESIDENT: the resident
 # block's loader (disk_c64.s); DISK_SAVE: the loader's save area is the
 # blank screen ($C400 holds sprites)
-HYPER_HI    = game/gameev64.c game/gstate64.c game/gnew64.c
+HYPER_HI    = game/gameev64.c game/gameevr64.c game/gstate64.c game/gnew64.c
 # (the campaign's battles: not in the checks, HY_RCHK)
 HY_CAMP     = game/campcall64.c game/campadd64.c
 HYPER_SRC   = game/main_hyper.c game/hyper64.c game/hyrender64.c \
@@ -746,12 +764,17 @@ HYPER_FLAGS = -t c64 -C hyper.cfg -Ors -I. -DPRG_HYPER -DPH_C \
               --asm-define RESIDENT --asm-define RAND_HI \
               --asm-define DISK_SAVE=0xC000
 
+gev/gevh: hyper.prg $(GEV_DEP)
+	sh tools/mkgev.sh hyper.lbl $@ $(GEV_HY_SIZE) -DPRG_HYPER -DPH_C
+
 # $(1): the program, $(2): extra C flags, $(3): extra sources
 define hyper_link
 	@rm -f hyhi_*.o
-	for f in $(HYPER_HI); do \
-	    $(CL65) $(HYPER_FLAGS) $(2) --code-name HICODE \
-	        --rodata-name HIRODATA -c -o hyhi_$$(basename $$f .c).o $$f \
+	for f in $(if $(findstring GEV_LOAD,$(2)),$(filter-out game/gameevr64.c,$(HYPER_HI)),$(HYPER_HI)); do \
+	    c=HICODE; r=HIRODATA; \
+	    if [ $$f = game/gnew64.c ]; then c=HINEWCODE; r=HINEWRO; fi; \
+	    $(CL65) $(HYPER_FLAGS) $(2) --code-name $$c --rodata-name $$r \
+	        -c -o hyhi_$$(basename $$f .c).o $$f \
 	        || exit 1; done
 	$(CL65) $(HYPER_FLAGS) $(2) -m $(1).map -Ln $(1).lbl -o $(1).prg \
 	    $(if $(findstring HY_RCHK,$(2)),$(filter-out $(HY_CAMP),$(HYPER_SRC)),$(HYPER_SRC)) \
@@ -764,8 +787,10 @@ define hyper_link
 	@$(PYTHON) tools/prginfo.py --hi $(1)_hi.prg
 endef
 
-hyper.prg: $(HYPER_SRC) $(HYPER_HI) $(GAME_HDR) $(HYPER_DATA) hyper.cfg
-	$(call hyper_link,hyper,,)
+# (the rare game events are a file, gev/gevh: GEV_LOAD below)
+hyper.prg: $(HYPER_SRC) $(HYPER_HI) game/gev_c64.s $(GAME_HDR) \
+           $(HYPER_DATA) hyper.cfg
+	$(call hyper_link,hyper,$(GEV_HY_FLAGS),game/gev_c64.s)
 hyper_spr.prg hyper_hi.prg: hyper.prg
 
 # the simulation check (HY_RCHK: game/hytest64.c instead of the player)
@@ -804,6 +829,7 @@ uqmborp.prg: uqmbor.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
 SS_OVLS  = $(foreach g,1 2 3 4 5 6,ssfl$(g)=ssovl/ssfl$(g))
 OR_OVLS  = $(foreach g,1 2 3 4 5 6,ssgen$(g)=orovl/ssgen$(g))
 UQM_PRGS = hyper=hyper.pk hyspr=hyper_spr.prg hyhi=hyper_hi.prg \
+           gevh=gev/gevh gevs=gev/gevs \
            starmap=starmap.pk solarsys=solarsys.pk orbit=orbit.pk \
            $(SS_OVLS) $(OR_OVLS) orbtopo=orbitovl/orbtopo \
            orbsph=orbitovl/orbsph lander=lander.pk lndtopo=lndtopo.prg \
@@ -813,7 +839,7 @@ UQM_PRGS = hyper=hyper.pk hyspr=hyper_spr.prg hyhi=hyper_hi.prg \
 # dialogue, with its scripts' overlays, commovl/, and its text, commtext/)
 # (the game boots COMM: its title, a new game or a saved one; the
 # checks' copy, uqm64_v.d81, boots HYPER: a new game at once)
-UQM_DISK_DEP = hyper.pk hyper_spr.prg hyper_hi.prg starmap.pk \
+UQM_DISK_DEP = hyper.pk hyper_spr.prg hyper_hi.prg gev/gevh gev/gevs starmap.pk \
            solarsys.pk ssovl/ssfl1 orbit.pk orovl/ssgen1 orbitovl/orbtopo \
            battlec.pk ovlc \
            comm.pk commovl/stamp commovl/sb commovl/mn commtext/stamp \
@@ -841,15 +867,17 @@ uqm64_h.d81: uqmbootp.prg hyper_t.pk hyper_t_spr.prg hyper_t_hi.prg \
 
 # the trip (vice-trip): a new game from the boot, SOLARSYS (SS_TRIP)
 # flying to the Moon by itself, ORBIT (OR_TRIP) not waiting, out of Sol
-solarsys_trip.prg: $(SOLARSYS_SRC) game/sstrip64.c $(GAME_HDR) $(SS_DATA) \
+solarsys_trip.prg: $(GEV_SS_SRC) game/sstrip64.c $(GAME_HDR) $(SS_DATA) \
                    prg.cfg
 	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN -DSS_TRIP $(SS_ASFLAGS) $(SS_RAND) $(SS_IOFLAGS) \
-	    -m solarsys_trip.map -Ln solarsys_trip.lbl -o $@ \
-	    $(filter-out $(SS_CAMP),$(SOLARSYS_SRC)) game/sstrip64.c
+	    $(GEV_SS_FLAGS) -m solarsys_trip.map -Ln solarsys_trip.lbl -o $@ \
+	    $(filter-out $(SS_CAMP),$(GEV_SS_SRC)) game/sstrip64.c
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ solarsys_trip.map $(RES_BASE)
 ssovl_trip/ssfl1: solarsys_trip.prg $(SS_OVL_DEP)
 	sh tools/mkssovl.sh solarsys_trip.lbl ssovl_trip ssfl 0xC800 0x300 $(SS_FLAGS)
+gev/gevs_trip: solarsys_trip.prg $(GEV_DEP)
+	sh tools/mkgev.sh solarsys_trip.lbl $@ $(GEV_SS_SIZE) $(SS_FLAGS) -DSS_TRIP
 orbit_trip.prg: $(ORBIT_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg
 	$(CL65) $(PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN -DOR_TRIP $(SS_ASFLAGS) $(SS_IOFLAGS) $(OR_ASFLAGS) \
 	    -m orbit_trip.map -Ln orbit_trip.lbl -o $@ $(ORBIT_SRC)
@@ -861,12 +889,13 @@ orovl_trip/ssgen1: orbit_trip.prg $(SS_OVL_DEP)
 LND_TRIP_FILES = lander_trip.pk lndtopo_trip.prg lndsp1.prg lndspr.prg
 LND_TRIP_DISK = lander=lander_trip.pk lndtopo=lndtopo_trip.prg \
                 lndsp1=lndsp1.prg lndspr=lndspr.prg
-uqm64_trip.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg \
-                solarsys_trip.pk ssovl_trip/ssfl1 orbit_trip.pk \
+uqm64_trip.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg gev/gevh \
+                solarsys_trip.pk ssovl_trip/ssfl1 gev/gevs_trip orbit_trip.pk \
                 orovl_trip/ssgen1 orbit_tripovl/orbtopo $(LND_TRIP_FILES) \
                 tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmbootp.prg hyper=hyper.pk hyspr=hyper_spr.prg \
-	    hyhi=hyper_hi.prg solarsys=solarsys_trip.pk orbit=orbit_trip.pk \
+	    hyhi=hyper_hi.prg gevh=gev/gevh gevs=gev/gevs_trip \
+	    solarsys=solarsys_trip.pk orbit=orbit_trip.pk \
 	    $(subst ssovl/,ssovl_trip/,$(SS_OVLS)) \
 	    $(subst orovl/,orovl_trip/,$(OR_OVLS)) \
 	    orbtopo=orbit_tripovl/orbtopo orbsph=orbit_tripovl/orbsph \
@@ -884,23 +913,27 @@ vice-trip-kernal: uqm64_trip.d81
 # menu: the outfit's and the shipyard's check), out of Sol, hyperspace
 # by the autopilot to Sol's neighbour, into it, out, back to Sol
 # (tools/viceslice.py)
-solarsys_slice.prg: $(SOLARSYS_SRC) game/sstrip64.c $(GAME_HDR) $(SS_DATA) \
+solarsys_slice.prg: $(GEV_SS_SRC) game/sstrip64.c $(GAME_HDR) $(SS_DATA) \
                     prg.cfg
 	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN -DSS_TRIP -DTRIP_SLICE \
-	    $(SS_ASFLAGS) $(SS_RAND) $(SS_IOFLAGS) \
+	    $(SS_ASFLAGS) $(SS_RAND) $(SS_IOFLAGS) $(GEV_SS_FLAGS) \
 	    -m solarsys_slice.map -Ln solarsys_slice.lbl -o $@ \
-	    $(filter-out $(SS_CAMP),$(SOLARSYS_SRC)) game/sstrip64.c
+	    $(filter-out $(SS_CAMP),$(GEV_SS_SRC)) game/sstrip64.c
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ solarsys_slice.map $(RES_BASE)
 ssovl_slice/ssfl1: solarsys_slice.prg $(SS_OVL_DEP)
 	sh tools/mkssovl.sh solarsys_slice.lbl ssovl_slice ssfl 0xC800 0x300 $(SS_FLAGS)
-uqm64_slice.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg \
-                 starmap.pk solarsys_slice.pk ssovl_slice/ssfl1 \
+gev/gevs_slice: solarsys_slice.prg $(GEV_DEP)
+	sh tools/mkgev.sh solarsys_slice.lbl $@ $(GEV_SS_SIZE) $(SS_FLAGS) \
+	    -DSS_TRIP -DTRIP_SLICE
+uqm64_slice.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg gev/gevh \
+                 starmap.pk solarsys_slice.pk ssovl_slice/ssfl1 gev/gevs_slice \
                  orbit_trip.pk orovl_trip/ssgen1 battlec.pk ovlc comm.pk \
                  commovl/stamp commovl/sb commovl/mn commtext/stamp $(LND_TRIP_FILES) \
                  lrep/stamp tools/mkd81.sh
 	BATTLE_OVL=ovlc sh tools/mkd81.sh $@ uqmbootp.prg hyper=hyper.pk \
 	    hyspr=hyper_spr.prg hyhi=hyper_hi.prg starmap=starmap.pk \
+	    gevh=gev/gevh gevs=gev/gevs_slice \
 	    solarsys=solarsys_slice.pk orbit=orbit_trip.pk \
 	    $(subst ssovl/,ssovl_slice/,$(SS_OVLS)) \
 	    $(subst orovl/,orovl_trip/,$(OR_OVLS)) \
@@ -941,6 +974,12 @@ vice-end: uqm64.d81 test_save
 # ORBIT's end
 vice-samatra: uqm64.d81 test_save
 	$(PYTHON) tools/vicesam.py uqm64.d81 comm.lbl battlec.lbl sam.png
+
+# the rare game events' files (tools/vicegev.py): a saved game in HYPER,
+# then one in Sol's system, the Yehat's rebellion due the next day: the
+# file loaded, the event run, the screen drawn again
+vice-gev: uqm64.d81 test_save
+	$(PYTHON) tools/vicegev.py uqm64.d81 comm.lbl hyper.lbl solarsys.lbl
 
 # the intro (tools/viceslides.py): New Game, the story disk asked for and
 # put in, the intro's pictures and subtitles, the game's disk again, HYPER
@@ -1490,6 +1529,7 @@ clean:
 	rm -f res.bin resuqm.bin res.o drive.bin drive81.bin boot.prg bootp.prg melee.prg battle.prg melee.pk battle.pk battlec.prg battlec.pk \
 	      melee.map melee.lbl battle.map battle.lbl battlec.map battlec.lbl melee_t.* battle_t.* \
 	      melee64_switch.d64 vice_switch.png
+	rm -rf gev
 	rm -f melee_u.prg melee_u.pk melee_u.map melee_u.lbl battle_u.pk \
 	      uqm64_ml.d81 uqm64s_ml.d81 SHOT_melee.png SHOT_melee_fail.png
 	rm -f starmap.prg starmap_t.prg starmap.pk starmap_t.pk starmap.map \
@@ -1519,7 +1559,7 @@ clean:
 	      melee64_fps.d64 melee64_rchk.d64 \
 	      ovl/* ovlc/* ovl_rbench1/* ovl_rbench2/* ovl_melee64_*/*
 
-.PHONY: all test prg prgs ovl d64 vice-samatra vice-slides slides vice-switch vice-switch-kernal run vice-test vice-bench vice-fps vice-rchk vice-race vice-race-rchk gfx font music digi pics clean c64check \
+.PHONY: all test prg prgs ovl d64 vice-samatra vice-gev vice-slides slides vice-switch vice-switch-kernal run vice-test vice-bench vice-fps vice-rchk vice-race vice-race-rchk gfx font music digi pics clean c64check \
         fuzz chkasm chkdata sanitize vice-pack uqm64 run-uqm64 evcheck evexpect \
         vice-ev vice-starmap vice-starmap-prof vice-hyper vice-hyper-speed \
         vice-hyper-prof         uqm-test uqm-data commwalk vice-comm \
