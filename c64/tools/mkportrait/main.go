@@ -4,10 +4,14 @@
 // converted by mc64convert's engine (YUV matching, a little smoothing and
 // saturation).
 //
-// usage: mkportrait [-cols N -rows N] IN.png OUT.raw [PREVIEW.png]
+// usage: mkportrait [-cols N -rows N] [-stretch] [-bg N] [-blur N] IN.png OUT.raw
+//        [PREVIEW.png]
 //
 // -cols, -rows: the cells (32 x 13, a portrait; the starbase's picture
-// 40 x 25, tools/mksbpic.py)
+// 40 x 25, tools/mksbpic.py).  -stretch: the whole source scaled to the
+// cells (not cropped to its aspect ratio).  -bg: the background colour
+// fixed (0-15; the starbase's ship icons share their picture's).  -blur:
+// the smoothing (15; 0 for small sprites such as the ship icons).
 //
 // OUT.raw, the picture's cells row by row (main_comm.c portrait_show
 // unpacks it to $E000 and sets it in the middle of the screen's 40
@@ -32,20 +36,22 @@ import (
 	"golang.org/x/image/draw"
 )
 
-const (
-	blur       = 15
-	saturation = 70
-)
+const saturation = 70
 
 var cols, rows int
+var stretch bool
+var bg, blur int
 
 func main() {
 	flag.IntVar(&cols, "cols", 32, "the picture's cells across")
 	flag.IntVar(&rows, "rows", 13, "the picture's cells down")
+	flag.BoolVar(&stretch, "stretch", false, "scale the whole source, no crop")
+	flag.IntVar(&bg, "bg", -1, "the background colour fixed (0-15)")
+	flag.IntVar(&blur, "blur", 15, "the smoothing (0: none, for small sprites)")
 	flag.Parse()
 	args := flag.Args()
 	if len(args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: mkportrait [-cols N -rows N] IN.png OUT.raw [PREVIEW.png]")
+		fmt.Fprintln(os.Stderr, "usage: mkportrait [-cols N -rows N] [-stretch] [-bg N] [-blur N] IN.png OUT.raw [PREVIEW.png]")
 		os.Exit(2)
 	}
 	img, err := mc.LoadImage(args[0])
@@ -59,7 +65,7 @@ func main() {
 	// about square)
 	sb := img.Bounds()
 	keep := sb.Dx() * rows * 8 / (cols * 8)
-	if keep > sb.Dy() {
+	if keep > sb.Dy() || stretch {
 		keep = sb.Dy()
 	}
 	sb.Min.Y += (sb.Dy() - keep) / 2
@@ -72,6 +78,7 @@ func main() {
 	mc.ApplyAdjustments(&r, adj)
 	opt := mc.DefaultEngineOptions()
 	opt.Matching = mc.MatchYUV
+	opt.BackgroundIndex = bg
 	bm, err := mc.Convert(r, opt)
 	if err != nil {
 		fail(err)

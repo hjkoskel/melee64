@@ -53,6 +53,9 @@ SONGS = [
 # of its parts as fit, looping: mod2sid.py convert_song's budget)
 TRIMMED = [
     ("orbit_o", "nav/orbit.mod", 268),      # ORBIT (LANDER: whole)
+    # the shipyard's, in COMM's font's RAM ($C800-$CBFF) while its
+    # bitmap shows (game/sbovl64.c yard_screen; the file ydtune)
+    ("shipyard_s", "ui/shipyard.mod", 1024),
 ]
 
 SID_CFG = """MEMORY { RAM: start = $1000, size = $8000, file = %O; }

@@ -968,8 +968,42 @@ reductions and how it is checked.
       the game disk went from 6 blocks free to 59.
     - Checks: `test_sbui` plays the menu (the answers, the wrap,
       Outfit and back, the letters and the highlight in the bitmap);
-      `tools/vicecamp.py` knows the picture by its first button's
-      colours.
+      `tools/vicecamp.py` knows the screens by COMM's `sb_scr`.
+  - **The shipyard as UQM draws it (later):** UQM's hangar
+    (`ui/shipyard-000.png`) on rows 0–21, its 12 bays each holding a
+    ship's icon or the empty bay's chevrons, each bay's crew under it,
+    the flagship's line, a line about the chosen ship and the keys
+    below (`sbovl64.c` yard_screen). The arrows move along a row of
+    bays, and up and down from the top row to the bottom row, the
+    flagship and the top again. Buying shows the race chosen in the
+    bay where the ship goes.
+    - The picture: `mkportrait -cols 40 -rows 22 -stretch` (no crop:
+      UQM's 244×155 image to the whole width) into
+      `data/portraits/shipyard.raw`, made into the file `ydpic` (12
+      blocks) by `tools/mksbpic.py` (now with `--rows` and `--under`;
+      `sbpic` is made with `--under 12 21 0 19`).
+    - The icons: `tools/mkyardicons.py` draws each fleet race's melee
+      icon on the bay's blue, 4×4 cells, at UQM's scale (the empty bay
+      is the picture's own), each by `mkportrait -stretch -bg 11
+      -blur 0` (new flags; the defaults keep the old outputs) into
+      `data/portraits/yardicons.raw`. `tools/mkydicon.py` packs the 24
+      icons each into a 168-byte slot, then the slots as one stream:
+      the file `ydicon` (9 blocks), unpacked under the I/O at $D000
+      (COMM's text-bank buffer, reloaded after the starbase anyway).
+      An icon is unpacked from its slot (`comm_unpack_io`) when its
+      bay is drawn.
+    - The text: the bitmap font is now 53 letters (punctuation too),
+      held as finished cell bytes by the code's low 6 bits (cc65's
+      PETSCII strings give the same letter for either case);
+      `bm_print` draws a line in under a frame.
+    - Music: the shipyard's tune no longer fits the overlay. It is a
+      file, `ydtune` (4 blocks, `tools/mkmusic.py`'s `shipyard_s`,
+      1 KB: 86 s of the song's 156, looping), loaded into COMM's font
+      RAM ($C800), which no text needs while the bitmap shows. Leaving
+      stops the tune and copies the font back from the character
+      ROM.
+    - `sb` is 13.6 KB of 15.8 KB, leaving 2.2 KB for the outfit's
+      picture screen. The game disk has 31 blocks free.
 
 ### 7.11 Encounters and campaign battles
 
@@ -1260,7 +1294,7 @@ reductions and how it is checked.
     starts when the conversation does (HAIL); the red alert plays to
     its end before the encounter's choice (encount.c InitEncounter);
     the starbase's menu plays `starbase`, its overlay `sb` the outfit's
-    and the shipyard's (`game/sbmus_c64.s`). A load into the slot stops
+    (`game/sbmus_c64.s`) and the shipyard's (the file `ydtune`, §7.10). A load into the slot stops
     the tune first (it may be there). 160 bytes left in COMM; the
     tunes took 72 blocks (the game's disk: 15 free). `vicecamp.py`
     looks at the music while a portrait is up (`--talk`, `--starbase`).

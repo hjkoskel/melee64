@@ -131,16 +131,17 @@ static void ratio (ph_u8 x, ph_u8 y, ph_u32 a, ph_u32 b, ph_u8 col)
     comm_print ((ph_u8) (x - strlen (buf)), y, buf, col);
 }
 
+static const char *const refusal[] =
+{
+    0, "Not enough RU", "No room", "The crew pod is manned",
+    "The tank holds fuel", "The bay holds cargo", "Nothing there",
+    "Part of the bomb"
+};
+
 static void refused (ph_u8 r)
 {
-    static const char *const why[] =
-    {
-        0, "Not enough RU", "No room", "The crew pod is manned",
-        "The tank holds fuel", "The bay holds cargo", "Nothing there",
-        "Part of the bomb"
-    };
     SB_SFX (SFX_NO);
-    sb_message (why[r]);
+    sb_message (refusal[r]);
 }
 
 /* --- outfit --------------------------------------------------------- */
@@ -371,96 +372,442 @@ static void outfit (void)
     comm_wait_release ();
 }
 
-/* --- the shipyard --------------------------------------------------- */
+/* their tunes (C64FULLUQMPORT.md section 7.16; the host's test,
+ * SB_HOST, has no sound) */
+#ifdef SB_HOST
+#define SB_TUNE(t)
+#else
+extern const unsigned char sb_outfit_tune[];
+#define SB_TUNE(t) mus_start (t)
+#endif
 
-#define HANGAR_Y 6
-#define SIS_Y    4
+/* --- the bitmap screens (the starbase's menu, the shipyard) ---------- */
 
-static ph_u8 line_y (ph_u8 which)
+/* UQM's pictures on the whole screen (COMM's multicolour bitmap at
+ * $E000, its colours at $C000; the bitmap is COMM's portrait and phrase
+ * memory, the colours its text screen, so a picture is loaded each time
+ * it comes): the files sbpic, ydpic (tools/mksbpic.py: three streams,
+ * colour RAM, colours, bitmap; the file ends at PIC_END, its trailer
+ * their addresses and the background), PIC_ROWS rows; the rows below
+ * them the screen's text.  The text: a 3 x 5 font, a letter a cell (its
+ * pixels %11, the colour RAM's; the rest %01, the background bm_bg). */
+#ifdef SB_HOST
+extern ph_u8 sb_host_bm[8000], sb_host_col[1000], sb_host_buf[];
+ph_u8 sb_host_load (const char *name, ph_u8 *dst);
+void sb_host_print (ph_u8 x, ph_u8 y, const char *s);
+extern char sb_host_text[1000];     /* (the letters drawn, for the test) */
+#define PIC_BM sb_host_bm
+#define PIC_COL sb_host_col
+#else
+ph_u8 __fastcall__ disk_load (const char *name, ph_u16 addr);
+void __fastcall__ comm_unpack (void *dst, const void *src);
+void __fastcall__ comm_unpack_io (void *dst, const void *src);
+extern const unsigned char comm_sb_tune[];  /* commmus_c64.s */
+#define PIC_BM ((ph_u8 *) 0xE000)
+#define PIC_COL ((ph_u8 *) 0xD800)
+#define PIC_END 0xFF40u             /* (COMM_TLOAD_END) */
+#endif
+#define PIC_ROWS 22
+#define C_DKGREY 11
+extern ph_u8 sb_sel;                /* main_comm.c: the menu's item */
+extern ph_u8 sb_scr;                /* main_comm.c: the screen shown, for
+                                     * the checks (tools/vicecamp.py) */
+#define SCR_BASE  1
+#define SCR_OUTFIT 2
+#define SCR_YARD  3
+
+static ph_u8 bm_bg;                 /* the text's background colour */
+
+/* the letters, by their code's low 6 bits (ASCII's; cc65's PETSCII
+ * strings give the same for either case), as their cell's bytes 1..5: 3 x 5 multicolour pixels, a
+ * letter's %11, the others and the gap after them %01 ("-": none) */
+static const ph_u8 font[64][5] =
 {
-    return (ph_u8) (which == SB_SIS ? SIS_Y : HANGAR_Y + which);
+    {0x55,0x55,0x55,0x55,0x55}, /* - */
+    {0x75,0xDD,0xFD,0xDD,0xDD}, /* 'A' */
+    {0xF5,0xDD,0xF5,0xDD,0xF5}, /* 'B' */
+    {0x7D,0xD5,0xD5,0xD5,0x7D}, /* 'C' */
+    {0xF5,0xDD,0xDD,0xDD,0xF5}, /* 'D' */
+    {0xFD,0xD5,0xF5,0xD5,0xFD}, /* 'E' */
+    {0xFD,0xD5,0xF5,0xD5,0xD5}, /* 'F' */
+    {0x7D,0xD5,0xDD,0xDD,0x7D}, /* 'G' */
+    {0xDD,0xDD,0xFD,0xDD,0xDD}, /* 'H' */
+    {0xFD,0x75,0x75,0x75,0xFD}, /* 'I' */
+    {0x5D,0x5D,0x5D,0xDD,0x75}, /* 'J' */
+    {0xDD,0xDD,0xF5,0xDD,0xDD}, /* 'K' */
+    {0xD5,0xD5,0xD5,0xD5,0xFD}, /* 'L' */
+    {0xDD,0xFD,0xFD,0xDD,0xDD}, /* 'M' */
+    {0xF5,0xDD,0xDD,0xDD,0xDD}, /* 'N' */
+    {0x75,0xDD,0xDD,0xDD,0x75}, /* 'O' */
+    {0xF5,0xDD,0xF5,0xD5,0xD5}, /* 'P' */
+    {0x75,0xDD,0xDD,0xF5,0x7D}, /* 'Q' */
+    {0xF5,0xDD,0xF5,0xDD,0xDD}, /* 'R' */
+    {0x7D,0xD5,0x75,0x5D,0xF5}, /* 'S' */
+    {0xFD,0x75,0x75,0x75,0x75}, /* 'T' */
+    {0xDD,0xDD,0xDD,0xDD,0xFD}, /* 'U' */
+    {0xDD,0xDD,0xDD,0xDD,0x75}, /* 'V' */
+    {0xDD,0xDD,0xFD,0xFD,0xDD}, /* 'W' */
+    {0xDD,0xDD,0x75,0xDD,0xDD}, /* 'X' */
+    {0xDD,0xDD,0x75,0x75,0x75}, /* 'Y' */
+    {0xFD,0x5D,0x75,0xD5,0xFD}, /* 'Z' */
+    {0x7D,0x75,0x75,0x75,0x7D}, /* '[' */
+    {0x55,0x55,0x55,0x55,0x55}, /* - */
+    {0xF5,0x75,0x75,0x75,0xF5}, /* ']' */
+    {0x75,0xDD,0x55,0x55,0x55}, /* '^' */
+    {0x55,0x55,0x55,0x55,0x55}, /* - */
+    {0x55,0x55,0x55,0x55,0x55}, /* ' ' */
+    {0x75,0x75,0x75,0x55,0x75}, /* '!' */
+    {0x55,0x55,0x55,0x55,0x55}, /* - */
+    {0x55,0x55,0x55,0x55,0x55}, /* - */
+    {0x55,0x55,0x55,0x55,0x55}, /* - */
+    {0x55,0x55,0x55,0x55,0x55}, /* - */
+    {0x55,0x55,0x55,0x55,0x55}, /* - */
+    {0x75,0x75,0x55,0x55,0x55}, /* ''' */
+    {0x5D,0x75,0x75,0x75,0x5D}, /* '(' */
+    {0xD5,0x75,0x75,0x75,0xD5}, /* ')' */
+    {0x55,0x55,0x55,0x55,0x55}, /* - */
+    {0x55,0x75,0xFD,0x75,0x55}, /* '+' */
+    {0x55,0x55,0x55,0x75,0xD5}, /* ',' */
+    {0x55,0x55,0xFD,0x55,0x55}, /* '-' */
+    {0x55,0x55,0x55,0x55,0x75}, /* '.' */
+    {0x5D,0x5D,0x75,0xD5,0xD5}, /* '/' */
+    {0xFD,0xDD,0xDD,0xDD,0xFD}, /* '0' */
+    {0x75,0xF5,0x75,0x75,0xFD}, /* '1' */
+    {0xF5,0x5D,0x75,0xD5,0xFD}, /* '2' */
+    {0xF5,0x5D,0x75,0x5D,0xF5}, /* '3' */
+    {0xDD,0xDD,0xFD,0x5D,0x5D}, /* '4' */
+    {0xFD,0xD5,0xF5,0x5D,0xF5}, /* '5' */
+    {0x7D,0xD5,0xFD,0xDD,0xFD}, /* '6' */
+    {0xFD,0x5D,0x75,0x75,0x75}, /* '7' */
+    {0xFD,0xDD,0xFD,0xDD,0xFD}, /* '8' */
+    {0xFD,0xDD,0xFD,0x5D,0xF5}, /* '9' */
+    {0x55,0x75,0x55,0x75,0x55}, /* ':' */
+    {0x55,0x55,0x55,0x55,0x55}, /* - */
+    {0x5D,0x75,0xD5,0x75,0x5D}, /* '<' */
+    {0x55,0x55,0x55,0x55,0x55}, /* - */
+    {0xD5,0x75,0x5D,0x75,0xD5}, /* '>' */
+    {0xF5,0x5D,0x75,0x55,0x75}  /* '?' */
+};
+
+/* the text s from the cell x, y (to the row's end): colour fg on bm_bg */
+static void bm_print (ph_u8 x, ph_u8 y, const char *s, ph_u8 fg)
+{
+    static ph_u8 *b, *sc, *co, c, bg;
+    static const ph_u8 *g;
+    static ph_u16 o;
+
+#ifdef SB_HOST
+    sb_host_print (x, y, s);
+#endif
+    o = (ph_u16) y * 40 + x;
+    b = PIC_BM + (o << 3);
+    sc = SCR + o;
+    co = PIC_COL + o;
+    bg = (ph_u8) (bm_bg << 4);
+    while ((c = (ph_u8) *s++) != 0 && x++ < 40)
+    {
+#ifdef SB_HOST
+        sb_host_text[o++] = (char) c;
+#endif
+#ifdef SB_HOST
+        if (c >= 'a')               /* (ASCII's lower case as upper) */
+            c = (ph_u8) (c - 0x20);
+#endif
+        g = font[c & 63];           /* (cc65's PETSCII: either case) */
+        b[0] = b[6] = b[7] = 0x55;
+        b[1] = g[0];
+        b[2] = g[1];
+        b[3] = g[2];
+        b[4] = g[3];
+        b[5] = g[4];
+        b += 8;
+        *sc++ = bg;
+        *co++ = fg;
+    }
 }
 
-static void ship_line (ph_u8 which, ph_u8 sel)
+static void bm_cell (ph_u8 x, ph_u8 y, char c, ph_u8 fg)
 {
-    ph_u8 y = line_y (which), col = sel ? C_YELLOW : C_LTGREY, race;
+    static char one[2];
 
-    comm_clear (y, y);
-    comm_put (0, y, sel ? '>' : ' ', C_WHITE);
-    if (which == SB_SIS)
-    {
-        comm_print (2, y, "Flagship", col);
-        comm_print (22, y, "crew", C_GREY);
-        ratio (37, y, g_uqm.crew_enlisted, sis_crew_cap (), col);
-        return;
-    }
-    sb_num ((ph_u8) (which < 9 ? 3 : 2), y, (ph_u32) (which + 1), C_GREY);
-    if (which >= g_uqm.n_escorts)
-    {
-        comm_print (5, y, "- empty -", sel ? C_YELLOW : C_GREY);
-        return;
-    }
-    race = ESC_RACE (which);
-    comm_print (5, y, fleet_name[race], col);
-    comm_print (22, y, "crew", C_GREY);
-    ratio (37, y, ESC_CREW (which), sb_ship_crew (race), col);
+    one[0] = c;
+    bm_print (x, y, one, fg);
 }
 
-static void yard_stats (void)
+static void bm_center (ph_u8 y, const char *s, ph_u8 fg)
 {
-    comm_clear (2, 2);
-    comm_print (1, 2, "RU", C_GREY);
-    sb_num (4, 2, g_uqm.res_units, C_WHITE);
-    comm_print (20, 2, "Crew costs", C_GREY);
-    sb_num (31, 2, g_uqm.crew_cost, C_WHITE);
-    comm_print (34, 2, "RU", C_GREY);
+    bm_print ((ph_u8) ((40 - strlen (s)) / 2), y, s, fg);
+}
+
+static void bm_num (ph_u8 x, ph_u8 y, ph_u32 v, ph_u8 fg)
+{
+    ultoa (v, buf, 10);
+    bm_print (x, y, buf, fg);
+}
+
+/* the cells x .. x + n - 1 of row y blank (bm_bg) */
+static void bm_blank (ph_u8 x, ph_u8 y, ph_u8 n)
+{
+    static ph_u16 o;
+
+    o = (ph_u16) y * 40 + x;
+    memset (PIC_BM + (o << 3), 0x55, n << 3);
+    memset (SCR + o, bm_bg << 4, n);
+#ifdef SB_HOST
+    memset (sb_host_text + o, 0, n);
+#endif
+}
+
+/* the picture name (its PIC_ROWS rows), the rows after them black; the
+ * screen off (the caller turns it on: bm_on) */
+static void pic_load (const char *name)
+{
+#ifndef SB_HOST
+    static const ph_u16 *w;
+#endif
+    static ph_u8 y;
+
+    VIC[0x11] = 0x0B;
+#ifdef SB_HOST
+    (void) sb_host_load (name, sb_host_buf);
+#else
+    while (disk_load (name, 0) != 0)
+        ;                           /* (the loader asks again) */
+    w = (const ph_u16 *) (PIC_END - 7);
+    comm_unpack (PIC_COL, (const void *) w[0]);
+    comm_unpack (SCR, (const void *) w[1]);
+    comm_unpack (PIC_BM, (const void *) w[2]);
+    VIC[0x21] = *(const ph_u8 *) (PIC_END - 1);
+#endif
+    bm_bg = C_BLACK;
+    for (y = PIC_ROWS; y < 25; ++y)
+        bm_blank (0, y, 40);
+}
+
+static void bm_on (ph_u8 scr)
+{
+    sb_scr = scr;
+    VIC[0x16] = 0x18;               /* multicolour bitmap: $E000, the */
+    VIC[0x18] = 0x08;               /* colours at $C000 */
+    VIC[0x11] = 0x3B;
+}
+
+/* COMM's text screen again (its registers as irq_c64.s's split sets
+ * them), blank */
+static void base_off (void)
+{
+    sb_scr = 0;
+    VIC[0x11] = 0x0B;
+    VIC[0x16] = 0x08;
+    VIC[0x18] = 0x02;
+    VIC[0x21] = 0;
+}
+
+/* row 23: a refusal (the next key's screen puts the line back), row 24:
+ * the keys */
+#define BM_INFO 23
+
+static void bm_say (const char *s)
+{
+    bm_bg = C_BLACK;
+    bm_blank (0, BM_INFO, 40);
+    bm_center (BM_INFO, s, C_LTRED);
+}
+
+static void bm_help (const char *s)
+{
+    bm_bg = C_BLACK;
+    bm_blank (0, 24, 40);
+    bm_center (24, s, C_GREY);
+}
+
+static void bm_refused (ph_u8 r)
+{
+    SB_SFX (SFX_NO);
+    bm_say (refusal[r]);
+}
+
+/* --- the shipyard (shipyard.c DoShipyard, DoModifyShips) ------------- */
+
+/* UQM's hangar (ui/shipyard-000.png, the file ydpic) and its 12 bays,
+ * each a ship's icon or an empty bay (the file ydicon, tools/mkydicon.py:
+ * 24 icons, the fleet's races and an empty bay, each packed in its slot
+ * of ICON_SLOT bytes under the I/O at $D000, COMM's text banks' buffer:
+ * an icon unpacked when it is drawn); a bay's crew under it.  The
+ * flagship below the picture.  The arrows: along a row of bays, up and
+ * down from the top row to the bottom one, the flagship, the top. */
+#define ICON_SLOT 168
+#define TUNE_RAM 0xC800u            /* (COMM_CHARS: 1 KB, the tune's) */
+#define ICON_EMPTY 23
+#define YARD_SIS_Y 22
+static const ph_u8 yard_col[6] = { 1, 7, 13, 22, 29, 35 };
+static const ph_u8 yard_row[2] = { 3, 15 };
+static const ph_u8 yard_label[2] = { 8, 13 };
+static ph_u8 icon_buf[160];
+
+/* bay which's icon: icon k */
+static void yard_icon (ph_u8 which, ph_u8 k)
+{
+    static ph_u8 r;
+    static ph_u16 o;
+
+#ifndef SB_HOST
+    comm_unpack_io (icon_buf, (const void *) (0xD000u
+            + (ph_u16) k * ICON_SLOT));
+#else
+    memset (icon_buf, k, sizeof icon_buf);
+#endif
+    o = (ph_u16) yard_row[which / 6] * 40 + yard_col[which % 6];
+    for (r = 0; r < 4; ++r, o += 40)
+    {
+        memcpy (PIC_BM + o * 8, icon_buf + r * 32, 32);
+        memcpy (SCR + o, icon_buf + 128 + r * 4, 4);
+        memcpy (PIC_COL + o, icon_buf + 144 + r * 4, 4);
+    }
+}
+
+static ph_u8 yard_race (ph_u8 which)
+{
+    return (ph_u8) (which < g_uqm.n_escorts && ESC_RACE (which)
+            < ICON_EMPTY ? ESC_RACE (which) : ICON_EMPTY);
+}
+
+/* the label under bay which (its crew; [ ] round the chosen one) */
+static void yard_bay (ph_u8 which, ph_u8 sel)
+{
+    static ph_u8 x, y, col;
+
+    x = yard_col[which % 6];
+    y = yard_label[which / 6];
+    col = sel ? C_YELLOW : C_LTGREY;
+    bm_bg = C_DKGREY;
+    bm_blank (x, y, 4);
+    if (sel)
+    {
+        bm_cell (x, y, '[', col);
+        bm_cell ((ph_u8) (x + 3), y, ']', col);
+    }
+    if (which < g_uqm.n_escorts)
+        bm_num ((ph_u8) (x + (ESC_CREW (which) < 10 ? 2 : 1)), y,
+                ESC_CREW (which), col);
+}
+
+/* the flagship's line, and the RU and the crew's price on top */
+static void yard_stats (ph_u8 sel)
+{
+    static char *p;
+
+    bm_bg = C_BLACK;
+    bm_blank (0, YARD_SIS_Y, 40);
+    if (sel)
+        bm_cell (0, YARD_SIS_Y, '>', C_WHITE);
+    bm_print (2, YARD_SIS_Y, "FLAGSHIP", sel ? C_YELLOW : C_LTGREY);
+    bm_print (13, YARD_SIS_Y, "CREW", C_GREY);
+    ultoa (g_uqm.crew_enlisted, buf, 10);
+    p = buf + strlen (buf);
+    *p++ = '/';
+    ultoa (sis_crew_cap (), p, 10);
+    bm_print (18, YARD_SIS_Y, buf, C_WHITE);
+    bm_print (27, YARD_SIS_Y, "HIRE", C_GREY);
+    bm_num (32, YARD_SIS_Y, g_uqm.crew_cost, C_WHITE);
+    bm_print (35, YARD_SIS_Y, "RU", C_GREY);
+    bm_bg = C_DKGREY;
+    bm_blank (26, 0, 14);
+    bm_print (26, 0, "RU", C_GREY);
+    bm_num (29, 0, g_uqm.res_units, C_WHITE);
+}
+
+/* row 23: what is chosen */
+static void yard_info (ph_u8 sel)
+{
+    static ph_u8 race;
+
+    bm_bg = C_BLACK;
+    bm_blank (0, BM_INFO, 40);
+    if (sel == SB_SIS)
+        bm_print (1, BM_INFO, "YOUR FLAGSHIP", C_LTGREY);
+    else if (sel >= g_uqm.n_escorts)
+        bm_print (1, BM_INFO, "AN EMPTY BAY", C_GREY);
+    else
+    {
+        race = ESC_RACE (sel);
+        bm_print (1, BM_INFO, fleet_name[race], fleet_color[race]);
+        bm_print (16, BM_INFO, "CREW", C_GREY);
+        bm_num (21, BM_INFO, ESC_CREW (sel), C_WHITE);
+        bm_cell ((ph_u8) (ESC_CREW (sel) < 10 ? 22 : 23), BM_INFO, '/',
+                C_WHITE);
+        bm_num ((ph_u8) (ESC_CREW (sel) < 10 ? 23 : 24), BM_INFO,
+                sb_ship_crew (race), C_WHITE);
+    }
+}
+
+/* all the bays (their ships move up as one is sold) */
+static void yard_bays (ph_u8 sel)
+{
+    static ph_u8 i;
+
+    for (i = 0; i < SB_HANGAR; ++i)
+    {
+        yard_icon (i, yard_race (i));
+        yard_bay (i, i == sel);
+    }
 }
 
 static void crew_mode (ph_u8 which)
 {
     ph_u8 j, r;
 
-    sb_help ("Up: hire crew   Down: dismiss", "Fire: done");
+    bm_help ("UP: HIRE   DOWN: DISMISS   FIRE: DONE");
     for (;;)
     {
         j = sb_key ();
         if (j & (IN_FIRE | IN_BACK))
             break;
+        yard_info (which);
         r = SB_OK;
         if (j & IN_UP)
             r = sb_crew (which, 1);
         else if (j & IN_DOWN)
             r = sb_crew (which, -1);
         if (r != SB_OK)
-            refused (r);
+            bm_refused (r);
         else
-            sb_message (0);
-        ship_line (which, 1);
-        yard_stats ();
+            yard_info (which);
+        if (which != SB_SIS)
+            yard_bay (which, 1);
+        yard_stats (which == SB_SIS);
     }
-    sb_message (0);
     if (which != SB_SIS)
-        sb_crew_done (which);       /* (none left: sold) */
+    {
+        j = g_uqm.n_escorts;
+        sb_crew_done (which);
+        if (g_uqm.n_escorts != j)
+            yard_bays (which);      /* (none left: sold, the others up) */
+    }
 }
 
-static void buy_mode (void)
+/* a ship for the first empty bay (where it goes): its race chosen with
+ * the arrows, shown there; fire buys, RUN/STOP gives up */
+static void buy_mode (ph_u8 at)
 {
     ph_u8 n = sb_n_allied (), k = 0, j, r, race;
 
     if (!n)
     {
-        sb_message ("No allies to build ships");
+        bm_say ("NO ALLIES TO BUILD SHIPS");
         return;
     }
-    sb_help ("Left/Right: choose   Fire: buy", "RUN/STOP: back");
+    bm_help ("ARROWS: CHOOSE   FIRE: BUY   STOP: BACK");
     for (;;)
     {
         race = sb_allied (k);
-        comm_clear (19, 19);
-        comm_print (1, 19, fleet_name[race], fleet_color[race]);
-        comm_print (16, 19, "costs", C_GREY);
-        sb_num (22, 19, sb_ship_price (race), C_WHITE);
-        comm_print (28, 19, "RU", C_GREY);
+        yard_icon (at, race < ICON_EMPTY ? race : ICON_EMPTY);
+        bm_bg = C_BLACK;
+        bm_blank (0, BM_INFO, 40);
+        bm_print (1, BM_INFO, fleet_name[race], fleet_color[race]);
+        bm_print (16, BM_INFO, "COSTS", C_GREY);
+        bm_num (22, BM_INFO, sb_ship_price (race), C_WHITE);
+        bm_print (28, BM_INFO, "RU", C_GREY);
         j = sb_key ();
         if (j & IN_BACK)
             break;
@@ -468,42 +815,75 @@ static void buy_mode (void)
         {
             r = sb_buy (race);
             if (r == SB_OK)
-            {
-                sb_message (0);
                 break;
-            }
-            refused (r);
+            bm_refused (r);
+            sb_frames (40);
         }
         else if (j & (IN_LEFT | IN_UP))
             k = (ph_u8) (k ? k - 1 : n - 1);
         else if (j & (IN_RIGHT | IN_DOWN))
             k = (ph_u8) (k + 1 == n ? 0 : k + 1);
     }
-    comm_clear (19, 19);
+    yard_icon (at, yard_race (at));
 }
 
 static void yard_screen (ph_u8 sel)
 {
-    ph_u8 i;
+#ifndef SB_HOST
+    static const ph_u16 *w;
 
-    sb_screen ("Shipyard");
-    yard_stats ();
-    ship_line (SB_SIS, sel == SB_SIS);
-    comm_rule (5);
-    for (i = 0; i < SB_HANGAR; ++i)
-        ship_line (i, sel == i);
-    comm_rule (18);
+    /* the icons first (they load where the picture goes after them) */
+    VIC[0x11] = 0x0B;
+    while (disk_load ("ydicon", 0) != 0)
+        ;
+    w = (const ph_u16 *) (PIC_END - 2);
+    comm_unpack_io ((void *) 0xD000, (const void *) *w);
+#endif
+    pic_load ("ydpic");
+#ifndef SB_HOST
+    /* its tune (shipyard.c; tools/mkmusic.py, trimmed to fit) in COMM's
+     * font's RAM, which no text needs while the bitmap shows (base_off
+     * puts the font back) */
+    while (disk_load ("ydtune", 0) != 0)
+        ;
+    SB_TUNE ((const unsigned char *) TUNE_RAM);
+#endif
+    bm_bg = C_DKGREY;
+    bm_print (1, 0, "SHIPYARD", C_YELLOW);
+    yard_stats (sel == SB_SIS);
+    yard_bays (sel);
+    yard_info (sel);
+    bm_on (SCR_YARD);
+}
+
+/* the shipyard's screen gone: its tune stopped, COMM's font back where
+ * the tune was (TUNE_RAM) */
+static void yard_off (void)
+{
+    base_off ();
+#ifndef SB_HOST
+    mus_stop ();
+    /* the character ROM's lower case set (main_comm.c screen_init), seen
+     * with $01 at $31: not $33, whose BASIC ROM would hide this overlay's
+     * code above $A000 */
+    __asm__ ("sei");
+    *(volatile ph_u8 *) 1 = 0x31;
+    memcpy ((void *) TUNE_RAM, (const void *) 0xD800, 0x400);
+    *(volatile ph_u8 *) 1 = 0x35;
+    __asm__ ("cli");
+#endif
 }
 
 static void shipyard (void)
 {
-    ph_u8 sel = SB_SIS, j;
+    static ph_u8 sel, col, j;
 
+    sel = SB_SIS;
+    col = 0;
     yard_screen (sel);
-    VIC[0x11] = 0x1B;
     for (;;)
     {
-        sb_help ("Up/Down: choose   Fire: crew or buy", "RUN/STOP: leave");
+        bm_help ("ARROWS:CHOOSE  FIRE:CREW/BUY  STOP:LEAVE");
         j = sb_key ();
         if (j & IN_BACK)
             break;
@@ -512,94 +892,59 @@ static void shipyard (void)
             if (sel == SB_SIS || sel < g_uqm.n_escorts)
                 crew_mode (sel);
             else
-                buy_mode ();
-            for (j = 0; j < SB_HANGAR; ++j)
-                ship_line (j, j == sel);
-            ship_line (SB_SIS, sel == SB_SIS);
-            yard_stats ();
+            {
+                /* (a new ship goes after the others) */
+                yard_bay (sel, 0);
+                sel = g_uqm.n_escorts;
+                yard_bay (sel, 1);
+                buy_mode (sel);
+                yard_bay (sel, 1);
+            }
+            yard_stats (sel == SB_SIS);
+            yard_info (sel);
             continue;
         }
-        ship_line (sel, 0);
-        if (j & IN_UP)
-            sel = (ph_u8) (sel == SB_SIS ? SB_HANGAR - 1
-                    : sel == 0 ? SB_SIS : sel - 1);
+        if (sel == SB_SIS)
+            yard_stats (0);
+        else
+            yard_bay (sel, 0);
+        if (sel != SB_SIS)
+            col = (ph_u8) (sel % 6);
+        if (j & (IN_LEFT | IN_RIGHT))
+        {
+            if (sel != SB_SIS)
+                sel = (ph_u8) (sel - col + (col + (j & IN_LEFT ? 5 : 1))
+                        % 6);
+        }
+        else if (j & IN_UP)
+            sel = (ph_u8) (sel == SB_SIS ? 6 + col : sel < 6 ? SB_SIS
+                    : col);
         else if (j & IN_DOWN)
-            sel = (ph_u8) (sel == SB_SIS ? 0
-                    : sel + 1 == SB_HANGAR ? SB_SIS : sel + 1);
-        ship_line (sel, 1);
+            sel = (ph_u8) (sel == SB_SIS ? col : sel < 6 ? 6 + col
+                    : SB_SIS);
+        if (sel == SB_SIS)
+            yard_stats (1);
+        else
+            yard_bay (sel, 1);
+        yard_info (sel);
     }
+    yard_off ();
     comm_wait_release ();
 }
 
-/* their tunes (C64FULLUQMPORT.md section 7.16; the host's test,
- * SB_HOST, has no sound) */
-#ifdef SB_HOST
-#define SB_TUNE(t)
-#else
-extern const unsigned char sb_outfit_tune[], sb_shipyard_tune[];
-#define SB_TUNE(t) mus_start (t)
-#endif
-
 /* --- the starbase's menu (starbase.c DoStarBase) ---------------------- */
 
-/* UQM's picture (ui/starbase-000.png) on the whole screen, the menu as
- * grey buttons on its left: the file "sbpic" (tools/mksbpic.py: three
- * streams, colour RAM, colours, bitmap; it ends at PIC_END, its trailer
- * their addresses and the background), loaded each time the menu comes
- * (the bitmap is COMM's portrait and phrase memory, the colours its
- * text screen); rows PIC_ROWS.. cleared (the RU's box) */
-#ifdef SB_HOST
-extern ph_u8 sb_host_bm[8000], sb_host_col[1000], sb_host_buf[];
-ph_u8 sb_host_load (const char *name, ph_u8 *dst);
-#define PIC_BM sb_host_bm
-#define PIC_COL sb_host_col
-#else
-ph_u8 __fastcall__ disk_load (const char *name, ph_u16 addr);
-void __fastcall__ comm_unpack (void *dst, const void *src);
-extern const unsigned char comm_sb_tune[];  /* commmus_c64.s */
-#define PIC_BM ((ph_u8 *) 0xE000)
-#define PIC_COL ((ph_u8 *) 0xD800)
-#define PIC_END 0xFF40u             /* (COMM_TLOAD_END) */
-#endif
-#define PIC_ROWS 22
+/* UQM's picture (ui/starbase-000.png: the file sbpic), the menu as grey
+ * buttons on its left; the RU in a box below */
 #define BOX_W 20                    /* the buttons: columns 0..19 */
 #define BOX_ROW 12                  /* the first's top row; 2 rows each */
 #define RU_ROW 23
-extern ph_u8 sb_sel;                /* main_comm.c: the item chosen */
 
 static const char *const base_item[5] =
 {
     "STARBASE COMMANDER", "OUTFIT STARSHIP", "SHIPYARD",
     "SAVE OR LOAD GAME", "DEPART STARBASE"
 };
-
-/* the buttons' letters: 3 x 5 multicolour pixels, a row's pixels in its
- * bits 2..0 (left to right); space, A-Z, 0-9 */
-static const ph_u8 font[37][5] =
-{
-    {0,0,0,0,0},
-    {2,5,7,5,5}, {6,5,6,5,6}, {3,4,4,4,3}, {6,5,5,5,6}, {7,4,6,4,7},
-    {7,4,6,4,4}, {3,4,5,5,3}, {5,5,7,5,5}, {7,2,2,2,7}, {1,1,1,5,2},
-    {5,5,6,5,5}, {4,4,4,4,7}, {5,7,7,5,5}, {6,5,5,5,5}, {2,5,5,5,2},
-    {6,5,6,4,4}, {2,5,5,6,3}, {6,5,6,5,5}, {3,4,2,1,6}, {7,2,2,2,2},
-    {5,5,5,5,7}, {5,5,5,5,2}, {5,5,7,7,5}, {5,5,2,5,5}, {5,5,2,2,2},
-    {7,1,2,4,7},
-    {7,5,5,5,7}, {2,6,2,2,7}, {6,1,2,4,7}, {6,1,2,1,6}, {5,5,7,1,1},
-    {7,4,6,1,6}, {3,4,7,5,7}, {7,1,2,2,2}, {7,5,7,5,7}, {7,5,7,1,6}
-};
-/* a letter's row as a cell's byte: its pixels %11 (the colour RAM: the
- * text), the others and the gap after them %01 (the button's grey) */
-static const ph_u8 mc3[8] =
-    { 0x55, 0x5D, 0x75, 0x7D, 0xD5, 0xDD, 0xF5, 0xFD };
-
-static const ph_u8 *glyph (char c)
-{
-    if (c >= 'A' && c <= 'Z')
-        return font[c - 'A' + 1];
-    if (c >= '0' && c <= '9')
-        return font[c - '0' + 27];
-    return font[0];
-}
 
 /* a button: rows y, y + 1, columns 0 .. w - 1, the text s from column 1
  * in colour c (on the button's grey: a light line above, black below) */
@@ -611,11 +956,11 @@ static void box (ph_u8 y, ph_u8 w, const char *s, ph_u8 c)
 
     for (x = 0; x < w; ++x)
     {
-        g = glyph (x && *s ? *s++ : ' ');
+        g = font[(x && *s ? *s++ : ' ') & 63];   /* (upper case) */
         b = PIC_BM + (ph_u16) y * 320 + x * 8;
         for (l = 0; l < 16; ++l)
             b[(l >> 3) * 320 + (l & 7)] = (ph_u8) (l == 0 || l >= 14 ? 0
-                    : l == 1 ? 0xAA : l >= 6 && l <= 10 ? mc3[g[l - 6]]
+                    : l == 1 ? 0xAA : l >= 6 && l <= 10 ? g[l - 6]
                     : 0x55);
         o = (ph_u16) y * 40 + x;
         SCR[o] = SCR[o + 40] = (C_GREY << 4) | C_LTGREY;
@@ -634,23 +979,8 @@ static void base_screen (void)
 {
     static ph_u8 i;
     static char ru[12];
-#ifndef SB_HOST
-    static const ph_u16 *w;
-#endif
 
-    VIC[0x11] = 0x0B;
-#ifdef SB_HOST
-    (void) sb_host_load ("sbpic", sb_host_buf);
-#else
-    while (disk_load ("sbpic", 0) != 0)
-        ;                           /* (the loader asks again) */
-    w = (const ph_u16 *) (PIC_END - 7);
-    comm_unpack (PIC_COL, (const void *) w[0]);
-    comm_unpack (SCR, (const void *) w[1]);
-    comm_unpack (PIC_BM, (const void *) w[2]);
-    VIC[0x21] = *(const ph_u8 *) (PIC_END - 1);
-#endif
-    memset (PIC_BM + PIC_ROWS * 320, 0, (25 - PIC_ROWS) * 320);
+    pic_load ("sbpic");
     memset (PIC_BM + (BOX_ROW + 10) * 320, 0, BOX_W * 8);  /* (the rest of
                                      * the picture's own buttons) */
     for (i = 0; i < 5; ++i)
@@ -661,19 +991,7 @@ static void base_screen (void)
     ru[2] = ' ';
     ultoa (g_uqm.res_units, ru + 3, 10);
     box (RU_ROW, 12, ru, C_LTGREY);
-    VIC[0x16] = 0x18;               /* multicolour bitmap: $E000, the */
-    VIC[0x18] = 0x08;               /* colours at $C000 */
-    VIC[0x11] = 0x3B;
-}
-
-/* COMM's text screen again (its registers as irq_c64.s's split sets
- * them), blank */
-static void base_off (void)
-{
-    VIC[0x11] = 0x0B;
-    VIC[0x16] = 0x08;
-    VIC[0x18] = 0x02;
-    VIC[0x21] = 0;
+    bm_on (SCR_BASE);
 }
 
 /* the menu: Outfit and Shipyard run here, then the menu again; the
@@ -707,10 +1025,7 @@ static ph_u8 base_menu (void)
             outfit ();
         }
         else if (sb_sel == 2)
-        {
-            SB_TUNE (sb_shipyard_tune);
             shipyard ();
-        }
         else
             return (ph_u8) (sb_sel == 0 ? SBR_TALK : sb_sel == 3 ? SBR_GAME
                     : SBR_BACK);
@@ -733,10 +1048,7 @@ ph_u8 sb_run (ph_u8 what)
         outfit ();
     }
     else if (what == SB_RUN_SHIPYARD)
-    {
-        SB_TUNE (sb_shipyard_tune);     /* shipyard.c */
-        shipyard ();
-    }
+        shipyard ();                /* (its tune: yard_screen) */
     else
     {
         /* the check: the menu's picture, the rule, its CRC for
@@ -754,8 +1066,8 @@ ph_u8 sb_run (ph_u8 what)
         VIC[0x11] = 0x1B;
         sb_frames (100);
         yard_screen (SB_SIS);
-        VIC[0x11] = 0x1B;
         sb_frames (100);
+        yard_off ();
     }
     return SBR_BACK;
 }

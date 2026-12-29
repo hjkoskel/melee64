@@ -285,7 +285,7 @@ static ph_u8 auto_pass;
 /* a test (tools/vicecamp.py --comm): RBF_AUTO in g_res.u.camp.flags,
  * no player (no waits, the encounter attacked or, RBF_TALK, the
  * responses by rule) */
-static ph_u8 auto_play;
+ph_u8 auto_play;                    /* (not static: its label, for the checks) */
 static ph_u16 auto_turn;
 #endif
 
@@ -1082,6 +1082,8 @@ static void dispatch (ph_u8 r);
  * commander and the game's menu from here; the check (auto_play): the
  * overlay's rule once, then away */
 ph_u8 sb_sel;                       /* (the overlay's: the item chosen) */
+ph_u8 sb_scr;                       /* (the overlay's bitmap screen shown,
+                                     * for the checks: tools/vicecamp.py) */
 /* ultoa linked here, as before the menu went: the overlays share it
  * (tools/mkcomm.py links them against this program's labels first) */
 const void *const comm_keep_ultoa = (const void *) ultoa;

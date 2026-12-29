@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""mksbpic.py - the starbase's picture for COMM's starbase overlay
-(C64FULLUQMPORT.md section 7.10; game/sbovl64.c pic_load): UQM's
-ui/starbase-000.png as 40 x 25 multicolour cells (tools/mkportrait -cols
-40 -rows 25: data/portraits/starbase.raw, in git, made by make
-portraits), its rows 0 .. ROWS-1 only (the last ones the overlay clears:
-its RU box), as three streams in tools/pack.py's format, each unpacked
+"""mksbpic.py - a picture for COMM's starbase overlay (C64FULLUQMPORT.md
+section 7.10; game/sbovl64.c pic_load): the starbase's (UQM's
+ui/starbase-000.png, "sbpic"), the shipyard's ("ydpic"), the outfit's
+("ofpic"), as 40 x N multicolour cells (tools/mkportrait -cols 40:
+data/portraits/*.raw, in git, made by make portraits), its rows 0 ..
+ROWS-1 only (the overlay clears the rest: its text), as three streams in tools/pack.py's format, each unpacked
 by COMM's comm_unpack: the colour RAM's to $D800, the colours' to the
 screen ($C000), the bitmap's to $E000.  The file loads to end at END
 ($FF40, COMM_TLOAD_END: COMM's variables after it), the bitmap's stream
@@ -12,7 +12,10 @@ last, unpacked in place (pack.py's model checks that the writing never
 overtakes the reading); then its trailer: the three streams' addresses
 (words) and the background, the last byte.
 
-usage: mksbpic.py RAW OUT
+usage: mksbpic.py [--rows N] [--under R0 R1 C0 C1] RAW OUT
+
+--rows: the rows kept (22); --under: those rows' cells C0..C1 zeroed
+(the starbase's buttons go over them: they pack to little).
 """
 import os
 import sys
@@ -20,11 +23,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pack as pk                    # noqa: E402
 
-COLS, ROWS_ALL = 40, 25
-ROWS = 22                           # (sbovl64.c PIC_ROWS)
-# the cells under the menu's buttons (sbovl64.c BOX_ROW, BOX_W: rows
-# 12..21): zeros, which pack to little
-UNDER_ROWS, UNDER_COLS = range(12, 22), 20
+COLS = 40
 END = 0xFF40
 BITMAP, SCREEN, COLOUR = 0xE000, 0xC000, 0xD800
 
@@ -44,21 +43,32 @@ def stream(data, dst, at):
 
 
 def main():
-    if len(sys.argv) != 3:
+    args = sys.argv[1:]
+    rows, under = 22, None
+    if "--rows" in args:
+        i = args.index("--rows")
+        rows = int(args[i + 1])
+        del args[i:i + 2]
+    if "--under" in args:
+        i = args.index("--under")
+        under = [int(a) for a in args[i + 1:i + 5]]
+        del args[i:i + 5]
+    if len(args) != 2:
         sys.exit(__doc__)
-    raw = open(sys.argv[1], "rb").read()
-    n = COLS * ROWS_ALL
-    if len(raw) != n * 10 + 1:
-        sys.exit("mksbpic: %s: %d bytes, not %d" % (sys.argv[1], len(raw),
-                                                     n * 10 + 1))
+    raw = open(args[0], "rb").read()
+    if len(raw) % 10 != 1 or (len(raw) - 1) // 10 % COLS or \
+            (len(raw) - 1) // 10 // COLS < rows:
+        sys.exit("mksbpic: %s: %d bytes: not 40 x %d cells or more"
+                 % (args[0], len(raw), rows))
+    n = (len(raw) - 1) // 10
     raw = bytearray(raw)
-    for r in UNDER_ROWS:
-        for c in range(UNDER_COLS):
+    for r in range(under[0], under[1] + 1) if under else ():
+        for c in range(under[2], under[3] + 1):
             i = r * COLS + c
             raw[i * 8:i * 8 + 8] = bytes(8)
             raw[n * 8 + i] = raw[n * 9 + i] = 0
     raw = bytes(raw)
-    k = COLS * ROWS
+    k = COLS * rows
     bitmap = raw[:k * 8]
     screen = raw[n * 8:n * 8 + k]
     colour = raw[n * 9:n * 9 + k]
@@ -77,10 +87,10 @@ def main():
     body = b"".join(f for _, f in parts) + trailer
     if la < BITMAP or la + len(body) != END:
         sys.exit("mksbpic: the file does not fit below $%04X" % END)
-    open(sys.argv[2], "wb").write(bytes([la & 255, la >> 8]) + body)
+    open(args[1], "wb").write(bytes([la & 255, la >> 8]) + body)
     print("mksbpic: %s: %d bytes (%d blocks), loads at $%04X-$%04X "
           "(colour RAM %d, colours %d, bitmap %d packed)"
-          % (os.path.basename(sys.argv[2]), len(body) + 2,
+          % (os.path.basename(args[1]), len(body) + 2,
              -(-(len(body) + 2) // 254), la, END - 1, *sizes))
 
 

@@ -54,7 +54,29 @@ RES_SWITCH = 0xB200
 STUB = 0xFFC0                       # SOLARSYS's TOPRAM, free past $FFBF
 
 
-SB_BUTTON = 0xCF                    # (the starbase's buttons: grey, light grey)
+# the starbase's bitmap screens (game/sbovl64.c sb_scr): their titles
+SB_SCREENS = {1: "Starbase", 2: "Outfit Starship", 3: "Shipyard"}
+
+
+def bm_font():
+    """game/sbovl64.c's 3 x 5 font: {its five row bytes: the letter}"""
+    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "..", "game", "sbovl64.c")).read()
+    body = re.search(r"font\[64\]\[5\] =\s*\{(.*?)\n\};", src, re.S).group(1)
+    rows = [tuple(int(v, 16) for v in g.split(","))
+            for g in re.findall(r"\{([0-9A-Fx,]+)\}", body)]
+    f = dict((r, chr(k + 64 if k < 32 else k)) for k, r in enumerate(rows)
+             if r != (0x55,) * 5)
+    f[(0x55,) * 5] = " "
+    return f
+
+
+def bm_rows(bm, y0, y1):
+    """the bitmap's letters (bm_font) on rows y0..y1 ('.' where none)"""
+    f = bm_font()
+    return ["".join(f.get(tuple(bm[(y * 40 + x) * 8 + 1:(y * 40 + x) * 8
+                                   + 6]), ".") for x in range(40))
+            for y in range(y0, y1 + 1)]
 
 
 def watch_comm(shot, done, limit=120, titles=()):
@@ -67,6 +89,7 @@ def watch_comm(shot, done, limit=120, titles=()):
     seen, shot_c, t2, slow = [], None, time.time(), False
     split = label("comm.lbl", "_comm_split")
     busy = label("comm.lbl", "_mus_busy")
+    sb_scr = label("comm.lbl", "_sb_scr")
     watch_comm.music = [0, 0]
     while time.time() - t2 < limit:
         time.sleep(0.25)
@@ -106,13 +129,18 @@ def watch_comm(shot, done, limit=120, titles=()):
                 continue
         elif d018 and d018[0] & 0xFE == 0x08 and d011 \
                 and d011[0] & 0x30 == 0x30:
-            # the starbase's menu, its picture (sbovl64.c base_screen):
-            # "Starbase", known by its first button's colours
-            if "Starbase" in titles and "Starbase" not in watch_comm.shots \
-                    and mem(s, 0xC000 + 12 * 40, 1) == [SB_BUTTON]:
-                f = re.sub(r"\.png$", "", shot) + "_Starbase.png"
+            # the starbase's bitmap screens (sbovl64.c sb_scr: set once
+            # drawn): a shot of each, once, and its text (rows 0, 22-24)
+            t = SB_SCREENS.get(mem(s, sb_scr, 1)[0])
+            if t in titles and t not in watch_comm.shots:
+                f = re.sub(r"\.png$", "", shot) + "_%s.png" % t.split()[0]
                 cmd(s, 'screenshot "%s" 2' % f)
-                watch_comm.shots["Starbase"] = ["(the picture)"]
+                bm = mem(s, 0xE000, 8000)
+                watch_comm.shots[t] = [ln.replace(".", " ").rstrip()
+                                       for ln in bm_rows(bm, 0, 0)
+                                       + bm_rows(bm, 22, 24)]
+                if not any(watch_comm.shots[t]):    # (the menu: buttons)
+                    watch_comm.shots[t] = ["(the picture)"]
             cmd(s, "x")
             continue
         elif not d018 or d018[0] & 0xFE != 0x02 or not d011 \

@@ -30,7 +30,8 @@ ph_u8 sb_host_vic[64], sb_host_screen[1000];
 /* the starbase's menu's picture (sbovl64.c base_screen): its bitmap and
  * colour RAM; the item chosen (main_comm.c's) */
 ph_u8 sb_host_bm[8000], sb_host_col[1000];
-ph_u8 sb_sel;
+ph_u8 sb_sel, sb_scr;
+char sb_host_text[1000];            /* (the bitmap screens' letters) */
 
 static const char *script;
 static long calls;
@@ -167,6 +168,22 @@ void comm_print (ph_u8 x, ph_u8 y, const char *s, ph_u8 col)
         comm_put (x++, y, (ph_u8) *s++, col);
 }
 
+/* the bitmap screens' text (sbovl64.c bm_print): logged as comm_print's */
+void sb_host_print (ph_u8 x, ph_u8 y, const char *s)
+{
+    size_t n = strlen (s);
+
+    (void) x;
+    (void) y;
+    if (n_printed + n + 2 < sizeof printed)
+    {
+        memcpy (printed + n_printed, s, n);
+        n_printed += n;
+        printed[n_printed++] = '|';
+        printed[n_printed] = 0;
+    }
+}
+
 void comm_clear (ph_u8 y0, ph_u8 y1)
 {
     memset (sb_host_screen + y0 * 40, ' ', (size_t) (y1 - y0 + 1) * 40);
@@ -220,6 +237,11 @@ static int on_screen (const char *s)
         row[40] = 0;
         if (strstr (row, s))
             return 1;
+        for (x = 0; x < 40; ++x)    /* (a bitmap screen's letters) */
+            row[x] = sb_host_text[y * 40 + x] ? sb_host_text[y * 40 + x]
+                    : ' ';
+        if (strstr (row, s))
+            return 1;
     }
     return 0;
 }
@@ -237,6 +259,7 @@ static void run (ph_u8 what, const char *keys)
 {
     script = keys;
     calls = 0;
+    memset (sb_host_text, 0, sizeof sb_host_text);
     inserts = 0;
     n_printed = 0;
     printed[0] = 0;
@@ -461,8 +484,10 @@ int main (void)
     check (g_uqm.n_escorts == 0, "the escort not sold");
     check (g_uqm.crew_enlisted == CREW_POD_CAPACITY - 1, "the flagship's crew");
     check (g_uqm.res_units == 5000 + 3, "the shipyard's RU");
-    check (on_screen ("Shipyard"), "no shipyard title");
-    check (on_screen ("- empty -"), "no empty place");
+    check (on_screen ("SHIPYARD"), "no shipyard title");
+    check (strstr (printed, "AN EMPTY BAY|") != 0, "no empty bay shown");
+    check (sb_scr == 0 && sb_host_vic[0x18] == 0x02,
+            "not the text screen after the shipyard");
 
     /* a ship bought and kept: in the hangar's list */
     uqm_new_game ();

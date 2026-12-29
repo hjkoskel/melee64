@@ -864,13 +864,13 @@ UQM_PRGS = hyper=hyper.pk hyhi=hyper_hi.prg \
 UQM_DISK_DEP = hyper.pk hyper_hi.prg gev/gevh gev/gevs gev/hymus gev/qumus starmap.pk \
            solarsys.pk ssovl/ssfl1 orbit.pk orovl/ssgen1 orbitovl/orbtopo \
            battlec.pk ovlc \
-           comm.pk commovl/stamp commovl/sb commovl/mn commtext/stamp sbpic \
+           comm.pk commovl/stamp commovl/sb commovl/mn commtext/stamp sbpic ydpic ydicon ydtune \
            lander.pk lndtopo.lz lndsp1.lz lndspr.lz lrep/stamp \
            slides.pk tools/mkd81.sh
 # (the credits, lrep/credits: on disk 2, uqm64s.d81)
 LREP_DISK = $(foreach f,$(wildcard lrep/lrep?),$(notdir $(f))=$(f))
 UQM_DISK = $(UQM_PRGS) $(LREP_DISK) \
-	    battle=battlec.pk comm=comm.pk sb=commovl/sb sbpic=sbpic mn=commovl/mn \
+	    battle=battlec.pk comm=comm.pk sb=commovl/sb sbpic=sbpic ydpic=ydpic ydicon=ydicon ydtune=ydtune mn=commovl/mn \
 	    $(foreach f,$(wildcard commovl/c??),$(notdir $(f))=$(f)) \
 	    $(foreach f,$(wildcard commtext/t???),$(notdir $(f))=$(f))
 uqm64.d81: uqmbcmp.prg $(UQM_DISK_DEP)
@@ -951,7 +951,7 @@ gev/gevs_slice: solarsys_slice.prg $(GEV_DEP)
 uqm64_slice.d81: uqmbootp.prg hyper.pk hyper_hi.prg gev/gevh gev/hymus gev/qumus \
                  starmap.pk solarsys_slice.pk ssovl_slice/ssfl1 gev/gevs_slice \
                  orbit_trip.pk orovl_trip/ssgen1 battlec.pk ovlc comm.pk \
-                 commovl/stamp commovl/sb commovl/mn commtext/stamp sbpic $(LND_TRIP_FILES) \
+                 commovl/stamp commovl/sb commovl/mn commtext/stamp sbpic ydpic ydicon ydtune $(LND_TRIP_FILES) \
                  lrep/stamp tools/mkd81.sh
 	BATTLE_OVL=ovlc sh tools/mkd81.sh $@ uqmbootp.prg hyper=hyper.pk \
 	    hyhi=hyper_hi.prg starmap=starmap.pk \
@@ -959,7 +959,7 @@ uqm64_slice.d81: uqmbootp.prg hyper.pk hyper_hi.prg gev/gevh gev/hymus gev/qumus
 	    solarsys=solarsys_slice.pk orbit=orbit_trip.pk \
 	    $(subst ssovl/,ssovl_slice/,$(SS_OVLS)) \
 	    $(subst orovl/,orovl_trip/,$(OR_OVLS)) \
-	    battle=battlec.pk comm=comm.pk sb=commovl/sb sbpic=sbpic mn=commovl/mn $(LND_TRIP_DISK) \
+	    battle=battlec.pk comm=comm.pk sb=commovl/sb sbpic=sbpic ydpic=ydpic ydicon=ydicon ydtune=ydtune mn=commovl/mn $(LND_TRIP_DISK) \
 	    $(LREP_DISK) \
 	    $(foreach f,$(wildcard commovl/c??),$(notdir $(f))=$(f)) \
 	    $(foreach f,$(wildcard commtext/t???),$(notdir $(f))=$(f))
@@ -1505,9 +1505,23 @@ portraits:
 	    data/portraits portraits.png
 	./mkportrait -cols 40 -rows 25 $(UQM_DIR)/content/base/ui/starbase-000.png \
 	    data/portraits/starbase.raw sbpic.png
-# the starbase's menu's picture (game/sbovl64.c base_screen)
+	./mkportrait -cols 40 -rows 22 -stretch \
+	    $(UQM_DIR)/content/base/ui/shipyard-000.png \
+	    data/portraits/shipyard.raw ydpic.png
+	$(PYTHON) tools/mkyardicons.py $(UQM_DIR)/content/base ./mkportrait \
+	    data/portraits/yardicons.raw ydicon.png
+# the starbase's pictures (game/sbovl64.c pic_load): its menu's, the
+# shipyard's hangar and its ships' icons
 sbpic: data/portraits/starbase.raw tools/mksbpic.py tools/pack.py
-	$(PYTHON) tools/mksbpic.py data/portraits/starbase.raw $@
+	$(PYTHON) tools/mksbpic.py --under 12 21 0 19 data/portraits/starbase.raw $@
+ydpic: data/portraits/shipyard.raw tools/mksbpic.py tools/pack.py
+	$(PYTHON) tools/mksbpic.py data/portraits/shipyard.raw $@
+ydicon: data/portraits/yardicons.raw tools/mkydicon.py tools/pack.py
+	$(PYTHON) tools/mkydicon.py data/portraits/yardicons.raw $@
+# the shipyard's tune, for COMM's font's RAM ($C800) while the hangar shows
+ydtune: uqmmusic/stamp
+	$(PYTHON) -c "d = open('uqmmusic/shipyard_s.bin', 'rb').read(); \
+	    assert len(d) <= 0x400; open('$@', 'wb').write(bytes([0, 0xC8]) + d)"
 # the dialogue's dictionary, data/commdict64.h (in git), made again from
 # the text (slow: some minutes)
 commdict: test_commwalk
@@ -1561,7 +1575,7 @@ font:
 clean:
 	rm -f *.prg.hi *.prg.ent *.prg.spr *.prg.top
 	rm -rf $(SAN_DIR) commsrc commtext commovl commovl_t lrep
-	rm -f test_save test_ship svoff.s comm.prg comm.pk comm.map comm.lbl comm_t.prg comm_t.pk comm_t.map comm_t.lbl uqmbcm.prg uqmbcmp.prg uqm64_c.d81 sbpic
+	rm -f test_save test_ship svoff.s comm.prg comm.pk comm.map comm.lbl comm_t.prg comm_t.pk comm_t.map comm_t.lbl uqmbcm.prg uqmbcmp.prg uqm64_c.d81 sbpic ydpic ydicon ydtune
 	rm -f res.bin resuqm.bin res.o drive.bin drive81.bin boot.prg bootp.prg melee.prg battle.prg melee.pk battle.pk battlec.prg battlec.pk \
 	      melee.map melee.lbl battle.map battle.lbl battlec.map battlec.lbl melee_t.* battle_t.* \
 	      melee64_switch.d64 vice_switch.png
