@@ -861,13 +861,13 @@ UQM_PRGS = hyper=hyper.pk hyspr=hyper_spr.prg hyhi=hyper_hi.prg \
 UQM_DISK_DEP = hyper.pk hyper_spr.prg hyper_hi.prg gev/gevh gev/gevs gev/hymus gev/qumus starmap.pk \
            solarsys.pk ssovl/ssfl1 orbit.pk orovl/ssgen1 orbitovl/orbtopo \
            battlec.pk ovlc \
-           comm.pk commovl/stamp commovl/sb commovl/mn commtext/stamp \
+           comm.pk commovl/stamp commovl/sb commovl/mn commtext/stamp sbpic \
            lander.pk lndtopo.prg lndsp1.prg lndspr.prg lrep/stamp \
            slides.pk tools/mkd81.sh
-LREP_DISK = $(foreach f,$(wildcard lrep/lrep?),$(notdir $(f))=$(f)) \
-            credits=lrep/credits
+# (the credits, lrep/credits: on disk 2, uqm64s.d81)
+LREP_DISK = $(foreach f,$(wildcard lrep/lrep?),$(notdir $(f))=$(f))
 UQM_DISK = $(UQM_PRGS) $(LREP_DISK) \
-	    battle=battlec.pk comm=comm.pk sb=commovl/sb mn=commovl/mn \
+	    battle=battlec.pk comm=comm.pk sb=commovl/sb sbpic=sbpic mn=commovl/mn \
 	    $(foreach f,$(wildcard commovl/c??),$(notdir $(f))=$(f)) \
 	    $(foreach f,$(wildcard commtext/t???),$(notdir $(f))=$(f))
 uqm64.d81: uqmbcmp.prg $(UQM_DISK_DEP)
@@ -948,7 +948,7 @@ gev/gevs_slice: solarsys_slice.prg $(GEV_DEP)
 uqm64_slice.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg gev/gevh gev/hymus gev/qumus \
                  starmap.pk solarsys_slice.pk ssovl_slice/ssfl1 gev/gevs_slice \
                  orbit_trip.pk orovl_trip/ssgen1 battlec.pk ovlc comm.pk \
-                 commovl/stamp commovl/sb commovl/mn commtext/stamp $(LND_TRIP_FILES) \
+                 commovl/stamp commovl/sb commovl/mn commtext/stamp sbpic $(LND_TRIP_FILES) \
                  lrep/stamp tools/mkd81.sh
 	BATTLE_OVL=ovlc sh tools/mkd81.sh $@ uqmbootp.prg hyper=hyper.pk \
 	    hyspr=hyper_spr.prg hyhi=hyper_hi.prg starmap=starmap.pk \
@@ -956,7 +956,7 @@ uqm64_slice.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg gev/gevh gev/h
 	    solarsys=solarsys_slice.pk orbit=orbit_trip.pk \
 	    $(subst ssovl/,ssovl_slice/,$(SS_OVLS)) \
 	    $(subst orovl/,orovl_trip/,$(OR_OVLS)) \
-	    battle=battlec.pk comm=comm.pk sb=commovl/sb mn=commovl/mn $(LND_TRIP_DISK) \
+	    battle=battlec.pk comm=comm.pk sb=commovl/sb sbpic=sbpic mn=commovl/mn $(LND_TRIP_DISK) \
 	    $(LREP_DISK) \
 	    $(foreach f,$(wildcard commovl/c??),$(notdir $(f))=$(f)) \
 	    $(foreach f,$(wildcard commtext/t???),$(notdir $(f))=$(f))
@@ -985,14 +985,14 @@ vice-melee: uqm64.d81 uqm64s.d81
 	$(PYTHON) tools/vicemelee.py uqm64.d81 uqm64s.d81 comm.lbl \
 	    melee_u.lbl battle.lbl
 # COMM's reports and the end (tools/viceend.py): Phase 9
-vice-end: uqm64.d81 test_save
-	$(PYTHON) tools/viceend.py uqm64.d81 comm.lbl end.png
+vice-end: uqm64.d81 uqm64s.d81 test_save
+	$(PYTHON) tools/viceend.py uqm64.d81 uqm64s.d81 comm.lbl end.png
 
 # the last battle (tools/vicesam.py): COMM's Sa-Matra, its parts on the
 # screen, the generators gone, the flagship (the bomb) in the gate: won,
 # ORBIT's end
-vice-samatra: uqm64.d81 test_save
-	$(PYTHON) tools/vicesam.py uqm64.d81 comm.lbl battlec.lbl sam.png
+vice-samatra: uqm64.d81 uqm64s.d81 test_save
+	$(PYTHON) tools/vicesam.py uqm64.d81 uqm64s.d81 comm.lbl battlec.lbl sam.png
 
 # the rare game events' files (tools/vicegev.py): a saved game in HYPER,
 # then one in Sol's system, the Yehat's rebellion due the next day: the
@@ -1457,11 +1457,12 @@ slides:
 # (the title asks for it): MELEE (melee_u), MELEE64's BATTLE with its
 # ships, race overlays (ovl/) and loading pictures (data/pics)
 uqm64s.d81: $(wildcard data/slides/s*) melee_u.pk battle_u.pk ovl \
-            $(wildcard data/pics/p??)
+            $(wildcard data/pics/p??) lrep/stamp
 	c1541 -format "uqm64 story,u7" d81 $@ >/dev/null
 	for f in data/slides/s*; do \
 	    c1541 $@ -write $$f $$(basename $$f) >/dev/null; done
 	c1541 $@ -write melee_u.pk melee -write battle_u.pk battle >/dev/null
+	c1541 $@ -write lrep/credits credits >/dev/null   # (COMM's end)
 	for f in data/ships/s*.spr; do \
 	    c1541 $@ -write $$f $$(basename $$f .spr) >/dev/null; done
 	for f in data/digi/d?? data/digi/e?? data/pics/p??; do \
@@ -1492,11 +1493,18 @@ commtext/stamp: tools/mktext.py tools/pack.py game/commrt64.h \
 	@touch $@
 # the dialogue's portraits, data/portraits/v<id> (in git; in the scripts'
 # overlay files), from ../uqm with mc64convert (Go; tools/mkportrait/go.mod
-# names its copy); a sheet of them all, portraits.png
+# names its copy); a sheet of them all, portraits.png; and the starbase's
+# picture, data/portraits/starbase.raw (in git: sbpic below), its preview
+# sbpic.png
 portraits:
 	cd tools/mkportrait && GOFLAGS=-mod=mod go build -o ../../mkportrait .
 	$(PYTHON) tools/mkportraits.py $(UQM_DIR)/content/base ./mkportrait \
 	    data/portraits portraits.png
+	./mkportrait -cols 40 -rows 25 $(UQM_DIR)/content/base/ui/starbase-000.png \
+	    data/portraits/starbase.raw sbpic.png
+# the starbase's menu's picture (game/sbovl64.c base_screen)
+sbpic: data/portraits/starbase.raw tools/mksbpic.py tools/pack.py
+	$(PYTHON) tools/mksbpic.py data/portraits/starbase.raw $@
 # the dialogue's dictionary, data/commdict64.h (in git), made again from
 # the text (slow: some minutes)
 commdict: test_commwalk
@@ -1550,7 +1558,7 @@ font:
 clean:
 	rm -f *.prg.hi *.prg.ent
 	rm -rf $(SAN_DIR) commsrc commtext commovl commovl_t lrep
-	rm -f test_save test_ship svoff.s comm.prg comm.pk comm.map comm.lbl comm_t.prg comm_t.pk comm_t.map comm_t.lbl uqmbcm.prg uqmbcmp.prg uqm64_c.d81
+	rm -f test_save test_ship svoff.s comm.prg comm.pk comm.map comm.lbl comm_t.prg comm_t.pk comm_t.map comm_t.lbl uqmbcm.prg uqmbcmp.prg uqm64_c.d81 sbpic
 	rm -f res.bin resuqm.bin res.o drive.bin drive81.bin boot.prg bootp.prg melee.prg battle.prg melee.pk battle.pk battlec.prg battlec.pk \
 	      melee.map melee.lbl battle.map battle.lbl battlec.map battlec.lbl melee_t.* battle_t.* \
 	      melee64_switch.d64 vice_switch.png

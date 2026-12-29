@@ -128,3 +128,5 @@ __pycache__/
 # make portraits: the converter (tools/mkportrait)
 /mkportrait
 /uqmmusic/
+/sbpic
+/sbpic.png

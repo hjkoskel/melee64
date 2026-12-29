@@ -27,6 +27,10 @@ ph_u8 sb_run (ph_u8 what);
 
 res_state g_res;
 ph_u8 sb_host_vic[64], sb_host_screen[1000];
+/* the starbase's menu's picture (sbovl64.c base_screen): its bitmap and
+ * colour RAM; the item chosen (main_comm.c's) */
+ph_u8 sb_host_bm[8000], sb_host_col[1000];
+ph_u8 sb_sel;
 
 static const char *script;
 static long calls;
@@ -469,6 +473,32 @@ int main (void)
     check (g_uqm.n_escorts == 1 && ESC_RACE (0) == HUMAN_SHIP
             && ESC_CREW (0) == 3, "the escort kept");
     check (on_screen ("Earthling"), "the escort not listed");
+
+    /* the starbase's menu (its picture's buttons): fire on the first,
+     * the commander; up from it wraps to Depart; up twice, Save or Load;
+     * down to Outfit, in and back out (the menu again, Outfit still
+     * chosen), down three to Depart */
+    uqm_new_game ();
+    sb_sel = 0;
+    run (SB_RUN_BASE, "F");
+    check (answer == SBR_TALK && sb_sel == 0, "the commander not chosen");
+    check (sb_host_bm[12 * 320 + 8 + 6] == 0x7D, "no S on the button");
+    check (sb_host_col[12 * 40 + 1] == 1 && sb_host_col[14 * 40 + 1] == 0,
+            "the first button not lit");
+    run (SB_RUN_BASE, "UF");
+    check (answer == SBR_BACK && sb_sel == 4, "up did not wrap to Depart");
+    sb_sel = 0;
+    run (SB_RUN_BASE, "UUF");
+    check (answer == SBR_GAME && sb_sel == 3, "Save or Load not chosen");
+    sb_sel = 0;
+    run (SB_RUN_BASE, "DFBDDDF");
+    check (answer == SBR_BACK && sb_sel == 4, "not away after the outfit");
+    check (strstr (printed, "Outfit Starship") != 0 || on_screen ("Outfit"),
+            "the outfit not shown");
+    check (sb_host_col[20 * 40 + 1] == 1 && sb_host_col[14 * 40 + 1] == 0,
+            "Depart not lit");
+    check (sb_host_vic[0x18] == 0x02 && sb_host_vic[0x16] == 0x08,
+            "not the text screen after the menu");
 
     ship_menu_checks ();
 

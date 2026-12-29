@@ -12,10 +12,12 @@ and a save disk with a saved game in slot 0 (test_save -w hyper), in VICE (PAL, 
      then the switch to ORBIT, prev COMM, g_uqm.comm still COMM_REPORT,
      the DiscoveryString handed back (disc_after, index_after);
   3. that switch made COMM's again, the end (COMM_ENDING; a test's
-     RBF_AUTO: no waits): the 15 outtakes (WON_LAST_BATTLE), the
-     credits rolled (fire ends them), then the title (no game).
+     RBF_AUTO: no waits): the 15 outtakes (WON_LAST_BATTLE), disk 2
+     asked for and put in (the credits are there), the credits rolled
+     (fire ends them), the game disk asked for again and put in, then
+     the title (no game).
 
-usage: tools/viceend.py GAME_D81 COMM_LBL [SHOT.png]
+usage: tools/viceend.py GAME_D81 STORY_D81 COMM_LBL [SHOT.png]
 (run from c64/)
 """
 import os
@@ -67,11 +69,13 @@ def redirect(s, comm, lrep=None, flags=0):
 
 
 def main():
-    d81, clbl = sys.argv[1:3]
-    shot = os.path.abspath(sys.argv[3] if len(sys.argv) > 3 else "end.png")
+    d81, sd81, clbl = sys.argv[1:4]
+    shot = os.path.abspath(sys.argv[4] if len(sys.argv) > 4 else "end.png")
     tmp = tempfile.mkdtemp(prefix="viceend")
     img = os.path.abspath("uqm64_end.d81")
     shutil.copyfile(d81, img)
+    story = os.path.join(tmp, "story.d81")
+    shutil.copyfile(sd81, story)
     s0, ix = os.path.join(tmp, "s0.prg"), os.path.join(tmp, "ix.prg")
     subprocess.run(["./test_save", "-w", "hyper", s0, ix], check=True,
                    stdout=subprocess.DEVNULL)
@@ -143,6 +147,9 @@ def main():
         vc.cmd(s, "x")
         t1 = time.time()
         titles = set()
+        # the keys of this COMM: disk 2 in, the credits ended, disk 1 in
+        asked = [False, False]
+        credits = False
         while time.time() - t1 < 900:
             time.sleep(0.25)            # (the outtakes go by fast: ~0.5 s
             s = vc.connect()            # each in warp)
@@ -152,10 +159,23 @@ def main():
             joined = " ".join(rows)
             if "Load Game" in joined and len(titles) > 3:
                 break
-            if "CORE TEAM" in joined.upper():
+            if "Insert disk 2" in joined and not asked[0]:
+                print("viceend: disk 2 asked for after %d s"
+                      % (time.time() - t1))
+                vs.attach(s, story)
+                vs.script(s, clbl, [IN_FIRE], 0)
+                asked[0] = True
+            if "CORE TEAM" in joined.upper() and not credits:
                 vc.cmd(s, 'screenshot "%s" 2' % (shot[:-4] +
                                                  "_credits.png"))
-                vs.script(s, clbl, [IN_FIRE])
+                vs.script(s, clbl, [IN_FIRE], 1)
+                credits = True
+            if "Insert disk 1" in joined and not asked[1]:
+                print("viceend: disk 1 asked for after %d s"
+                      % (time.time() - t1))
+                vs.attach(s, img)
+                vs.script(s, clbl, [IN_FIRE], 2)
+                asked[1] = True
             vc.cmd(s, "x")
         else:
             check(False, "no title after the end")
@@ -166,6 +186,8 @@ def main():
               % (time.time() - t1, r[vc.RS_GAME_OK], g[UG_ACTIVITY],
                  ", ".join(sorted(titles))))
         check(r[vc.RS_GAME_OK] == 0, "a game after the end")
+        check(asked == [True, True], "the disks not asked for")
+        check(credits, "no credits")
         check(len(titles) >= 10, "too few outtakes")
         vc.cmd(s, 'screenshot "%s" 2' % shot)
         vc.cmd(s, "x")

@@ -933,6 +933,32 @@ reductions and how it is checked.
     the starbase menu's "Save or Load Game" (Phase 8). The Chmmr
     taking the flagship to the starbase (bomb state 2) came in
     Phase 9.
+  - **The menu as UQM draws it (later):** UQM's picture
+    (`ui/starbase-000.png`) on the whole screen and the menu as five
+    grey buttons on its left, the chosen one's text white, the RU in a
+    box below (`sbovl64.c` base_menu, `SB_RUN_BASE`).
+    - The picture: `tools/mkportrait -cols 40 -rows 25` (mc64convert's
+      engine) into `data/portraits/starbase.raw` (in git, `make
+      portraits`); `tools/mksbpic.py` makes the file `sbpic` (8 blocks):
+      rows 0–21, the cells under the buttons zeroed, as three
+      `pack.py` streams (colour RAM, colours, bitmap), each unpacked by
+      COMM's `comm_unpack`, the bitmap's in place at $E000 (the tool
+      checks it). It is loaded each time the menu comes, since the
+      bitmap is COMM's portrait and phrase memory.
+    - The buttons' letters are drawn into the bitmap: a 3×5 font, one
+      letter a cell (3 multicolour pixels and a gap); %11 the text
+      (colour RAM, so the highlight is a colour change), %01 the
+      button's grey, %10 its light top edge.
+    - The menu moved into the overlay: Outfit and Shipyard run from it
+      and come back to it; it answers COMM with `SBR_TALK` (the
+      commander), `SBR_GAME` (Save or Load) or `SBR_BACK` (depart).
+      COMM's main program lost its text menu (it now has about 350
+      bytes free); `sb` is 12.9 KB of 15.8 KB.
+    - Disk room: the credits moved to disk 2 (below, §7.15).
+    - Checks: `test_sbui` plays the menu (the answers, the wrap,
+      Outfit and back, the letters and the highlight in the bitmap);
+      `tools/vicecamp.py` knows the picture by its first button's
+      colours.
 
 ### 7.11 Encounters and campaign battles
 
@@ -1153,6 +1179,11 @@ reductions and how it is checked.
     plays the outtakes (`WON_LAST_BATTLE`, as UQM's
     `Credits (TRUE)`), rolls the credits (`tools/mklrep.py`, centred
     lines, the headings coloured; fire ends them) and shows the title.
+    The credits are on disk 2 (they left the game disk for the
+    starbase's picture, §7.10): COMM asks "Insert disk 2 (the story
+    disk)" after the outtakes and "Insert disk 1 (the game disk)"
+    after the credits (its sign `ssfl2`, as the ship's menu checks it);
+    `tools/viceend.py` and `tools/vicesam.py` change the disks there.
   - The game over (a lost game) stays the text screen of Phase 8: UQM
     shows no slides there either, only its own `RestartMenu`.
   - Not yet (then): the presentations' music (`introx.mod`,
@@ -2215,7 +2246,8 @@ outfit → hyperspace → another star → back on the game's disk):**
   - **The starbase menu** (`DoStarBase`) in COMM, after the visit's
     conversations: Starbase Commander (the Starbase script), Outfit
     Starship, Shipyard, Depart StarBase (`STARBASE_VISITED` 0). It
-    shows the RU.
+    shows the RU. (Later UQM's picture with the menu on its left:
+    §7.10.)
   - **Time passage** (`DoTimePassage`, 14 days, the screen dark for a
     moment) before the commander's talk about the Moon base or the
     bomb. **`InstallBombAtEarth`** (bomb state 2 with no starbase): the

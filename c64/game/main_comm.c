@@ -1077,81 +1077,45 @@ static ph_u8 run_sb (ph_u8 what)
 
 static void dispatch (ph_u8 r);
 
-/* DoStarBase: talk to the commander, outfit, the shipyard, depart */
+/* DoStarBase: the starbase overlay's menu (UQM's picture, the menu on
+ * its left: sbovl64.c base_menu, which runs Outfit and Shipyard), the
+ * commander and the game's menu from here; the check (auto_play): the
+ * overlay's rule once, then away */
+ph_u8 sb_sel;                       /* (the overlay's: the item chosen) */
+/* ultoa linked here, as before the menu went: the overlays share it
+ * (tools/mkcomm.py links them against this program's labels first) */
+const void *const comm_keep_ultoa = (const void *) ultoa;
+
 static void starbase_menu (void)
 {
-    static const char *const item[5] =
-    {
-        "Starbase Commander", "Outfit Starship", "Shipyard",
-        "Save or Load Game", "Depart StarBase"
-    };
-    static ph_u8 sel, i, j, done_auto;
-    static char ru[12];
+    static ph_u8 j;
 
-    sel = 0;
-    done_auto = 0;
+    sb_sel = 0;
     for (;;)
     {
-        VIC[0x11] = 0x0B;
-        MUS_START (comm_sb_tune);   /* starbase.c */
-        clear_rows (0, 24);
-        print (16, 0, "Starbase", C_YELLOW);
-        rule (1);
-        for (;;)
+        if (auto_play)
         {
-            for (i = 0; i < 5; ++i)
-            {
-                j = (ph_u8) strlen (item[i]);
-                clear_rows ((ph_u8) (7 + 3 * i), (ph_u8) (7 + 3 * i));
-                print ((ph_u8) ((40 - j) / 2), (ph_u8) (7 + 3 * i), item[i],
-                        i == sel ? C_YELLOW : C_GREY);
-            }
-            clear_rows (4, 4);
-            ru[0] = 'R';
-            ru[1] = 'U';
-            ru[2] = ' ';
-            ultoa (g_uqm.res_units, ru + 3, 10);
-            print ((ph_u8) ((40 - strlen (ru)) / 2), 4, ru, C_LTGREY);
-            VIC[0x11] = 0x1B;
-            if (auto_play)
-            {
-                /* the check: the overlay's rule once, then away */
-                sel = done_auto ? 4 : 1;
-                done_auto = 1;
-                break;
-            }
-            wait_release ();
-            do
-                j = keys ();
-            while (!(j & (IN_UP | IN_DOWN | IN_LEFT | IN_RIGHT | IN_FIRE)));
-            if (j & IN_FIRE)
-                break;
-            sel = (ph_u8) ((sel + (j & (IN_UP | IN_LEFT) ? 4 : 1)) % 5);
+            run_sb (SB_RUN_AUTO);
+            break;
         }
-        wait_release ();
-        if (sel == 4)
+        j = run_sb (SB_RUN_BASE);
+        if (j == SBR_TALK)
         {
-            SET_GAME_STATE (STARBASE_VISITED, 0);
-            return;
+            init_communication (COMMANDER_CONVERSATION);
+            SET_GAME_STATE (GLOBAL_FLAGS_AND_DATA, 0xFF);
         }
-        if (sel == 3)
+        else if (j == SBR_GAME)
         {
             /* (outfit.c's OUTFIT_SAVELOAD: a game loaded, or quit, goes
              * from here) */
             j = run_sb (SB_RUN_GAME);
             if (j != SBR_BACK)
                 dispatch (j);
-            continue;
-        }
-        if (sel == 0)
-        {
-            init_communication (COMMANDER_CONVERSATION);
-            SET_GAME_STATE (GLOBAL_FLAGS_AND_DATA, 0xFF);
         }
         else
-            run_sb (auto_play ? SB_RUN_AUTO
-                    : sel == 1 ? SB_RUN_OUTFIT : SB_RUN_SHIPYARD);
+            break;
     }
+    SET_GAME_STATE (STARBASE_VISITED, 0);
 }
 #endif
 
@@ -1392,6 +1356,27 @@ static const ph_u8 outtakes[] =
 
 /* the credits (the file "credits": tools/mklrep.py), rolled up from
  * the bottom a line each 1/3 s, fire to end them; then the title */
+/* name loaded (to addr, 0: its own), "Insert ..." asked until it is
+ * there (a test's too: tools/viceend.py puts the disk in and presses) */
+static void ask_disk (const char *s, const char *name, ph_u16 addr)
+{
+    for (;;)
+    {
+        if (g_res.fast)
+            g_res.fast |= 0x80;     /* (another disk: game/drive.s) */
+        if (disk_load (name, addr) == 0)
+            break;
+        clear_rows (0, 24);
+        print (5, 11, s, C_WHITE);
+        print (5, 13, "and press fire.", C_GREY);
+        wait_release ();
+        while (!(keys () & IN_FIRE))
+            ;
+        wait_release ();
+        clear_rows (0, 24);
+    }
+}
+
 static void the_end (void)
 {
     const ph_u8 *t;
@@ -1404,8 +1389,13 @@ static void the_end (void)
         g_res.u.camp.infinite = 0;
         init_communication (outtakes[i]);
     }
+    /* the credits: on disk 2 (the game disk's room went to the
+     * starbase's picture) */
     memcpy (file_name, "credits", 8);
-    load_packed (COMM_TEXT_BUF, COMM_TEXT_BUF + COMM_BANK + COMM_MARGIN);
+    portrait_ok = 0;
+    ask_disk ("Insert disk 2 (the story disk)", file_name, 0);
+    comm_unpack ((void *) COMM_TEXT_BUF, *(void **) (COMM_TEXT_BUF
+            + COMM_BANK + COMM_MARGIN - 2));
     cur_bank = 0xFF;
     clear_rows (0, 24);
     wait_release ();
@@ -1428,6 +1418,9 @@ static void the_end (void)
             SleepThread (17);       /* (a frame) */
         }
     }
+    /* the game disk back (its sign: SOLARSYS's overlay ssfl2, as the
+     * ship's menu's menuovl64.c insert_disk) */
+    ask_disk ("Insert disk 1 (the game disk)", "ssfl2", COMM_TEXT_BUF);
     g_res.game_ok = 0;
     dispatch (run_sb (SB_RUN_TITLE));
 }

@@ -4,7 +4,10 @@
 // converted by mc64convert's engine (YUV matching, a little smoothing and
 // saturation).
 //
-// usage: mkportrait IN.png OUT.raw [PREVIEW.png]
+// usage: mkportrait [-cols N -rows N] IN.png OUT.raw [PREVIEW.png]
+//
+// -cols, -rows: the cells (32 x 13, a portrait; the starbase's picture
+// 40 x 25, tools/mksbpic.py)
 //
 // OUT.raw, the picture's cells row by row (main_comm.c portrait_show
 // unpacks it to $E000 and sets it in the middle of the screen's 40
@@ -17,6 +20,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"image"
 	"image/color"
@@ -29,18 +33,22 @@ import (
 )
 
 const (
-	cols       = 32
-	rows       = 13
 	blur       = 15
 	saturation = 70
 )
 
+var cols, rows int
+
 func main() {
-	if len(os.Args) < 3 {
-		fmt.Fprintln(os.Stderr, "usage: mkportrait IN.png OUT.raw [PREVIEW.png]")
+	flag.IntVar(&cols, "cols", 32, "the picture's cells across")
+	flag.IntVar(&rows, "rows", 13, "the picture's cells down")
+	flag.Parse()
+	args := flag.Args()
+	if len(args) < 2 {
+		fmt.Fprintln(os.Stderr, "usage: mkportrait [-cols N -rows N] IN.png OUT.raw [PREVIEW.png]")
 		os.Exit(2)
 	}
-	img, err := mc.LoadImage(os.Args[1])
+	img, err := mc.LoadImage(args[0])
 	if err != nil {
 		fail(err)
 	}
@@ -78,11 +86,11 @@ func main() {
 	}
 	out := append(append(append(append([]byte{}, bitmap...), scr...),
 		col...), bm.Background)
-	if err := os.WriteFile(os.Args[2], out, 0o644); err != nil {
+	if err := os.WriteFile(args[1], out, 0o644); err != nil {
 		fail(err)
 	}
-	if len(os.Args) > 3 {
-		preview(os.Args[3], bm, bitmap, scr, col)
+	if len(args) > 2 {
+		preview(args[2], bm, bitmap, scr, col)
 	}
 }
 

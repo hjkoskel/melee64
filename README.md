@@ -48,7 +48,7 @@ This builds every program and writes the disk images:
 | Image | Disk | What is on it |
 |---|---|---|
 | `uqm64.d81` | disk 1, the game disk | the boot file, all the game's programs, the dialogue, the ships |
-| `uqm64s.d81` | disk 2, the story disk | the intro and ending pictures, SuperMelee with its ships |
+| `uqm64s.d81` | disk 2, the story disk | the intro and ending pictures, the credits, SuperMelee with its ships |
 | `uqm64sv.d81` | the save disk | your saved games (6 slots); made blank once, never rebuilt |
 
 A first build from a fresh clone takes about 3–4 minutes. `make test`
@@ -72,7 +72,8 @@ which is the same as
   `pulse` or `alsa`), or start VICE with, say,
   `x64sc -sound -sounddev pulse ...`.
 - **Disk 2.** The game asks for it before the intro of a new game,
-  before the ending, and for Super Melee on the title ("Insert disk 2
+  before the ending, before the credits, and for Super Melee on the
+  title ("Insert disk 2
   (the story disk)"). Press **Alt+8**, choose `uqm64s.d81`, then press
   fire. When it asks for disk 1 again, attach `uqm64.d81` the same way.
   (RUN/STOP skips the intro if you would rather not swap.)

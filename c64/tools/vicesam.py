@@ -17,10 +17,11 @@ The harness is tools/vicesave.py's (res_switch caught as a loop).
      with RB_WON;
   4. ORBIT: the end begins (WON_LAST_BATTLE, COMM_ENDING): SLIDES (a
      test's: no story disk, on at once), then COMM;
-  5. COMM: the outtakes, the credits (fire ends them), the title (no
+  5. COMM: the outtakes, disk 2 asked for and put in, the credits
+     (fire ends them), the game disk asked for and put in, the title (no
      game): from a saved game to the end's title.
 
-usage: tools/vicesam.py GAME_D81 COMM_LBL BATTLE_LBL [SHOT.png]
+usage: tools/vicesam.py GAME_D81 STORY_D81 COMM_LBL BATTLE_LBL [SHOT.png]
 (run from c64/)
 """
 import os
@@ -216,12 +217,14 @@ def ship(b, side):
 
 
 def main():
-    d81, clbl, blbl = sys.argv[1:4]
-    shot = os.path.abspath(sys.argv[4] if len(sys.argv) > 4 else "sam.png")
+    d81, sd81, clbl, blbl = sys.argv[1:5]
+    shot = os.path.abspath(sys.argv[5] if len(sys.argv) > 5 else "sam.png")
     gb = vc.label(blbl, "_g_battle")
     tmp = tempfile.mkdtemp(prefix="vicesam")
     img = os.path.abspath("uqm64_sam.d81")
     shutil.copyfile(d81, img)
+    story = os.path.join(tmp, "story.d81")
+    shutil.copyfile(sd81, story)
     s0, ix = os.path.join(tmp, "s0.prg"), os.path.join(tmp, "ix.prg")
     subprocess.run(["./test_save", "-w", "samatra", s0, ix], check=True,
                    stdout=subprocess.DEVNULL)
@@ -367,6 +370,8 @@ def main():
         t1 = time.time()
         titles = set()
         skipped = False
+        at = 0                          # (this COMM's keys so far)
+        asked = [False, False]
         while time.time() - t1 < 600:
             time.sleep(0.25)
             s = vc.connect()
@@ -381,9 +386,18 @@ def main():
             joined = " ".join(rows)
             if "Load Game" in joined:
                 break
+            # the disks: 2 for the credits, then the game's again
+            for i, (ask, disk) in enumerate((("Insert disk 2", story),
+                                             ("Insert disk 1", img))):
+                if ask in joined and not asked[i]:
+                    vs.attach(s, disk)
+                    vs.script(s, clbl, [IN_FIRE], at)
+                    at += 1
+                    asked[i] = True
             # (the credits cut short once 8 of their screens were seen)
-            if len(titles) >= 8 and not skipped:
-                vs.script(s, clbl, [IN_FIRE])
+            if len(titles) >= 8 and asked[0] and not skipped:
+                vs.script(s, clbl, [IN_FIRE], at)
+                at += 1
                 skipped = True
             vc.cmd(s, "x")
         else:
@@ -395,6 +409,7 @@ def main():
         print("vicesam: the titles: %s" % "; ".join(sorted(titles)))
         check(r[vc.RS_GAME_OK] == 0 and len(titles) >= 8,
               "not the outtakes and the title")
+        check(asked == [True, True], "the disks not asked for")
         vc.cmd(s, "x")
     finally:
         vice.terminate()

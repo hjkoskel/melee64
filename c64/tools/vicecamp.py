@@ -54,6 +54,9 @@ RES_SWITCH = 0xB200
 STUB = 0xFFC0                       # SOLARSYS's TOPRAM, free past $FFBF
 
 
+SB_BUTTON = 0xCF                    # (the starbase's buttons: grey, light grey)
+
+
 def watch_comm(shot, done, limit=120, titles=()):
     """COMM's text screen ($C000) as it runs, until done(res_state): the
     alien's lines seen (rows 2-15, or 14-19 under a portrait: COMM's
@@ -101,6 +104,17 @@ def watch_comm(shot, done, limit=120, titles=()):
                     or d011[0] & 0x10 != 0x10:
                 cmd(s, "x")
                 continue
+        elif d018 and d018[0] & 0xFE == 0x08 and d011 \
+                and d011[0] & 0x30 == 0x30:
+            # the starbase's menu, its picture (sbovl64.c base_screen):
+            # "Starbase", known by its first button's colours
+            if "Starbase" in titles and "Starbase" not in watch_comm.shots \
+                    and mem(s, 0xC000 + 12 * 40, 1) == [SB_BUTTON]:
+                f = re.sub(r"\.png$", "", shot) + "_Starbase.png"
+                cmd(s, 'screenshot "%s" 2' % f)
+                watch_comm.shots["Starbase"] = ["(the picture)"]
+            cmd(s, "x")
+            continue
         elif not d018 or d018[0] & 0xFE != 0x02 or not d011 \
                 or d011[0] & 0x30 != 0x10:  # (not COMM's text screen)
             cmd(s, "x")

@@ -124,6 +124,10 @@ void comm_wait_release (void);
  * SB_RUN_OUTFIT .. SB_RUN_AUTO) and the ship's menu's ("mn",
  * game/menuovl64.c: SB_RUN_MENU ..): their header's first word, sb_run
  * (what) or menu_run (what), which answers SBR_* */
+#define SB_RUN_BASE     0           /* the starbase's menu (UQM's
+                                     * picture): Outfit and Shipyard
+                                     * there; SBR_TALK, SBR_GAME or
+                                     * SBR_BACK (depart)               */
 #define SB_RUN_OUTFIT   1
 #define SB_RUN_SHIPYARD 2
 #define SB_RUN_AUTO     3           /* the check: sb_auto, its CRC in
@@ -144,6 +148,8 @@ void comm_wait_release (void);
 #define SBR_NEW     3               /* a new game                      */
 #define SBR_MELEE   4               /* SuperMelee: disk 2 in the drive
                                      * (MELEE is on it)                */
+#define SBR_TALK    5               /* the starbase's menu: the commander */
+#define SBR_GAME    6               /* its Save or Load Game           */
 typedef struct sb_ovl
 {
     ph_u8 (*run) (ph_u8 what);

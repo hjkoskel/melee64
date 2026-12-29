@@ -540,6 +540,183 @@ extern const unsigned char sb_outfit_tune[], sb_shipyard_tune[];
 #define SB_TUNE(t) mus_start (t)
 #endif
 
+/* --- the starbase's menu (starbase.c DoStarBase) ---------------------- */
+
+/* UQM's picture (ui/starbase-000.png) on the whole screen, the menu as
+ * grey buttons on its left: the file "sbpic" (tools/mksbpic.py: three
+ * streams, colour RAM, colours, bitmap; it ends at PIC_END, its trailer
+ * their addresses and the background), loaded each time the menu comes
+ * (the bitmap is COMM's portrait and phrase memory, the colours its
+ * text screen); rows PIC_ROWS.. cleared (the RU's box) */
+#ifdef SB_HOST
+extern ph_u8 sb_host_bm[8000], sb_host_col[1000], sb_host_buf[];
+ph_u8 sb_host_load (const char *name, ph_u8 *dst);
+#define PIC_BM sb_host_bm
+#define PIC_COL sb_host_col
+#else
+ph_u8 __fastcall__ disk_load (const char *name, ph_u16 addr);
+void __fastcall__ comm_unpack (void *dst, const void *src);
+extern const unsigned char comm_sb_tune[];  /* commmus_c64.s */
+#define PIC_BM ((ph_u8 *) 0xE000)
+#define PIC_COL ((ph_u8 *) 0xD800)
+#define PIC_END 0xFF40u             /* (COMM_TLOAD_END) */
+#endif
+#define PIC_ROWS 22
+#define BOX_W 20                    /* the buttons: columns 0..19 */
+#define BOX_ROW 12                  /* the first's top row; 2 rows each */
+#define RU_ROW 23
+extern ph_u8 sb_sel;                /* main_comm.c: the item chosen */
+
+static const char *const base_item[5] =
+{
+    "STARBASE COMMANDER", "OUTFIT STARSHIP", "SHIPYARD",
+    "SAVE OR LOAD GAME", "DEPART STARBASE"
+};
+
+/* the buttons' letters: 3 x 5 multicolour pixels, a row's pixels in its
+ * bits 2..0 (left to right); space, A-Z, 0-9 */
+static const ph_u8 font[37][5] =
+{
+    {0,0,0,0,0},
+    {2,5,7,5,5}, {6,5,6,5,6}, {3,4,4,4,3}, {6,5,5,5,6}, {7,4,6,4,7},
+    {7,4,6,4,4}, {3,4,5,5,3}, {5,5,7,5,5}, {7,2,2,2,7}, {1,1,1,5,2},
+    {5,5,6,5,5}, {4,4,4,4,7}, {5,7,7,5,5}, {6,5,5,5,5}, {2,5,5,5,2},
+    {6,5,6,4,4}, {2,5,5,6,3}, {6,5,6,5,5}, {3,4,2,1,6}, {7,2,2,2,2},
+    {5,5,5,5,7}, {5,5,5,5,2}, {5,5,7,7,5}, {5,5,2,5,5}, {5,5,2,2,2},
+    {7,1,2,4,7},
+    {7,5,5,5,7}, {2,6,2,2,7}, {6,1,2,4,7}, {6,1,2,1,6}, {5,5,7,1,1},
+    {7,4,6,1,6}, {3,4,7,5,7}, {7,1,2,2,2}, {7,5,7,5,7}, {7,5,7,1,6}
+};
+/* a letter's row as a cell's byte: its pixels %11 (the colour RAM: the
+ * text), the others and the gap after them %01 (the button's grey) */
+static const ph_u8 mc3[8] =
+    { 0x55, 0x5D, 0x75, 0x7D, 0xD5, 0xDD, 0xF5, 0xFD };
+
+static const ph_u8 *glyph (char c)
+{
+    if (c >= 'A' && c <= 'Z')
+        return font[c - 'A' + 1];
+    if (c >= '0' && c <= '9')
+        return font[c - '0' + 27];
+    return font[0];
+}
+
+/* a button: rows y, y + 1, columns 0 .. w - 1, the text s from column 1
+ * in colour c (on the button's grey: a light line above, black below) */
+static void box (ph_u8 y, ph_u8 w, const char *s, ph_u8 c)
+{
+    static ph_u8 x, l, *b;
+    static const ph_u8 *g;
+    static ph_u16 o;
+
+    for (x = 0; x < w; ++x)
+    {
+        g = glyph (x && *s ? *s++ : ' ');
+        b = PIC_BM + (ph_u16) y * 320 + x * 8;
+        for (l = 0; l < 16; ++l)
+            b[(l >> 3) * 320 + (l & 7)] = (ph_u8) (l == 0 || l >= 14 ? 0
+                    : l == 1 ? 0xAA : l >= 6 && l <= 10 ? mc3[g[l - 6]]
+                    : 0x55);
+        o = (ph_u16) y * 40 + x;
+        SCR[o] = SCR[o + 40] = (C_GREY << 4) | C_LTGREY;
+        PIC_COL[o] = PIC_COL[o + 40] = c;
+    }
+}
+
+/* an item's text colour: the chosen one's white */
+static void item_colour (ph_u8 i, ph_u8 c)
+{
+    memset (PIC_COL + (BOX_ROW + 2 * i) * 40, c, BOX_W);
+    memset (PIC_COL + (BOX_ROW + 2 * i + 1) * 40, c, BOX_W);
+}
+
+static void base_screen (void)
+{
+    static ph_u8 i;
+    static char ru[12];
+#ifndef SB_HOST
+    static const ph_u16 *w;
+#endif
+
+    VIC[0x11] = 0x0B;
+#ifdef SB_HOST
+    (void) sb_host_load ("sbpic", sb_host_buf);
+#else
+    while (disk_load ("sbpic", 0) != 0)
+        ;                           /* (the loader asks again) */
+    w = (const ph_u16 *) (PIC_END - 7);
+    comm_unpack (PIC_COL, (const void *) w[0]);
+    comm_unpack (SCR, (const void *) w[1]);
+    comm_unpack (PIC_BM, (const void *) w[2]);
+    VIC[0x21] = *(const ph_u8 *) (PIC_END - 1);
+#endif
+    memset (PIC_BM + PIC_ROWS * 320, 0, (25 - PIC_ROWS) * 320);
+    memset (PIC_BM + (BOX_ROW + 10) * 320, 0, BOX_W * 8);  /* (the rest of
+                                     * the picture's own buttons) */
+    for (i = 0; i < 5; ++i)
+        box ((ph_u8) (BOX_ROW + 2 * i), BOX_W, base_item[i],
+                i == sb_sel ? C_WHITE : C_BLACK);
+    ru[0] = 'R';
+    ru[1] = 'U';
+    ru[2] = ' ';
+    ultoa (g_uqm.res_units, ru + 3, 10);
+    box (RU_ROW, 12, ru, C_LTGREY);
+    VIC[0x16] = 0x18;               /* multicolour bitmap: $E000, the */
+    VIC[0x18] = 0x08;               /* colours at $C000 */
+    VIC[0x11] = 0x3B;
+}
+
+/* COMM's text screen again (its registers as irq_c64.s's split sets
+ * them), blank */
+static void base_off (void)
+{
+    VIC[0x11] = 0x0B;
+    VIC[0x16] = 0x08;
+    VIC[0x18] = 0x02;
+    VIC[0x21] = 0;
+}
+
+/* the menu: Outfit and Shipyard run here, then the menu again; the
+ * others back to COMM's main (starbase_menu) */
+static ph_u8 base_menu (void)
+{
+    static ph_u8 j;
+
+    for (;;)
+    {
+        SB_TUNE (comm_sb_tune);         /* starbase.c */
+        base_screen ();
+        for (;;)
+        {
+            j = sb_key ();
+            if (j & IN_FIRE)
+                break;
+            if (j & (IN_UP | IN_DOWN | IN_LEFT | IN_RIGHT))
+            {
+                item_colour (sb_sel, C_BLACK);
+                sb_sel = (ph_u8) ((sb_sel + (j & (IN_UP | IN_LEFT) ? 4 : 1))
+                        % 5);
+                item_colour (sb_sel, C_WHITE);
+            }
+        }
+        base_off ();
+        comm_wait_release ();
+        if (sb_sel == 1)
+        {
+            SB_TUNE (sb_outfit_tune);
+            outfit ();
+        }
+        else if (sb_sel == 2)
+        {
+            SB_TUNE (sb_shipyard_tune);
+            shipyard ();
+        }
+        else
+            return (ph_u8) (sb_sel == 0 ? SBR_TALK : sb_sel == 3 ? SBR_GAME
+                    : SBR_BACK);
+    }
+}
+
 /* --- the entry ------------------------------------------------------ */
 
 ph_u8 sb_run (ph_u8 what)
@@ -548,6 +725,8 @@ ph_u8 sb_run (ph_u8 what)
 
     sb_msg_y = MSG_Y;
     comm_wait_release ();
+    if (what == SB_RUN_BASE)
+        return base_menu ();
     if (what == SB_RUN_OUTFIT)
     {
         SB_TUNE (sb_outfit_tune);       /* outfit.c (game/sbmus_c64.s) */
@@ -560,8 +739,11 @@ ph_u8 sb_run (ph_u8 what)
     }
     else
     {
-        /* the check: the rule, its CRC for tools/vicecamp.py, the two
-         * screens a moment each */
+        /* the check: the menu's picture, the rule, its CRC for
+         * tools/vicecamp.py, the two screens, a moment each */
+        base_screen ();
+        sb_frames (100);
+        base_off ();
         sb_auto (SB_AUTO_OPS);
         crc = sb_crc ();
         g_res.u.camp.name[0] = 0x53;    /* "SB" in ASCII */
