@@ -444,7 +444,7 @@ MELEE_PKS = melee.pk battle.pk melee_t.pk battle_t.pk
 $(MELEE_PKS): %.pk: %.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
 	$(PYTHON) tools/pack.py --stream $(RES_BASE) --hi --ent $< $@
 %.pk: %.prg tools/pack.py tools/lzb.py
-	$(PYTHON) tools/pack.py --stream $(RES_BASE) --hi --ent --lzb $< $@
+	$(PYTHON) tools/pack.py --stream $(RES_BASE) --hi --ent --spr --top --lzb $< $@
 
 # --- UQM64 (C64FULLUQMPORT.md): the full game ----------------------------
 #
@@ -684,11 +684,11 @@ LND_PRG_SRC = game/main_lander.c game/lander64.c game/lndpick64.c \
               game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
               game/lnd_c64.s game/keys_c64.s game/kbd_c64.s \
               game/rand_c64.s game/phys_c64.s game/disk_c64.s \
-              game/sqrt_c64.s
+              game/sqrt_c64.s game/topunp_c64.s
 LND_HDR     = $(LANDER_DEP) game/topo64.h data/plan64.h
 LND_FLAGS   = -DPRG_LANDER -DPH_C -DLNDSPR_AT=0xD000 -DRAND_FAST \
               --asm-define RAND_FAST --asm-define NO_BATTLE $(NO_MUS) \
-              --asm-define RESIDENT
+              --asm-define RESIDENT --asm-include-dir game
 # the game's LANDER plays music (MUS_MODE, C64FULLUQMPORT.md section
 # 7.16); the checks' builds have none (NO_MUSIC)
 NO_MUS      = --asm-define NO_MUSIC
@@ -752,14 +752,19 @@ lndsp1.prg: data/lndspr.bin
 lndspr.prg: data/lndspr.bin
 	$(PYTHON) -c "d = open('data/lndspr.bin', 'rb').read(); \
 	    open('$@', 'wb').write(bytes([0, 0xE0]) + d[4096:])"
+# LANDER's own files on the disks packed (lndtopo*, lndsp1, lndspr): its
+# unpacker at $FE00 (game/topunp_c64.s) unpacks each after its load
+%.lz: %.prg tools/toppack.py tools/lzb.py
+	$(PYTHON) tools/toppack.py $< $@
 
 # HYPER (C64FULLUQMPORT.md §7.3, §7.4): hyperspace and QuasiSpace.  The
 # physics in C (PH_C): math_c64.s would bring MELEE's battle with it
 #
 # The program is bigger than the room below the resident block: hyper.cfg
-# links two more files, which it loads to $E000 at start, the sprites
-# (hyspr) and the modules of HYPER_HI (hyhi: their code and constants run
-# there).  NO_BATTLE: no digitized sounds; RESIDENT: the resident
+# links two more parts for $E000, the sprites (hyper.prg.spr: a segment of
+# the packed program, tools/pack.py --spr, unpacked there by the switch;
+# hr_setup copies them away) and the modules of HYPER_HI (hyhi, a file
+# HYPER loads there after: their code and constants run there).  NO_BATTLE: no digitized sounds; RESIDENT: the resident
 # block's loader (disk_c64.s); DISK_SAVE: the loader's save area is the
 # blank screen ($C400 holds sprites)
 HYPER_HI    = game/gameev64.c game/gameevr64.c game/gstate64.c game/gnew64.c
@@ -799,10 +804,8 @@ define hyper_link
 	    $(if $(findstring HY_RCHK,$(2)),$(filter-out $(HY_CAMP),$(HYPER_SRC)),$(HYPER_SRC)) \
 	    $(3) hyhi_*.o
 	@rm -f game/*.o *.o
-	mv hyspr.bin $(1)_spr.prg
 	mv hyhi.bin $(1)_hi.prg
 	@$(PYTHON) tools/prginfo.py $(1).prg $(1).map $(RES_BASE)
-	@$(PYTHON) tools/prginfo.py --hi $(1)_spr.prg
 	@$(PYTHON) tools/prginfo.py --hi $(1)_hi.prg
 endef
 
@@ -810,13 +813,13 @@ endef
 hyper.prg: $(HYPER_SRC) $(HYPER_HI) game/gev_c64.s game/unlzb.inc $(GAME_HDR) \
            $(HYPER_DATA) hyper.cfg
 	$(call hyper_link,hyper,$(GEV_HY_FLAGS),game/gev_c64.s)
-hyper_spr.prg hyper_hi.prg: hyper.prg
+hyper_hi.prg: hyper.prg
 
 # the simulation check (HY_RCHK: game/hytest64.c instead of the player)
 hyper_t.prg: $(HYPER_SRC) $(HYPER_HI) game/hytest64.c $(GAME_HDR) \
              $(HYPER_DATA) hyper.cfg
 	$(call hyper_link,hyper_t,-DHY_RCHK -DSTARS64_NO_NAMES $(HY_XFLAGS),game/hytest64.c)
-hyper_t_spr.prg hyper_t_hi.prg: hyper_t.prg
+hyper_t_hi.prg: hyper_t.prg
 
 # the boot that starts HYPER (PRG_ID_HYPER), packed; and one that starts
 # STARMAP (PRG_ID_STARMAP) for the starmap's checks.  UQM64's disks are
@@ -847,22 +850,22 @@ uqmborp.prg: uqmbor.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
 # the special-generator overlays: SOLARSYS's flight parts, ORBIT's whole
 SS_OVLS  = $(foreach g,1 2 3 4 5 6,ssfl$(g)=ssovl/ssfl$(g))
 OR_OVLS  = $(foreach g,1 2 3 4 5 6,ssgen$(g)=orovl/ssgen$(g))
-UQM_PRGS = hyper=hyper.pk hyspr=hyper_spr.prg hyhi=hyper_hi.prg \
+UQM_PRGS = hyper=hyper.pk hyhi=hyper_hi.prg \
            gevh=gev/gevh hymus=gev/hymus qumus=gev/qumus gevs=gev/gevs \
            starmap=starmap.pk solarsys=solarsys.pk orbit=orbit.pk \
            $(SS_OVLS) $(OR_OVLS) orbtopo=orbitovl/orbtopo \
-           orbsph=orbitovl/orbsph lander=lander.pk lndtopo=lndtopo.prg \
-           lndsp1=lndsp1.prg lndspr=lndspr.prg slides=slides.pk
+           orbsph=orbitovl/orbsph lander=lander.pk lndtopo=lndtopo.lz \
+           lndsp1=lndsp1.lz lndspr=lndspr.lz slides=slides.pk
 # (and BATTLE: battlec, the campaign's battles, with all 26 ships' files
 # and the campaign overlay, ovlc/: tools/mkd81.sh BATTLE_OVL; COMM, the
 # dialogue, with its scripts' overlays, commovl/, and its text, commtext/)
 # (the game boots COMM: its title, a new game or a saved one; the
 # checks' copy, uqm64_v.d81, boots HYPER: a new game at once)
-UQM_DISK_DEP = hyper.pk hyper_spr.prg hyper_hi.prg gev/gevh gev/gevs gev/hymus gev/qumus starmap.pk \
+UQM_DISK_DEP = hyper.pk hyper_hi.prg gev/gevh gev/gevs gev/hymus gev/qumus starmap.pk \
            solarsys.pk ssovl/ssfl1 orbit.pk orovl/ssgen1 orbitovl/orbtopo \
            battlec.pk ovlc \
            comm.pk commovl/stamp commovl/sb commovl/mn commtext/stamp sbpic \
-           lander.pk lndtopo.prg lndsp1.prg lndspr.prg lrep/stamp \
+           lander.pk lndtopo.lz lndsp1.lz lndspr.lz lrep/stamp \
            slides.pk tools/mkd81.sh
 # (the credits, lrep/credits: on disk 2, uqm64s.d81)
 LREP_DISK = $(foreach f,$(wildcard lrep/lrep?),$(notdir $(f))=$(f))
@@ -879,10 +882,10 @@ uqm64_t.d81: uqmbsmp.prg starmap_t.pk tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmbsmp.prg starmap=starmap_t.pk
 uqm64_p.d81: uqmbsmp.prg starmap_p.pk tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmbsmp.prg starmap=starmap_p.pk
-uqm64_h.d81: uqmbootp.prg hyper_t.pk hyper_t_spr.prg hyper_t_hi.prg \
+uqm64_h.d81: uqmbootp.prg hyper_t.pk hyper_t_hi.prg \
              tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmbootp.prg hyper=hyper_t.pk \
-	    hyspr=hyper_t_spr.prg hyhi=hyper_t_hi.prg
+	    hyhi=hyper_t_hi.prg
 
 # the trip (vice-trip): a new game from the boot, SOLARSYS (SS_TRIP)
 # flying to the Moon by itself, ORBIT (OR_TRIP) not waiting, out of Sol
@@ -905,14 +908,14 @@ orbit_trip.prg: $(ORBIT_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg
 orovl_trip/ssgen1: orbit_trip.prg $(SS_OVL_DEP)
 	sh tools/mkssovl.sh orbit_trip.lbl orovl_trip ssgen 0xC400 0xC00 $(OR_FLAGS)
 # (ORBIT's trip build lands: LANDER's plays)
-LND_TRIP_FILES = lander_trip.pk lndtopo_trip.prg lndsp1.prg lndspr.prg
-LND_TRIP_DISK = lander=lander_trip.pk lndtopo=lndtopo_trip.prg \
-                lndsp1=lndsp1.prg lndspr=lndspr.prg
-uqm64_trip.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg gev/gevh gev/hymus gev/qumus \
+LND_TRIP_FILES = lander_trip.pk lndtopo_trip.lz lndsp1.lz lndspr.lz
+LND_TRIP_DISK = lander=lander_trip.pk lndtopo=lndtopo_trip.lz \
+                lndsp1=lndsp1.lz lndspr=lndspr.lz
+uqm64_trip.d81: uqmbootp.prg hyper.pk hyper_hi.prg gev/gevh gev/hymus gev/qumus \
                 solarsys_trip.pk ssovl_trip/ssfl1 gev/gevs_trip orbit_trip.pk \
                 orovl_trip/ssgen1 orbit_tripovl/orbtopo $(LND_TRIP_FILES) \
                 tools/mkd81.sh
-	sh tools/mkd81.sh $@ uqmbootp.prg hyper=hyper.pk hyspr=hyper_spr.prg \
+	sh tools/mkd81.sh $@ uqmbootp.prg hyper=hyper.pk \
 	    hyhi=hyper_hi.prg gevh=gev/gevh hymus=gev/hymus qumus=gev/qumus gevs=gev/gevs_trip \
 	    solarsys=solarsys_trip.pk orbit=orbit_trip.pk \
 	    $(subst ssovl/,ssovl_trip/,$(SS_OVLS)) \
@@ -945,13 +948,13 @@ ssovl_slice/ssfl1: solarsys_slice.prg $(SS_OVL_DEP)
 gev/gevs_slice: solarsys_slice.prg $(GEV_DEP)
 	sh tools/mkgev.sh solarsys_slice.lbl $@ $(GEV_SS_SIZE) $(SS_FLAGS) \
 	    -DSS_TRIP -DTRIP_SLICE
-uqm64_slice.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg gev/gevh gev/hymus gev/qumus \
+uqm64_slice.d81: uqmbootp.prg hyper.pk hyper_hi.prg gev/gevh gev/hymus gev/qumus \
                  starmap.pk solarsys_slice.pk ssovl_slice/ssfl1 gev/gevs_slice \
                  orbit_trip.pk orovl_trip/ssgen1 battlec.pk ovlc comm.pk \
                  commovl/stamp commovl/sb commovl/mn commtext/stamp sbpic $(LND_TRIP_FILES) \
                  lrep/stamp tools/mkd81.sh
 	BATTLE_OVL=ovlc sh tools/mkd81.sh $@ uqmbootp.prg hyper=hyper.pk \
-	    hyspr=hyper_spr.prg hyhi=hyper_hi.prg starmap=starmap.pk \
+	    hyhi=hyper_hi.prg starmap=starmap.pk \
 	    gevh=gev/gevh hymus=gev/hymus qumus=gev/qumus gevs=gev/gevs_slice \
 	    solarsys=solarsys_slice.pk orbit=orbit_trip.pk \
 	    $(subst ssovl/,ssovl_slice/,$(SS_OVLS)) \
@@ -1026,10 +1029,10 @@ uqmbldp.prg: uqmbld.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
 .PHONY: lndho.prg
 lndho.prg: test_lander
 	./test_lander -w $(LND_WORLD) -o $@ > /dev/null
-uqm64_l.d81: uqmbldp.prg lander_t.pk lndtopo_t.prg lndsp1.prg lndspr.prg \
+uqm64_l.d81: uqmbldp.prg lander_t.pk lndtopo_t.lz lndsp1.lz lndspr.lz \
              lndho.prg tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmbldp.prg lander=lander_t.pk \
-	    lndtopo=lndtopo_t.prg lndsp1=lndsp1.prg lndspr=lndspr.prg \
+	    lndtopo=lndtopo_t.lz lndsp1=lndsp1.lz lndspr=lndspr.lz \
 	    lndho=lndho.prg
 vice-lander: uqm64_l.d81 test_lander
 	$(PYTHON) tools/vicelander.py uqm64_l.d81 lander_t.lbl ./test_lander \
@@ -1045,10 +1048,10 @@ lander_m.prg: $(LND_PRG_SRC) $(LND_HDR) $(GAME_HDR) prg.cfg \
 	    game/music_c64.s game/lndmus_c64.s
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ lander_m.map $(RES_BASE)
-uqm64_lm.d81: uqmbldp.prg lander_m.pk lndtopo_m.prg lndsp1.prg lndspr.prg \
+uqm64_lm.d81: uqmbldp.prg lander_m.pk lndtopo_m.lz lndsp1.lz lndspr.lz \
               lndho.prg tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmbldp.prg lander=lander_m.pk \
-	    lndtopo=lndtopo_m.prg lndsp1=lndsp1.prg lndspr=lndspr.prg \
+	    lndtopo=lndtopo_m.lz lndsp1=lndsp1.lz lndspr=lndspr.lz \
 	    lndho=lndho.prg
 vice-lndmus: uqm64_lm.d81
 	$(PYTHON) tools/vicelndmus.py uqm64_lm.d81 lander_m.lbl
@@ -1556,7 +1559,7 @@ font:
 	$(PYTHON) tools/mkfont64.py data/font64.h
 
 clean:
-	rm -f *.prg.hi *.prg.ent
+	rm -f *.prg.hi *.prg.ent *.prg.spr *.prg.top
 	rm -rf $(SAN_DIR) commsrc commtext commovl commovl_t lrep
 	rm -f test_save test_ship svoff.s comm.prg comm.pk comm.map comm.lbl comm_t.prg comm_t.pk comm_t.map comm_t.lbl uqmbcm.prg uqmbcmp.prg uqm64_c.d81 sbpic
 	rm -f res.bin resuqm.bin res.o drive.bin drive81.bin boot.prg bootp.prg melee.prg battle.prg melee.pk battle.pk battlec.prg battlec.pk \
@@ -1578,6 +1581,7 @@ clean:
 	      lander_t.pk lander_t.map lander_t.lbl lander_trip.prg \
 	      lander_trip.pk lander_trip.map lander_trip.lbl lndtopo.prg \
 	      lndtopo_t.prg lndtopo_trip.prg lndsp1.prg lndspr.prg lndho.prg \
+	      lndtopo.lz lndtopo_t.lz lndtopo_trip.lz lndtopo_m.lz lndsp1.lz lndspr.lz \
 	      uqmbld.prg uqmbldp.prg uqm64_l.d81 test_lander
 	rm -f solarsys_slice.prg solarsys_slice.pk solarsys_slice.map solarsys_slice.lbl uqm64_slice.d81
 	rm -f viciitest test_physics test_menu test_fuzz test_camp test_starbase test_sbui test_commwalk game_main_host test_pipeline \

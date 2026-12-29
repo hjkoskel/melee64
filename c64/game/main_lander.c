@@ -7,8 +7,9 @@
  *  then the world's map is made by the overlay lndtopo (game/topo64.c at
  *  TOPO_OVL, its work in $C000-$E8FF with the I/O out; its rows into
  *  the characters' map, game/lnddraw64.c), the sprites come over it
- *  (lndsp1's 64 frames moved under the I/O to $D000, lndspr's to $E000),
- *  the characters are made, and the lander lands.  The
+ *  (lndsp1's 64 frames moved under the I/O to $D000, lndspr's to $E000;
+ *  the three files packed, game/topunp_c64.s unpacks them), the
+ *  characters are made, and the lander lands.  The
  *  screen: game/lnd_c64.s.  A step of the rules is one of UQM's frames
  *  (35 a second), the screen shows 50: the steps are paced by the
  *  frames.
@@ -53,6 +54,10 @@ void tfb_init (void);                       /* rand_c64.s (RAND_FAST) */
 unsigned char kb_scan (void);               /* kbd_c64.s */
 unsigned char in_keys (void);               /* keys_c64.s */
 ph_u8 __fastcall__ disk_load (const char *name, ph_u16 addr);
+/* the files lndtopo, lndsp1 and lndspr are packed (tools/toppack.py):
+ * each unpacked to its place after its load (game/topunp_c64.s, at
+ * $FE00: the switch puts it there) */
+void top_unpack (void);
 #ifdef MUS_MODE
 #include "game/music64.h"
 extern const unsigned char lnd_tune[];      /* lndmus_c64.s */
@@ -609,6 +614,7 @@ main (void)
     /* the map: the overlay's, with the RAM under the I/O */
     while (disk_load (nm_topo, 0) != 0)
         ;
+    top_unpack ();
     ld_begin ((ph_i16) plan_topo[lnd_w.type][3]);
     __asm__ ("sei");
     *(volatile ph_u8 *) 1 = 0x34;
@@ -618,6 +624,7 @@ main (void)
     /* the sprites over it */
     while (disk_load (nm_sp1, 0) != 0)
         ;
+    top_unpack ();
     __asm__ ("sei");
     *(volatile ph_u8 *) 1 = 0x34;
     memcpy ((void *) 0xD000u, (const void *) 0xE000u, 4096);
@@ -625,6 +632,7 @@ main (void)
     __asm__ ("cli");
     while (disk_load (nm_spr, 0) != 0)
         ;
+    top_unpack ();
 
     /* the characters, the screens, the colours */
     CIA2_PA = (ph_u8) (CIA2_PA & 0xFC);     /* the VIC's bank 3 */

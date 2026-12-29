@@ -110,6 +110,8 @@
 # MP3 previews of the SID music (large; listening reference only)
 /rawmusic/*.mp3
 /*.prg.ent
+/*.prg.spr
+/*.prg.top
 /tools/sysoracle/expect.txt
 
 # Python byte code (tools/)
@@ -130,3 +132,4 @@ __pycache__/
 /uqmmusic/
 /sbpic
 /sbpic.png
+/*.lz

@@ -1,8 +1,7 @@
 ;
-;  hyaddr_c64.s - the load addresses of the HYPER program's own files
-;  (hyper.cfg): both load to $E000.
+;  hyaddr_c64.s - the load address of the HYPER program's own file hyhi
+;  (hyper.cfg): $E000.  (The sprites, hyper.cfg SPR, are a segment of
+;  the packed program: no address of their own.)
 ;
-        .segment "SPRADDR"
-        .word $E000
         .segment "HIADDR"
         .word $E000

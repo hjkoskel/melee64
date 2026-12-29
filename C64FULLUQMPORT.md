@@ -810,6 +810,14 @@ reductions and how it is checked.
     split holds the panel still. The lander, the creatures, the shots
     and the disasters are sprites (`lndsp1` under the I/O, `lndspr`);
     lava spots and the nodes are characters.
+  - **Its files packed (later, for disk room):** `lndtopo`, `lndsp1`
+    and `lndspr` (66 blocks) are lzb-packed by `tools/toppack.py` (27
+    blocks). Each loads to end at $FE00 and is unpacked in place after
+    its load by `game/topunp_c64.s` (`top_unpack`). That unpacker
+    lives at $FE00–$FF1F, above the map's work and the sprites (which
+    take all of $C000–$FDBF): it is a part of the packed program
+    (`prg.cfg` TOPCODE, `tools/pack.py --top`), which the resident
+    block's switch unpacks there. LANDER's own code grew by 10 bytes.
   - **Not yet:** UQM's `TopoScale4x` look (the sounds came on
     2026-12-27, §7.16). §10 lists the differences. The energy nodes (the special worlds' devices and
     artifacts) are picked up since Phase 9.
@@ -954,7 +962,10 @@ reductions and how it is checked.
       commander), `SBR_GAME` (Save or Load) or `SBR_BACK` (depart).
       COMM's main program lost its text menu (it now has about 350
       bytes free); `sb` is 12.9 KB of 15.8 KB.
-    - Disk room: the credits moved to disk 2 (below, §7.15).
+    - Disk room: the credits moved to disk 2 (below, §7.15). Then, for
+      pictures of the outfit and the shipyard, LANDER's files were
+      packed and HYPER's sprites went into its program (§7.8, §7.3):
+      the game disk went from 6 blocks free to 59.
     - Checks: `test_sbui` plays the menu (the answers, the wrap,
       Outfit and back, the letters and the highlight in the bitmap);
       `tools/vicecamp.py` knows the picture by its first button's
@@ -1590,9 +1601,13 @@ with the battle checksums unchanged unless the phase says so.
   - **Memory:**
     - The player build is 42,002 bytes from $0801, with 1,288 free below
       RES_BASE; LOWBSS has 28 bytes free.
-    - Two more files load to $E000 at start:
+    - Two more parts for $E000 at start:
       - "hyspr" (4,994 bytes): the sprites and the font, copied into
-        the VIC bank;
+        the VIC bank. Later (for disk room) no file of its own: a part
+        of the packed program (`hyper.cfg` SPR, `tools/pack.py --spr`),
+        which the resident block's switch unpacks at $E000; HYPER no
+        longer loads it (20 blocks fewer on the disk, the program's
+        file 5 more);
       - "hyhi" (7,879 bytes): code and data under the KERNAL, 309 bytes
         free.
     - The VIC bank:

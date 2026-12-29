@@ -3,7 +3,7 @@
 self-unpacking one that loads faster (fewer disk blocks).
 
 usage: pack.py [--test] IN.prg OUT.prg
-       pack.py --stream END [--hi] [--ent] [--lzb] IN.prg OUT
+       pack.py --stream END [--hi] [--ent] [--spr] [--top] [--lzb] IN.prg OUT
 
 --test: the unpacked program is not started but saved back to the disk
 (tools/packtest.sh compares it with IN.prg).
@@ -28,6 +28,14 @@ the RAM its bitmap takes after; stream only, as --hi).  With segments
 the stream starts with the mark of the first, and the program comes
 last, from $0800 (a 0 before it): its in-place unpacking reads the
 packed data's end, the other segments' are above it.
+
+--spr: and IN.prg.spr, if it is not empty, as a segment for $E000
+(HYPER's sprites and font, hyper.cfg SPR: hr_setup copies them into the
+VIC's bank as HYPER starts; stream only).
+
+--top: and IN.prg.top, if it is not empty, as a segment for $FE00 (the
+linker's TOPCODE, prg.cfg: LANDER's unpacker for its files,
+game/topunp_c64.s; stream only).
 
 --lzb: the stream in tools/lzb.py's byte format (UQM64's resident block,
 game/unlzb.inc: about 3 times faster to unpack, a tenth bigger) instead
@@ -72,6 +80,8 @@ HI_PAGE = 0xC0              # --hi: the second segment's page
 ENT_PAGE = 0xE3             # --ent: its segment's page (after the loader's
                             # save, $E000-$E2FF: game/disk_c64.s DISK_SAVE)
 ENT_SIZE = 0xFF40 - 0xE300  # (to the bitmap's end)
+SPR_PAGE, SPR_SIZE = 0xE0, 0x1FFA   # --spr
+TOP_PAGE, TOP_SIZE = 0xFE, 0x0140   # --top (to $FF3F)
 MAX_LIT = 256               # longest literal run tried by the parse
 MAX_CAND = 48               # earlier matches tried per position
 MAX_LEN = 4096
@@ -262,7 +272,9 @@ def main():
         args.remove("--test")
     exts = []
     for opt, ext, page, size in (("--hi", ".hi", HI_PAGE, 0x1000),
-                                 ("--ent", ".ent", ENT_PAGE, ENT_SIZE)):
+                                 ("--ent", ".ent", ENT_PAGE, ENT_SIZE),
+                                 ("--spr", ".spr", SPR_PAGE, SPR_SIZE),
+                                 ("--top", ".top", TOP_PAGE, TOP_SIZE)):
         if opt in args:
             args.remove(opt)
             exts.append((ext, page, size))

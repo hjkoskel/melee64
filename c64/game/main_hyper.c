@@ -25,11 +25,10 @@
 
 #include "game/physics64.h"
 
-/* the program's own files (hyper.cfg), both to $E000: the sprites and
- * the font (hr_setup copies them into the VIC's bank), then the code
+/* the program's own file (hyper.cfg) to $E000, after hr_setup has
+ * copied the sprites and the font there into the VIC's bank: the code
  * and data run there; the rare game events' (gameev64.c GEV_LOAD), to
  * its slot.  PETSCII names: before the ASCII charmap. */
-static const char nm_spr[] = "hyspr";
 static const char nm_hi[] = "hyhi";
 #ifdef GEV_LOAD
 static const char nm_gev[] = "gevh";
@@ -398,8 +397,8 @@ main (void)
     in_init ();
     hr_off ();
     disk_device = g_res.device;
-    load (nm_spr);
-    hr_setup ();
+    hr_setup ();                    /* (the sprites: the switch put them
+                                     * at $E000, hyper.cfg SPR) */
     load (nm_hi);
 
 #ifdef HY_RCHK
