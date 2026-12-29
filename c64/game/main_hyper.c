@@ -34,6 +34,10 @@ static const char nm_hi[] = "hyhi";
 #ifdef GEV_LOAD
 static const char nm_gev[] = "gevh";
 #endif
+#ifdef HY_MUSIC
+static const char nm_hymus[] = "hymus";
+static const char nm_qumus[] = "qumus";
+#endif
 
 /* the messages are ASCII, as the panel's font: cc65 would make the
  * literals PETSCII */
@@ -303,10 +307,55 @@ load (const char *name)
     *(volatile unsigned char *) 0xD020 = 0;
 }
 
+#ifdef HY_MUSIC
+/* the music (battle.c: UQM's hyperspace tune, or QuasiSpace's): a file
+ * with its player in the rare events' slot (game/hymusovl_c64.s: the
+ * jumps start +0, tick +3, stop +6), loaded as HYPER starts, after an
+ * event's file took the slot and at a portal; mus_in (irq_c64.s
+ * HY_MUSIC ticks it): 1 hyperspace's there, 2 QuasiSpace's, 0 none.
+ * Stopped before each load (hr_off: the loads stop the IRQ, a note
+ * would hang) */
+extern ph_u8 gev_slot[];
+ph_u8 mus_in;
+#define MUS_CALL(o) ((void (*) (void)) (gev_slot + (o))) ()
+
+static void
+hy_off (void)
+{
+    if (mus_in)
+    {
+        mus_in = 0;                 /* (the IRQ's tick first) */
+        MUS_CALL (6);
+    }
+    hr_off ();
+}
+#define hr_off() hy_off ()
+
+/* the side's tune into the slot, unless there (the screen taken: the
+ * caller's hr_init after) */
+static void
+mus_load (void)
+{
+    ph_u8 q = (ph_u8) (GET_GAME_STATE (ARILOU_SPACE_SIDE) > 1 ? 2 : 1);
+
+    if (mus_in == q)
+        return;
+    hr_off ();
+    load (q == 2 ? nm_qumus : nm_hymus);
+    gev_unpack ();
+    gev_in = 0;                     /* (the events' file gone) */
+    MUS_CALL (0);
+    mus_in = q;
+}
+#else
+#define mus_load()
+#endif
+
 #ifdef GEV_LOAD
 /* the rare game events' file (gameev64.c), when one falls due: into
- * its slot after the code under the KERNAL, where it stays; the
- * loader's save takes the screen (hr_init after: main) */
+ * its slot after the code under the KERNAL, where it stays until the
+ * music's takes it back (main); the loader's save takes the screen
+ * (hr_init after: main) */
 void
 gev_load (void)
 {
@@ -425,6 +474,7 @@ main (void)
         camp_call (PRG_ID_ORBIT, COMM_STARBASE);
     }
     hy_enter ();
+    mus_load ();
     hr_init ();
     hr_frame (0);
     last = frame_count;
@@ -484,6 +534,7 @@ main (void)
         if (gev_in == 2)
         {
             gev_in = 1;             /* (the screen anew: gev_load) */
+            mus_load ();            /* (HY_MUSIC: the slot the music's) */
             hr_init ();
         }
 #endif
@@ -524,8 +575,10 @@ main (void)
                 encounter ();
             if (g_hy.left_to == HT_ARILOU)
             {
-                /* through a portal: at once, as UQM's battle loop */
+                /* through a portal: at once, as UQM's battle loop (the
+                 * other side's tune) */
                 hy_return ();
+                mus_load ();
                 hr_init ();
                 hr_frame (0);
             }

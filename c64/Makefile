@@ -547,7 +547,14 @@ SS_OVL_DEP  = game/sysspec64.c game/sysgen64.h game/ssovl_c64.s ssovl.cfg \
 # solarsys_t) keep them linked.
 GEV_HY_SIZE  = 0x0E80
 GEV_HY_FLAGS = -DGEV_LOAD --asm-define GEV_SIZE=$(GEV_HY_SIZE) \
-               --asm-include-dir game
+               --asm-include-dir game $(HY_MUSFLAGS)
+# HYPER's music (C64FULLUQMPORT.md section 7.16): no room in the program,
+# so the player and UQM's tune (hyperspace's, QuasiSpace's) are a file
+# in the same slot (game/hymusovl_c64.s, tools/mkhymus.sh; main_hyper.c
+# mus_load loads it again after an event's file)
+HY_MUSFLAGS  = -DHY_MUSIC --asm-define HY_MUSIC
+HY_MUSDEP    = game/hymusovl_c64.s game/music_c64.s ssovl.cfg \
+               tools/mkhymus.sh tools/gevpack.py tools/lzb.py uqmmusic/stamp
 GEV_SS_SIZE  = 0x1C40
 GEV_SS_FLAGS = -DGEV_LOAD --asm-define GEV_SLOT=0xE300 \
                --asm-define GEV_SIZE=$(GEV_SS_SIZE) --asm-include-dir game
@@ -774,6 +781,10 @@ HYPER_FLAGS = -t c64 -C hyper.cfg -Ors -I. -DPRG_HYPER -DPH_C \
 
 gev/gevh: hyper.prg $(GEV_DEP)
 	sh tools/mkgev.sh hyper.lbl $@ $(GEV_HY_SIZE) -DPRG_HYPER -DPH_C
+gev/hymus: hyper.prg $(HY_MUSDEP)
+	sh tools/mkhymus.sh hyper.lbl $@ $(GEV_HY_SIZE)
+gev/qumus: hyper.prg $(HY_MUSDEP)
+	sh tools/mkhymus.sh hyper.lbl $@ $(GEV_HY_SIZE) -D QUASI
 
 # $(1): the program, $(2): extra C flags, $(3): extra sources
 define hyper_link
@@ -837,7 +848,7 @@ uqmborp.prg: uqmbor.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
 SS_OVLS  = $(foreach g,1 2 3 4 5 6,ssfl$(g)=ssovl/ssfl$(g))
 OR_OVLS  = $(foreach g,1 2 3 4 5 6,ssgen$(g)=orovl/ssgen$(g))
 UQM_PRGS = hyper=hyper.pk hyspr=hyper_spr.prg hyhi=hyper_hi.prg \
-           gevh=gev/gevh gevs=gev/gevs \
+           gevh=gev/gevh hymus=gev/hymus qumus=gev/qumus gevs=gev/gevs \
            starmap=starmap.pk solarsys=solarsys.pk orbit=orbit.pk \
            $(SS_OVLS) $(OR_OVLS) orbtopo=orbitovl/orbtopo \
            orbsph=orbitovl/orbsph lander=lander.pk lndtopo=lndtopo.prg \
@@ -847,7 +858,7 @@ UQM_PRGS = hyper=hyper.pk hyspr=hyper_spr.prg hyhi=hyper_hi.prg \
 # dialogue, with its scripts' overlays, commovl/, and its text, commtext/)
 # (the game boots COMM: its title, a new game or a saved one; the
 # checks' copy, uqm64_v.d81, boots HYPER: a new game at once)
-UQM_DISK_DEP = hyper.pk hyper_spr.prg hyper_hi.prg gev/gevh gev/gevs starmap.pk \
+UQM_DISK_DEP = hyper.pk hyper_spr.prg hyper_hi.prg gev/gevh gev/gevs gev/hymus gev/qumus starmap.pk \
            solarsys.pk ssovl/ssfl1 orbit.pk orovl/ssgen1 orbitovl/orbtopo \
            battlec.pk ovlc \
            comm.pk commovl/stamp commovl/sb commovl/mn commtext/stamp \
@@ -897,12 +908,12 @@ orovl_trip/ssgen1: orbit_trip.prg $(SS_OVL_DEP)
 LND_TRIP_FILES = lander_trip.pk lndtopo_trip.prg lndsp1.prg lndspr.prg
 LND_TRIP_DISK = lander=lander_trip.pk lndtopo=lndtopo_trip.prg \
                 lndsp1=lndsp1.prg lndspr=lndspr.prg
-uqm64_trip.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg gev/gevh \
+uqm64_trip.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg gev/gevh gev/hymus gev/qumus \
                 solarsys_trip.pk ssovl_trip/ssfl1 gev/gevs_trip orbit_trip.pk \
                 orovl_trip/ssgen1 orbit_tripovl/orbtopo $(LND_TRIP_FILES) \
                 tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmbootp.prg hyper=hyper.pk hyspr=hyper_spr.prg \
-	    hyhi=hyper_hi.prg gevh=gev/gevh gevs=gev/gevs_trip \
+	    hyhi=hyper_hi.prg gevh=gev/gevh hymus=gev/hymus qumus=gev/qumus gevs=gev/gevs_trip \
 	    solarsys=solarsys_trip.pk orbit=orbit_trip.pk \
 	    $(subst ssovl/,ssovl_trip/,$(SS_OVLS)) \
 	    $(subst orovl/,orovl_trip/,$(OR_OVLS)) \
@@ -934,14 +945,14 @@ ssovl_slice/ssfl1: solarsys_slice.prg $(SS_OVL_DEP)
 gev/gevs_slice: solarsys_slice.prg $(GEV_DEP)
 	sh tools/mkgev.sh solarsys_slice.lbl $@ $(GEV_SS_SIZE) $(SS_FLAGS) \
 	    -DSS_TRIP -DTRIP_SLICE
-uqm64_slice.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg gev/gevh \
+uqm64_slice.d81: uqmbootp.prg hyper.pk hyper_spr.prg hyper_hi.prg gev/gevh gev/hymus gev/qumus \
                  starmap.pk solarsys_slice.pk ssovl_slice/ssfl1 gev/gevs_slice \
                  orbit_trip.pk orovl_trip/ssgen1 battlec.pk ovlc comm.pk \
                  commovl/stamp commovl/sb commovl/mn commtext/stamp $(LND_TRIP_FILES) \
                  lrep/stamp tools/mkd81.sh
 	BATTLE_OVL=ovlc sh tools/mkd81.sh $@ uqmbootp.prg hyper=hyper.pk \
 	    hyspr=hyper_spr.prg hyhi=hyper_hi.prg starmap=starmap.pk \
-	    gevh=gev/gevh gevs=gev/gevs_slice \
+	    gevh=gev/gevh hymus=gev/hymus qumus=gev/qumus gevs=gev/gevs_slice \
 	    solarsys=solarsys_slice.pk orbit=orbit_trip.pk \
 	    $(subst ssovl/,ssovl_slice/,$(SS_OVLS)) \
 	    $(subst orovl/,orovl_trip/,$(OR_OVLS)) \

@@ -20,7 +20,8 @@ key M (its kb_scan patched to answer it).
      game unchanged by the menu; the fast loader still on (RS_FAST) and
      HYPER loaded after the KERNAL's writes (the drive code sent again);
   3. HYPER, M: Devices, the Portal Spawner: 1000 fuel less, the portal's
-     counter set, back in HYPER;
+     counter set, back in HYPER; through the portal into QuasiSpace, its
+     tune loaded (main_hyper.c mus_in 2, the player's voices on);
   4. the save disk after the run: uqmsave.1 is the game of step 2 (its
      header checked by test_save --check), the slot list has it; the
      game's disk has no saved game.
@@ -43,6 +44,7 @@ SV_HDR, SV_GAME = 8, 2329
 IN_UP, IN_DOWN, IN_FIRE, IN_BACK = 0x01, 0x02, 0x10, 0x20
 K_M = 36
 PORTAL_COUNTER = 526                # data/state64.h (3 bits)
+ARILOU_SPACE_SIDE = 42              # (2 bits: 2, 3 QuasiSpace)
 (RS_FAST,) = vc.offsets(["res_state.fast"])
 (UG_FUEL,) = vc.offsets(["uqm_game.fuel"])
 
@@ -338,6 +340,25 @@ def main():
         print("vicesave: HYPER after the portal: next %d, pc %04x"
               % (r[vc.RS_NEXT], pc(s)))
         check(r[vc.RS_NEXT] == 3, "not flying on")
+        # (QuasiSpace: its tune, HYPER's music file again)
+        t3 = time.time()
+        while True:
+            g = vc.mem(s, RES_GAME, vc.UG_STATE + 8)
+            st = vc.UG_STATE + ARILOU_SPACE_SIDE // 8
+            side = (g[st] >> (ARILOU_SPACE_SIDE & 7)) & 3
+            mi = vc.mem(s, vc.label(hlbl, "_mus_in"), 1)[0]
+            if side > 1 and mi == 2 or time.time() - t3 > 30:
+                break
+            vc.cmd(s, "x")
+            time.sleep(1)
+            s = vc.connect()
+        busy = vc.mem(s, vc.label("gev/qumus.lbl", "_mus_busy") - 1, 2)
+        print("vicesave: QuasiSpace after %.0f s: side %d, mus_in %d, "
+              "paused %d, voices %d" % (time.time() - t3, side, mi,
+                                         busy[0], busy[1]))
+        check(side > 1 and mi == 2 and busy[0] == 0 and busy[1] > 0,
+              "not in QuasiSpace with its tune")
+        vc.cmd(s, 'screenshot "%s" 2' % (shot[:-4] + "_quasi.png"))
         vc.cmd(s, "x")
     finally:
         vice.terminate()

@@ -24,6 +24,10 @@
 ;  section 7.16): irq_install sets the SID's volume; disk_c64.s pauses
 ;  the music while it loads.
 ;
+;  HY_MUSIC (HYPER, NO_MUSIC: its music is a file in the rare events'
+;  slot, game/hymusovl_c64.s): the slot's tick each frame while
+;  main_hyper.c's mus_in says the file is there.
+;
 ;  One raster IRQ per frame at line 251 (first line of the PAL lower
 ;  border) increments _frame_count, which paces the game at 50 Hz / 25 sim
 ;  steps per second and flips the screen buffers while the beam is in the
@@ -31,8 +35,11 @@
 ;
         .export _irq_install
         .export _frame_count, _flip_pending, _flip_took
-.ifndef NO_MUSIC                    ; (HYPER: no music yet)
+.ifndef NO_MUSIC                    ; (HYPER: its own, HY_MUSIC)
         .import _mus_tick           ; music_c64.s
+.endif
+.ifdef HY_MUSIC
+        .import _mus_in, _gev_slot  ; main_hyper.c, gev_c64.s
 .endif
 .ifndef NO_BATTLE
         .import _r64_battle_flip    ; render_c64.s
@@ -192,6 +199,12 @@ irq:
         inc _frame_count
 .ifndef NO_MUSIC
         jsr _mus_tick       ; music: one tick per frame
+.endif
+.ifdef HY_MUSIC
+        lda _mus_in         ; HYPER's music file in the slot: its tick
+        beq :+
+        jsr _gev_slot + 3
+:
 .endif
         lda _flip_pending
         beq @out

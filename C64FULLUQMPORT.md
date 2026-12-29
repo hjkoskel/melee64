@@ -1284,6 +1284,23 @@ reductions and how it is checked.
     970, the unpacker 300). `vicegev.py` checks that it plays on after
     the events' file loaded (not paused, its voices on, their streams
     moving).
+  - **HYPER's music** (2026-12-29, the choice made: each side its own
+    tune, as UQM's battle.c): HYPER had 137 bytes free and the KERNAL's
+    RAM is its code and the events' slot, so the player and a tune are
+    a file in that slot (`game/hymusovl_c64.s`, `tools/mkhymus.sh`,
+    packed as the events' files): `hymus`, hyperspace's (2,182 bytes
+    converted, whole; 6 blocks), and `qumus`, QuasiSpace's (1,588; 5
+    blocks). Jumps at the slot's start: the start (the SID's volume,
+    the tune), the tick, the stop. `main_hyper.c` mus_load brings the
+    side's file in as HYPER starts (after `hy_enter`), after an event's
+    file took the slot (`gev_in` then 0: the next event loads its file
+    again) and at a portal when the side changes; `mus_in` (1, 2; 0
+    none) lets the IRQ tick it (`irq_c64.s` HY_MUSIC). Every load and
+    switch first stops it (`hr_off`, which all of them call, does it
+    there): the loads stop the IRQ, a note would hang. A load is about
+    half a second more as HYPER starts. Free: HYPER 4 bytes; the game's
+    disk 7 blocks. `vicegev.py` checks the hyperspace tune after an
+    event's file, `vicesave.py` QuasiSpace's after the Portal Spawner.
   - **The saved games' room** (since 2026-12-29 the saves are on a
     disk of their own, §7.14, and this room is the game's): a saved
     game was 10 blocks (6 slots and
@@ -1324,8 +1341,8 @@ reductions and how it is checked.
       failure when the starbase refuses (`sbovl64.c` refused).
       `make vice-save` counts them (`sfx_n`): one a key.
     - **Not:** ORBIT (13 bytes free: the scan's sounds), HYPER and
-      SOLARSYS (no room then; SOLARSYS has its music now, above, and
-      UQM has no effects in its flight), the lander's samples as
+      SOLARSYS (no room then; both have their music now, above, and
+      UQM has no effects in their flight), the lander's samples as
       digis.
 
 ## 8. Data tools (new, in `c64/tools/`)
@@ -1619,7 +1636,7 @@ with the battle checksums unchanged unless the phase says so.
   - The hyperspace menu (Starmap only, for now).
   - Encounters and entering a system lead nowhere yet (Phases 3–5).
   - The controls were not tried by hand: play `make run-uqm64` once.
-  - Hyperspace's music.
+  - Hyperspace's music (since 2026-12-29: §7.16).
 
 **Phase 3 status (2026-12-23, done, branch `uqm64-phase0`; the exit
 criteria met: the oracle on all 502 systems, every special system

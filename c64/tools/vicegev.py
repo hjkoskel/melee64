@@ -15,8 +15,10 @@ edge), in VICE (PAL, warp, a 1581); the harness is tools/vicesave.py's
   3. the program still flies, its screen on again ($D011's bit 4) and
      drawn again (a shot: SHOT_gev_<scenario>.png, the panel's CREW,
      FUEL and ESCORTS lines with it);
-  4. SOLARSYS: its music (UQM's space tune) plays on after the load: the
-     player not paused, its voices on, their streams moving.
+  4. the music plays on after the load: SOLARSYS's (UQM's space tune),
+     HYPER's (its hyperspace tune, a file in the events' slot: loaded
+     again after the events' file, mus_in 1): the player not paused,
+     its voices on, their streams or countdowns moving.
 
 usage: tools/vicegev.py GAME_D81 COMM_LBL HYPER_LBL SOLARSYS_LBL
 (run from c64/)
@@ -143,13 +145,20 @@ def run(scenario, prg, d81, clbl, plbl):
         vs.check(d011 & 0x10, "the screen still off")
         vc.cmd(s, 'screenshot "%s" 2' % shot)
 
-        # 4. SOLARSYS's music (music_c64.s: paused just before mus_busy,
-        # the voices' stream positions v_lo, v_hi 4 bytes after it, their
+        # 4. the music (music_c64.s: paused just before mus_busy, the
+        # voices' stream positions v_lo, v_hi 4 bytes after it, their
         # frames to the next event v_wait 16 after it: the space tune's
         # notes are long, so a stream may stay put for a second, but its
-        # countdown moves each frame)
-        if prg == PRG_SOLARSYS:
-            busy = vc.label(plbl, "_mus_busy")
+        # countdown moves each frame).  HYPER's player: in its file
+        # (gev/hymus.lbl), there again (main_hyper.c mus_in 1)
+        if True:
+            if prg == PRG_SOLARSYS:
+                busy = vc.label(plbl, "_mus_busy")
+            else:
+                busy = vc.label("gev/hymus.lbl", "_mus_busy")
+                mi = vc.mem(s, vc.label(plbl, "_mus_in"), 1)[0]
+                print("%s mus_in %d" % (tag, mi))
+                vs.check(mi == 1, "HYPER's music file not in the slot")
             looks = [vc.mem(s, busy - 1, 20)]
             for _ in range(3):
                 vc.cmd(s, "x")
