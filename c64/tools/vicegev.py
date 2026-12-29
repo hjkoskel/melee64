@@ -2,7 +2,7 @@
 """vicegev.py - the rare game events' files on the C64 (make vice-gev):
 HYPER and SOLARSYS keep the frequent events (game/gameev64.c) and load
 the rest (game/gameevr64.c: gev/gevh, gev/gevs, tools/mkgev.sh) when one
-falls due.  For each, the game's D81 with a saved game in slot 0
+falls due.  For each, the game's D81 and a save disk with a game in slot 0
 (test_save -w hyper: hyperspace by Sol; -w sol: Sol's system, at its
 edge), in VICE (PAL, warp, a 1581); the harness is tools/vicesave.py's
 (res_switch caught as a loop).
@@ -14,7 +14,9 @@ edge), in VICE (PAL, warp, a 1581); the harness is tools/vicesave.py's
      rebels' the same, at (5150, 0) (gameev.c), the event off the queue;
   3. the program still flies, its screen on again ($D011's bit 4) and
      drawn again (a shot: SHOT_gev_<scenario>.png, the panel's CREW,
-     FUEL and ESCORTS lines with it).
+     FUEL and ESCORTS lines with it);
+  4. SOLARSYS: its music (UQM's space tune) plays on after the load: the
+     player not paused, its voices on, their streams moving.
 
 usage: tools/vicegev.py GAME_D81 COMM_LBL HYPER_LBL SOLARSYS_LBL
 (run from c64/)
@@ -68,9 +70,7 @@ def run(scenario, prg, d81, clbl, plbl):
     s0, ix = os.path.join(tmp, "s0.prg"), os.path.join(tmp, "ix.prg")
     subprocess.run(["./test_save", "-w", scenario, s0, ix], check=True,
                    stdout=subprocess.DEVNULL)
-    subprocess.run(["c1541", "-attach", img, "-write", s0, "uqmsave.0",
-                    "-write", ix, "uqmsaves"], check=True,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    saves = vs.save_disk(tmp, [(s0, "uqmsave.0"), (ix, "uqmsaves")])
     shot = os.path.abspath("SHOT_gev_%s.png" % scenario)
     vice = subprocess.Popen(
         ["x64sc", "-pal", "-default", "-warp", "+sound", "-drive8type",
@@ -81,9 +81,7 @@ def run(scenario, prg, d81, clbl, plbl):
     try:
         # 1. Load Game; at the switch, the soonest event the rebels'
         s, rows = vs.wait_screen("Load Game")
-        orig = vs.trap(s)
-        vs.script(s, clbl, [IN_DOWN, IN_FIRE, IN_FIRE])
-        vc.cmd(s, "x")
+        orig = vs.title_load(s, clbl, img, saves)
         s, r, g = vs.wait_switch(orig, prg)
         day, month, year = g[UG_DAY], g[UG_MONTH], u16(g, UG_YEAR)
         n = g[UG_N_EVENTS]
@@ -144,6 +142,30 @@ def run(scenario, prg, d81, clbl, plbl):
                      vc.mem(s, vc.label(plbl, "_disk_status"), 1)[0]))
         vs.check(d011 & 0x10, "the screen still off")
         vc.cmd(s, 'screenshot "%s" 2' % shot)
+
+        # 4. SOLARSYS's music (music_c64.s: paused just before mus_busy,
+        # the voices' stream positions v_lo, v_hi 4 bytes after it, their
+        # frames to the next event v_wait 16 after it: the space tune's
+        # notes are long, so a stream may stay put for a second, but its
+        # countdown moves each frame)
+        if prg == PRG_SOLARSYS:
+            busy = vc.label(plbl, "_mus_busy")
+            looks = [vc.mem(s, busy - 1, 20)]
+            for _ in range(3):
+                vc.cmd(s, "x")
+                time.sleep(0.5)
+                s = vc.connect()
+                looks.append(vc.mem(s, busy - 1, 20))
+            moved = sum(a[5:11] + a[17:20] != b[5:11] + b[17:20]
+                        for a, b in zip(looks, looks[1:]))
+            m1 = looks[-1]
+            print("%s the music: paused %d, voices %d, streams %s -> %s, "
+                  "waits %s -> %s; moved in %d of 3 looks"
+                  % (tag, m1[0], m1[1], bytes(looks[0][5:11]).hex(),
+                     bytes(m1[5:11]).hex(), bytes(looks[0][17:20]).hex(),
+                     bytes(m1[17:20]).hex(), moved))
+            vs.check(m1[0] == 0 and m1[1] > 0, "no music")
+            vs.check(moved == 3, "the music does not move")
         print("%s ok after %d s (%s)" % (tag, time.time() - t0, shot))
         vc.cmd(s, "quit")
     finally:

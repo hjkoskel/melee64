@@ -35,23 +35,64 @@ static ph_u8 answer;
 
 /* --- the disk, in memory (game/menuovl64.c SB_HOST) --------------------- */
 
+/* two disks: the game's (0: its sign, the file "ssfl2") and the save
+ * disk (1); the one in the drive is `disk', put in as the overlay asks
+ * (sb_host_insert), but at a run's `wrong'th insertion the other one */
 #define FILES 8
-static struct
+typedef struct
 {
     char name[17];
     ph_u8 data[SV_FILE];
     ph_u16 len;
-} disk[FILES];
+} host_file;
+static host_file disks[2][FILES];
+static host_file *disk = disks[0];
+static host_file *const sv = disks[1];
+static int wrong, inserts;
 ph_u8 sb_host_buf[SV_FILE];
 
-static int find (const char *name)
+static int find_on (const host_file *d, const char *name)
 {
     int i;
 
     for (i = 0; i < FILES; ++i)
-        if (disk[i].len && !strcmp (disk[i].name, name))
+        if (d[i].len && !strcmp (d[i].name, name))
             return i;
     return -1;
+}
+
+static int find (const char *name)
+{
+    return find_on (disk, name);
+}
+
+/* a file on the save disk */
+static int sfind (const char *name)
+{
+    return find_on (sv, name);
+}
+
+/* (which: 0 the game's disk, 1 the save disk, 2 disk 2: the drive left
+ * as the test has it, the game's disk with "si" or without) */
+void sb_host_insert (ph_u8 which)
+{
+    int d = which == 1;
+
+    if (which == 2)
+        return;
+    if (++inserts == wrong)
+        d = !d;
+    disk = disks[d];
+}
+
+/* both disks new: the game's with its sign, the save disk empty, the
+ * game's in the drive */
+static void fresh_disks (void)
+{
+    memset (disks, 0, sizeof disks);
+    strcpy (disks[0][0].name, "ssfl2");
+    disks[0][0].len = 3;
+    disk = disks[0];
 }
 
 ph_u8 sb_host_load (const char *name, ph_u8 *dst)
@@ -192,6 +233,7 @@ static void run (ph_u8 what, const char *keys)
 {
     script = keys;
     calls = 0;
+    inserts = 0;
     n_printed = 0;
     printed[0] = 0;
     answer = what >= SB_RUN_MENU ? menu_run (what) : sb_run (what);
@@ -264,44 +306,69 @@ static void ship_menu_checks (void)
     check (ESC_CREW (0) == 13 && strstr (printed, "Not possible|") != 0,
             "the roster with no crew");
 
-    /* save to slot 2, change, load it back */
-    memset (disk, 0, sizeof disk);
+    /* save to slot 2 (the save disk asked for, then the game's again),
+     * change, load it back */
+    fresh_disks ();
     flight_game ();
-    run (SB_RUN_MENU, "DDDFDFFB");
-    check (find ("uqmsave.1") >= 0 && disk[find ("uqmsave.1")].len < SV_FILE
-            && disk[find ("uqmsave.1")].len > 2 + SV_HDR,
-            "no saved game (packed: smaller)");
-    check (find ("uqmsaves") >= 0, "no slot list");
+    run (SB_RUN_MENU, "DDDFFDFFFB");
+    check (sfind ("uqmsave.1") >= 0 && sv[sfind ("uqmsave.1")].len < SV_FILE
+            && sv[sfind ("uqmsave.1")].len > 2 + SV_HDR,
+            "no saved game on the save disk (packed: smaller)");
+    check (sfind ("uqmsaves") >= 0, "no slot list");
+    check (find_on (disks[0], "uqmsave.1") < 0, "saved on the game's disk");
     check (strstr (printed, "Game saved|") != 0, "not saved");
+    check (strstr (printed, "Insert the save disk|") != 0
+            && strstr (printed, "Insert disk 1 (the game disk)|") != 0,
+            "the disks not asked for");
+    check (disk == disks[0], "the game's disk not back");
     sv_pack (&g_uqm, saved);
     g_uqm.res_units = 1;
     g_uqm.day_index = 3;
-    run (SB_RUN_MENU, "DDDDFF");
+    run (SB_RUN_MENU, "DDDDFFFF");
     check (answer == SBR_LOADED && g_res.u.camp.back == PRG_ID_HYPER,
             "not loaded");
     sv_pack (&g_uqm, now);
     check (!memcmp (saved, now, sizeof now), "loaded: another game");
     check (strstr (printed, "HyperSpace|") != 0, "the slot's place");
 
-    /* a damaged save refused */
-    disk[find ("uqmsave.1")].data[2 + SV_HDR + 100] ^= 4;
+    /* the wrong disks: the game's for the save disk (refused, then the
+     * save disk), then the save disk for the game's (refused) */
+    wrong = 1;
+    run (SB_RUN_MENU, "DDDFFFDFFFB");
+    check (strstr (printed, "That is the game disk|") != 0
+            && find_on (disks[0], "uqmsave.1") < 0
+            && sfind ("uqmsave.1") >= 0, "the game's disk taken for saves");
+    wrong = 2;
+    run (SB_RUN_MENU, "DDDDFFFFF");
+    check (answer == SBR_LOADED && disk == disks[0]
+            && strstr (printed, "Not the game disk|") != 0,
+            "the save disk taken for the game's");
+    wrong = 0;
+
+    /* RUN/STOP at the save disk's prompt: back, nothing loaded */
     g_uqm.res_units = 1;
-    run (SB_RUN_MENU, "DDDDFFFB");
+    run (SB_RUN_MENU, "DDDDFBB");
+    check (answer == SBR_BACK && g_uqm.res_units == 1, "loaded after RUN/STOP");
+
+    /* a damaged save refused */
+    sv[sfind ("uqmsave.1")].data[2 + SV_HDR + 100] ^= 4;
+    g_uqm.res_units = 1;
+    run (SB_RUN_MENU, "DDDDFFFFFB");
     check (answer == SBR_BACK && g_uqm.res_units == 1
             && strstr (printed, "The saved game is damaged|") != 0,
             "a damaged save loaded");
 
     /* the starbase's menu: saved to go on at the starbase */
     flight_game ();
-    run (SB_RUN_GAME, "FFFB");
-    check (disk[find ("uqmsave.0")].data[2 + SVH_PRG] == PRG_ID_COMM,
+    run (SB_RUN_GAME, "FFFFFB");
+    check (sv[sfind ("uqmsave.0")].data[2 + SVH_PRG] == PRG_ID_COMM,
             "the starbase's save");
 
     /* the title: a new game; a saved one (slot 0, the first used: the
      * starbase's) */
     run (SB_RUN_TITLE, "F");
     check (answer == SBR_NEW, "the title's new game");
-    run (SB_RUN_TITLE, "DFF");
+    run (SB_RUN_TITLE, "DFFFF");
     check (answer == SBR_LOADED && g_res.u.camp.back == PRG_ID_COMM,
             "the title's load");
 

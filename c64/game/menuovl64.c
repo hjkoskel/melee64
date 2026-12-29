@@ -51,6 +51,7 @@ char *sb_ultoa (unsigned long v, char *s, int radix);
 ph_u8 sb_host_load (const char *name, ph_u8 *dst);
 ph_u8 sb_host_write (const char *name, const ph_u8 *p, ph_u16 n);
 ph_u8 sb_host_scratch (const char *name);
+void sb_host_insert (ph_u8 which);  /* (test_sbui.c: the disk put in) */
 #else
 #define VIC ((volatile ph_u8 *) 0xD000)
 #include "game/music64.h"
@@ -484,6 +485,59 @@ static ph_u8 unpk_buf[SV_GAME_SIZE];
 static ph_u8 pack_buf[SV_GAME_SIZE];
 #endif
 
+/* The disks.  The saved games are on a disk of their own
+ * (C64FULLUQMPORT.md section 7.14): any disk but the game's, which is
+ * known by a file of its own (SOLARSYS's overlay ssfl2, one block); a
+ * disk without the slot list gets one with its first save.  Disk 2, the
+ * story disk (SuperMelee: MELEE, its BATTLE and its ships are there,
+ * section 7.1), by its intro's script "si".  "Insert ... and press
+ * fire": 1 when it is in; 0 on RUN/STOP (not for the game's disk: it
+ * must come back) */
+#define DK_GAME  0
+#define DK_SAVE  1
+#define DK_STORY 2
+
+static const char *const dk_title[3] =
+    { "Game Disk", "Saved Games", "Super Melee" };
+static const char *const dk_ask[3] =
+    { "Insert disk 1 (the game disk)", "Insert the save disk",
+      "Insert disk 2 (the story disk)" };
+static const char *const dk_wrong[3] =
+    { "Not the game disk", "That is the game disk", "Not disk 2" };
+
+static ph_u8 insert_disk (ph_u8 which)
+{
+    ph_u8 j;
+
+    sb_screen (dk_title[which]);
+    center (9, dk_ask[which], C_WHITE);
+    center (11, "and press fire.", C_GREY);
+    sb_help ("Fire: go on", which ? "RUN/STOP: back" : 0);
+    VIC[0x11] = 0x1B;
+    for (;;)
+    {
+        j = sb_key ();
+        if (which && (j & IN_BACK))
+            return 0;
+        if (!(j & IN_FIRE))
+            continue;
+#ifdef SB_HOST
+        sb_host_insert (which);
+        j = sb_host_load (which == DK_STORY ? "si" : "ssfl2", LOAD_BUF);
+#else
+        if (g_res.fast)
+            g_res.fast |= 0x80;     /* (another disk: game/drive.s) */
+        j = disk_load (which == DK_STORY ? "si" : "ssfl2",
+                (ph_u16) LOAD_BUF);
+#endif
+        if (!j != (which == DK_SAVE))   /* (its sign there; the save
+                                         * disk: the game's not) */
+            return 1;
+        sb_message (dk_wrong[which]);
+        SB_SFX (SFX_NO);
+    }
+}
+
 static ph_u8 *rec (ph_u8 slot)
 {
     return ix + SV_INDEX_HDR + slot * SV_REC;
@@ -603,7 +657,7 @@ static ph_u8 disk_error (ph_u8 e)
 
 /* SaveGame: the game to the slot, then the slot list; prg: where it
  * goes on (the flight's program, or COMM at the starbase) */
-static void save_game (ph_u8 prg)
+static void save_to (ph_u8 prg)
 {
     ph_u8 slot = pick_slot ("Save Game", 0), e;
     ph_u16 n;
@@ -680,9 +734,18 @@ static void save_game (ph_u8 prg)
     wait_fire ();
 }
 
+/* the save disk in, the game saved, the game's disk back */
+static void save_game (ph_u8 prg)
+{
+    if (!insert_disk (DK_SAVE))
+        return;
+    save_to (prg);
+    insert_disk (DK_GAME);
+}
+
 /* LoadGame: the slot's game into the shared state (after its check);
  * 1 if loaded (the program to go on in: g_res.u.camp.back) */
-static ph_u8 load_game (void)
+static ph_u8 load_from (void)
 {
     ph_u8 slot = pick_slot ("Load Game", 1), r;
 
@@ -715,40 +778,19 @@ static ph_u8 load_game (void)
     return 1;
 }
 
-/* --- the title, the end -------------------------------------------------- */
-
-/* SuperMelee (UQM's title menu): disk 2, the story disk, in the drive
- * (MELEE, its BATTLE and its ships are there: C64FULLUQMPORT.md section
- * 7.1); its intro's script "si" the sign.  1: there; 0: RUN/STOP */
-static ph_u8 melee_disk (void)
+/* the save disk in, the game loaded, the game's disk back */
+static ph_u8 load_game (void)
 {
-    ph_u8 j;
+    ph_u8 r;
 
-    sb_screen ("Super Melee");
-    center (9, "Insert disk 2 (the story disk)", C_WHITE);
-    center (11, "and press fire.", C_GREY);
-    sb_help ("Fire: go on", "RUN/STOP: back");
-    VIC[0x11] = 0x1B;
-    for (;;)
-    {
-        j = sb_key ();
-        if (j & IN_BACK)
-            return 0;
-        if (!(j & IN_FIRE))
-            continue;
-#ifdef SB_HOST
-        j = sb_host_load ("si", LOAD_BUF);
-#else
-        if (g_res.fast)
-            g_res.fast |= 0x80;     /* (another disk: game/drive.s) */
-        j = disk_load ("si", (ph_u16) LOAD_BUF);
-#endif
-        if (!j)
-            return 1;
-        sb_message ("Not disk 2");
-        SB_SFX (SFX_NO);
-    }
+    if (!insert_disk (DK_SAVE))
+        return 0;
+    r = load_from ();
+    insert_disk (DK_GAME);
+    return r;
 }
+
+/* --- the title, the end -------------------------------------------------- */
 
 static ph_u8 title (void)
 {
@@ -770,7 +812,7 @@ static ph_u8 title (void)
             return SBR_NEW;
         if (sel == 1 && load_game ())
             return SBR_LOADED;
-        if (sel == 2 && melee_disk ())
+        if (sel == 2 && insert_disk (DK_STORY))     /* (SuperMelee) */
             return SBR_MELEE;
         sel = sel == 0xFF ? 0 : sel;
     }

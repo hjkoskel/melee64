@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """vicesave.py - the ship's menu and the saved games on the C64 (make
 vice-save, C64FULLUQMPORT.md Phase 8): the game's D81 (it boots COMM:
-the title) with a saved game in slot 0 (test_save -w hyper: in
-hyperspace next to Sol, with devices, cargo and an escort), in VICE (PAL,
-warp, a 1581 with its true drive).
+the title) and a save disk (a D81 of its own, §7.14) with a saved game
+in slot 0 (test_save -w hyper: in hyperspace next to Sol, with devices,
+cargo and an escort), in VICE (PAL, warp, a 1581 with its true drive).
+The disks are swapped with the monitor's attach as the game asks for
+them (title_load, save_game_in: the save disk before the menu's choice,
+the game's at its prompt).
 
 Program switches are caught at res_switch ($B200, made a loop that jumps
 to itself: a breakpoint would stop VICE in its own monitor, not the
@@ -18,8 +21,9 @@ key M (its kb_scan patched to answer it).
      HYPER loaded after the KERNAL's writes (the drive code sent again);
   3. HYPER, M: Devices, the Portal Spawner: 1000 fuel less, the portal's
      counter set, back in HYPER;
-  4. the disk after the run: uqmsave.1 is the game of step 2 (its
-     header checked by test_save --check), the slot list has it.
+  4. the save disk after the run: uqmsave.1 is the game of step 2 (its
+     header checked by test_save --check), the slot list has it; the
+     game's disk has no saved game.
 
 usage: tools/vicesave.py GAME_D81 COMM_LBL HYPER_LBL [SHOT.png]
 (run from c64/)
@@ -149,9 +153,48 @@ def sounds(s, lbl, least):
     check(n >= least, "the menus silent")
 
 
-def script(s, lbl, keys):
+def script(s, lbl, keys, at=0):
+    """COMM's keys (comm_script, read on from where the last ended: `at',
+    the keys this COMM was given before)"""
     a = vc.label(lbl, "_comm_script")
-    vc.poke(s, a, keys + [0])
+    vc.poke(s, a + at, keys + [0])
+
+
+def save_disk(tmp, files):
+    """a save disk: a new D81 with these files ((path, name) pairs)"""
+    img = os.path.join(tmp, "saves.d81")
+    args = ["c1541", "-format", "uqm64 saves,sv", "d81", img]
+    for path, name in files:
+        args += ["-write", path, name]
+    subprocess.run(args, check=True, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL)
+    return img
+
+
+def attach(s, img):
+    """the disk in drive 8 changed (the monitor's attach)"""
+    vc.cmd(s, 'attach "%s" 8' % img)
+
+
+def game_disk_back(clbl, game, at, more=(), limit=120):
+    """the game's prompt after the save disk's work (at: the keys given
+    before): the game's disk put in, fire, then more; the C64 running"""
+    s, rows = wait_screen("Insert disk 1", limit)
+    attach(s, game)
+    script(s, clbl, [IN_FIRE] + list(more), at)
+    vc.cmd(s, "x")
+
+
+def title_load(s, clbl, game, saves):
+    """the title (the monitor stopped there): Load Game with the save
+    disk in, slot 0 (the first used), then the game's disk again;
+    res_switch trapped (its bytes returned), the C64 running"""
+    attach(s, saves)
+    orig = trap(s)
+    script(s, clbl, [IN_DOWN, IN_FIRE, IN_FIRE, IN_FIRE])
+    vc.cmd(s, "x")
+    game_disk_back(clbl, game, 4)
+    return orig
 
 
 def menu_from_hyper(hlbl, limit=60):
@@ -192,9 +235,7 @@ def main():
     s0, ix = os.path.join(tmp, "s0.prg"), os.path.join(tmp, "ix.prg")
     subprocess.run(["./test_save", "-w", "hyper", s0, ix], check=True,
                    stdout=subprocess.DEVNULL)
-    subprocess.run(["c1541", "-attach", img, "-write", s0, "uqmsave.0",
-                    "-write", ix, "uqmsaves"], check=True,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    saves = save_disk(tmp, [(s0, "uqmsave.0"), (ix, "uqmsaves")])
     file0 = unpack(open(s0, "rb").read())
 
     vice = subprocess.Popen(
@@ -208,9 +249,7 @@ def main():
         s, rows = wait_screen("Load Game")
         print("vicesave: the title after %d s:%s" % (time.time() - t0,
               "".join("\n    | " + ln for ln in rows if ln)))
-        orig = trap(s)
-        script(s, clbl, [IN_DOWN, IN_FIRE, IN_FIRE])
-        vc.cmd(s, "x")
+        orig = title_load(s, clbl, img, saves)
         s, r, g = wait_switch(orig, 3)
         sounds(s, clbl, 3)
         print("vicesave: loaded, to HYPER after %d s: prev %d game_ok %d"
@@ -230,11 +269,14 @@ def main():
         print("vicesave: the ship's menu:%s" % "".join(
             "\n    | " + ln for ln in rows if ln))
         vc.cmd(s, 'screenshot "%s" 2' % (shot[:-4] + "_menu.png"))
+        attach(s, saves)
         orig = trap(s)
-        script(s, clbl, [IN_DOWN, IN_DOWN, IN_DOWN, IN_FIRE, IN_DOWN,
-                         IN_FIRE, IN_FIRE, IN_BACK])
+        keys = [IN_DOWN, IN_DOWN, IN_DOWN, IN_FIRE, IN_FIRE, IN_DOWN,
+                IN_FIRE, IN_FIRE]
+        script(s, clbl, keys)
         vc.cmd(s, "x")
         t1 = time.time()
+        game_disk_back(clbl, img, len(keys), [IN_BACK])
         s, r, g2 = wait_switch(orig, 3)
         sounds(s, clbl, 6)
         print("vicesave: saved, to HYPER after %d s: fast %d; the game "
@@ -304,11 +346,16 @@ def main():
         except subprocess.TimeoutExpired:
             vice.kill()
 
-    # 4. the disk
+    # 4. the disks
     s1, ix1 = os.path.join(tmp, "s1.prg"), os.path.join(tmp, "ix1.prg")
-    subprocess.run(["c1541", "-attach", img, "-read", "uqmsave.1", s1,
+    subprocess.run(["c1541", "-attach", saves, "-read", "uqmsave.1", s1,
                     "-read", "uqmsaves", ix1], check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    listing = subprocess.run(["c1541", "-attach", img, "-list"],
+                             stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL,
+                             universal_newlines=True).stdout
+    check("uqmsave" not in listing, "a saved game on the game's disk")
     raw1 = open(s1, "rb").read()
     body = unpack(raw1)
     print("vicesave: uqmsave.1: %d bytes on the disk (%d blocks)"

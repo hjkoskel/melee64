@@ -443,6 +443,7 @@ void gev_rare (ph_u8 selector);
 #ifdef GEV_LOAD
 extern ph_u8 gev_in;
 void gev_load (void);
+void gev_unpack (void);         /* gev_c64.s: the loaded file unpacked */
 #endif
 
 #endif /* GSTATE64_H */

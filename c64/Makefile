@@ -525,6 +525,12 @@ SS_FLAGS    = -DPRG_SOLARSYS -DPH_C -DPH_SINE_ASM -DSTARS64_CUR -DSS_FLIGHT \
 SS_ASBASE   = --asm-define BM_XOR --asm-define NO_BATTLE --asm-define NO_STARMAP \
               --asm-define RESIDENT --asm-define DISK_SAVE=0xE000
 SS_ASFLAGS  = $(SS_ASBASE) --asm-define NO_MUSIC
+# the game's SOLARSYS plays UQM's space tune (C64FULLUQMPORT.md section
+# 7.16): the player (MUS_LITE) and the tune in the program (its check's
+# build, solarsys_t, has none: SS_ASFLAGS)
+SS_MUS      = game/music_c64.s game/ssmus_c64.s
+SS_MUSFLAGS = $(SS_ASBASE) -DMUS_MODE --asm-define MUS_MODE --asm-define MUS_LITE
+SS_MUSDEP   = $(SS_MUS) game/music64.h uqmmusic/stamp
 SS_IOFLAGS  = --asm-define IO_STAGE
 # (SOLARSYS's, not ORBIT's: TFB_Random without the division, game/rand_c64.s;
 # SS_FLAGS has its -DRAND_FAST)
@@ -540,16 +546,18 @@ SS_OVL_DEP  = game/sysspec64.c game/sysgen64.h game/ssovl_c64.s ssovl.cfg \
 # save, which it draws anew after.  The checks' builds (hyper_t,
 # solarsys_t) keep them linked.
 GEV_HY_SIZE  = 0x0E80
-GEV_HY_FLAGS = -DGEV_LOAD --asm-define GEV_SIZE=$(GEV_HY_SIZE)
+GEV_HY_FLAGS = -DGEV_LOAD --asm-define GEV_SIZE=$(GEV_HY_SIZE) \
+               --asm-include-dir game
 GEV_SS_SIZE  = 0x1C40
-GEV_SS_FLAGS = -DGEV_LOAD --asm-define GEV_SLOT=0xE300
+GEV_SS_FLAGS = -DGEV_LOAD --asm-define GEV_SLOT=0xE300 \
+               --asm-define GEV_SIZE=$(GEV_SS_SIZE) --asm-include-dir game
 GEV_DEP      = game/gameevr64.c game/gevovl_c64.s ssovl.cfg tools/mkgev.sh \
-               tools/mksyms.py
+               tools/mksyms.py tools/gevpack.py tools/lzb.py
 # SOLARSYS's sources with the slot instead of the events
 GEV_SS_SRC   = $(filter-out game/gameevr64.c,$(SOLARSYS_SRC)) game/gev_c64.s
-solarsys.prg: $(GEV_SS_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg
-	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN $(SS_ASFLAGS) $(SS_RAND) $(SS_IOFLAGS) \
-	    $(GEV_SS_FLAGS) -m solarsys.map -Ln solarsys.lbl -o $@ $(GEV_SS_SRC)
+solarsys.prg: $(GEV_SS_SRC) game/unlzb.inc $(GAME_HDR) $(SS_DATA) prg.cfg $(SS_MUSDEP)
+	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN $(SS_MUSFLAGS) $(SS_RAND) $(SS_IOFLAGS) \
+	    $(GEV_SS_FLAGS) -m solarsys.map -Ln solarsys.lbl -o $@ $(GEV_SS_SRC) $(SS_MUS)
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ solarsys.map $(RES_BASE)
 # its overlays, linked against its labels
@@ -788,7 +796,7 @@ define hyper_link
 endef
 
 # (the rare game events are a file, gev/gevh: GEV_LOAD below)
-hyper.prg: $(HYPER_SRC) $(HYPER_HI) game/gev_c64.s $(GAME_HDR) \
+hyper.prg: $(HYPER_SRC) $(HYPER_HI) game/gev_c64.s game/unlzb.inc $(GAME_HDR) \
            $(HYPER_DATA) hyper.cfg
 	$(call hyper_link,hyper,$(GEV_HY_FLAGS),game/gev_c64.s)
 hyper_spr.prg hyper_hi.prg: hyper.prg
@@ -868,10 +876,10 @@ uqm64_h.d81: uqmbootp.prg hyper_t.pk hyper_t_spr.prg hyper_t_hi.prg \
 # the trip (vice-trip): a new game from the boot, SOLARSYS (SS_TRIP)
 # flying to the Moon by itself, ORBIT (OR_TRIP) not waiting, out of Sol
 solarsys_trip.prg: $(GEV_SS_SRC) game/sstrip64.c $(GAME_HDR) $(SS_DATA) \
-                   prg.cfg
-	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN -DSS_TRIP $(SS_ASFLAGS) $(SS_RAND) $(SS_IOFLAGS) \
+                   prg.cfg $(SS_MUSDEP)
+	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN -DSS_TRIP $(SS_MUSFLAGS) $(SS_RAND) $(SS_IOFLAGS) \
 	    $(GEV_SS_FLAGS) -m solarsys_trip.map -Ln solarsys_trip.lbl -o $@ \
-	    $(filter-out $(SS_CAMP),$(GEV_SS_SRC)) game/sstrip64.c
+	    $(filter-out $(SS_CAMP),$(GEV_SS_SRC)) game/sstrip64.c $(SS_MUS)
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ solarsys_trip.map $(RES_BASE)
 ssovl_trip/ssfl1: solarsys_trip.prg $(SS_OVL_DEP)
@@ -914,11 +922,11 @@ vice-trip-kernal: uqm64_trip.d81
 # by the autopilot to Sol's neighbour, into it, out, back to Sol
 # (tools/viceslice.py)
 solarsys_slice.prg: $(GEV_SS_SRC) game/sstrip64.c $(GAME_HDR) $(SS_DATA) \
-                    prg.cfg
+                    prg.cfg $(SS_MUSDEP)
 	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN -DSS_TRIP -DTRIP_SLICE \
-	    $(SS_ASFLAGS) $(SS_RAND) $(SS_IOFLAGS) $(GEV_SS_FLAGS) \
+	    $(SS_MUSFLAGS) $(SS_RAND) $(SS_IOFLAGS) $(GEV_SS_FLAGS) \
 	    -m solarsys_slice.map -Ln solarsys_slice.lbl -o $@ \
-	    $(filter-out $(SS_CAMP),$(GEV_SS_SRC)) game/sstrip64.c
+	    $(filter-out $(SS_CAMP),$(GEV_SS_SRC)) game/sstrip64.c $(SS_MUS)
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ solarsys_slice.map $(RES_BASE)
 ssovl_slice/ssfl1: solarsys_slice.prg $(SS_OVL_DEP)
@@ -1059,6 +1067,12 @@ vice-comm: uqm64_c.d81 test_commwalk
 
 run-uqm64: uqm64.d81
 	x64sc -pal -drive8type 1581 -autostart uqm64.d81
+
+# a blank save disk (C64FULLUQMPORT.md section 7.14: the saved games on a
+# disk of their own): made once, never again (no prerequisites; `make
+# clean' leaves it), as it holds the player's games
+uqm64sv.d81:
+	c1541 -format "uqm64 saves,sv" d81 $@ >/dev/null
 
 # the event oracle (tools/evoracle/evside.h)
 EV_DIR      = tools/evoracle

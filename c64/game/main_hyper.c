@@ -312,6 +312,7 @@ gev_load (void)
 {
     hr_off ();
     load (nm_gev);
+    gev_unpack ();
     gev_in = 2;
 }
 #endif

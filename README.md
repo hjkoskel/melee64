@@ -7,7 +7,7 @@ Ports of [The Ur-Quan Masters](https://sourceforge.net/projects/sc2/)
 - **UQM64**: the whole adventure (hyperspace, solar systems, planets
   and the lander, the starbase, conversations, campaign battles, the
   intro and the ending, saved games) and SuperMelee, on two 1581 disk
-  images. Work in progress: see [`C64FULLUQMPORT.md`](C64FULLUQMPORT.md).
+  images, plus a save disk. Work in progress: see [`C64FULLUQMPORT.md`](C64FULLUQMPORT.md).
 - **MELEE64**: SuperMelee alone, on one 1541 disk image (below).
 
 Made by **Henri Koskela**, based on The Ur-Quan Masters (UQM) by Toys for
@@ -41,14 +41,15 @@ committed, so the build needs neither Pillow nor the picture converter.
 
 From `c64/`:
 
-    make uqm64.d81 uqm64s.d81
+    make uqm64.d81 uqm64s.d81 uqm64sv.d81
 
-This builds every program and writes two disk images:
+This builds every program and writes the disk images:
 
 | Image | Disk | What is on it |
 |---|---|---|
-| `uqm64.d81` | disk 1, the game disk | the boot file, all the game's programs, the dialogue, the ships, your saved games |
+| `uqm64.d81` | disk 1, the game disk | the boot file, all the game's programs, the dialogue, the ships |
 | `uqm64s.d81` | disk 2, the story disk | the intro and ending pictures, SuperMelee with its ships |
+| `uqm64sv.d81` | the save disk | your saved games (6 slots); made blank once, never rebuilt |
 
 A first build from a fresh clone takes about 3–4 minutes. `make test`
 runs the host tests (the game's rules, saving and loading, the menus,
@@ -75,9 +76,13 @@ which is the same as
   (the story disk)"). Press **Alt+8**, choose `uqm64s.d81`, then press
   fire. When it asks for disk 1 again, attach `uqm64.d81` the same way.
   (RUN/STOP skips the intro if you would rather not swap.)
-- **Saved games** are written to `uqm64.d81` itself (6 slots), so
-  `make uqm64.d81` again erases them: to keep a game, play from a copy
-  of the image.
+- **Saved games** go on a disk of their own. Save Game and Load Game ask
+  for it ("Insert the save disk"): attach `uqm64sv.d81` with **Alt+8**
+  and press fire; afterwards the game asks for disk 1 again. Any blank
+  D81 works too (VICE can create one in its attach dialog); the game
+  disk is refused. Rebuilding the game disks leaves the save disk alone,
+  so saved games survive a new build (a newer build may refuse a save
+  from an older version).
 - On a real C64 it would need a 1581 drive (the fast loader runs in
   the drive): `LOAD"*",8` and `RUN`. So far it is tested in VICE only.
 

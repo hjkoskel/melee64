@@ -46,7 +46,9 @@ static void
 enter (void)
 {
 #ifdef __CC65__
-    ph_u8 d011 = *(volatile ph_u8 *) 0xD011;
+    ph_u8 d011 = (ph_u8) (*(volatile ph_u8 *) 0xD011 & 0x7F);  /* (bit 7:
+                                         * the beam's line; written, the
+                                         * raster IRQ's: main_solarsys.c) */
 
     *(volatile ph_u8 *) 0xD011 = (ph_u8) (d011 & ~0x10);
     while (disk_load ("ssent", 0) != 0)

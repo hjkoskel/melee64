@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """vicesam.py - the last battle on the C64 (make vice-samatra,
-C64FULLUQMPORT.md Phase 9): the game's D81 with a saved game in slot 0
+C64FULLUQMPORT.md Phase 9): the game's D81 and a save disk with a game in slot 0
 (test_save -w samatra: in the Sa-Matra's system, the Chmmr's bomb
 aboard), in VICE (PAL, warp, a 1581 with its true drive).
 The harness is tools/vicesave.py's (res_switch caught as a loop).
@@ -225,9 +225,7 @@ def main():
     s0, ix = os.path.join(tmp, "s0.prg"), os.path.join(tmp, "ix.prg")
     subprocess.run(["./test_save", "-w", "samatra", s0, ix], check=True,
                    stdout=subprocess.DEVNULL)
-    subprocess.run(["c1541", "-attach", img, "-write", s0, "uqmsave.0",
-                    "-write", ix, "uqmsaves"], check=True,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    saves = vs.save_disk(tmp, [(s0, "uqmsave.0"), (ix, "uqmsaves")])
 
     vice = subprocess.Popen(
         ["x64sc", "-pal", "-default", "-warp", "+sound", "-drive8type",
@@ -238,9 +236,7 @@ def main():
     try:
         # 1. Load Game; HYPER's switch made COMM's, at the Sa-Matra
         s, rows = vs.wait_screen("Load Game")
-        orig = vs.trap(s)
-        vs.script(s, clbl, [IN_DOWN, IN_FIRE, IN_FIRE])
-        vc.cmd(s, "x")
+        orig = vs.title_load(s, clbl, img, saves)
         s, r, g = vs.wait_switch(orig, PRG_SOLARSYS)
         u = RES_STATE + vc.RS_U
         vc.poke(s, RES_STATE + vc.RS_NEXT, [PRG_COMM, PRG_ORBIT])

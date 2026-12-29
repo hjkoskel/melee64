@@ -1042,7 +1042,9 @@ reductions and how it is checked.
   - Estimate: 2–4 KB, about 9–17 blocks.
   - Written with the KERNAL `SAVE` to the save disk, with a version byte
     and a checksum.
-- **Slots:** 6 per save disk, as `uqmsave.0`..`5` (UQM has 50).
+- **Slots:** 6 per save disk, as `uqmsave.0`..`5` (UQM has 50). (Phase
+  8 put them on the game's disk; since 2026-12-29 they are on a save
+  disk again, below.)
 - **Load:** checks the version and checksum, then restores the state
   and the mode.
 - **Autosave:** optional, on entering a starbase. Off by default
@@ -1096,7 +1098,23 @@ reductions and how it is checked.
     conversations say them (`comm64.h` CS_CommanderName, CS_ShipName).
     `test_sbui` renames on the host, `vicesave` on the C64 (the
     overlay's `mn_type`: a test's typing).
-  - Not yet: autosave; the save disk apart from the game's.
+  - **The save disk** (2026-12-29, the choice made: a disk of its own,
+    6 slots): Save Game and Load Game (the ship's menu, the starbase's
+    game menu, the title) ask for it ("Insert the save disk", RUN/STOP
+    back), work there, then ask for disk 1 again until it is in
+    (`menuovl64.c` insert_disk, the same prompt as Super Melee's disk
+    2). Any disk but the game's will do: the game's is known by a file
+    of its own (`ssfl2`, SOLARSYS's overlay) and refused; a disk
+    without `uqmsaves` gets it with its first save, so a blank D81 is a
+    save disk (`make uqm64sv.d81` makes one, never again: it holds the
+    player's games). Each swap empties the fast loader's directory
+    cache (`g_res.fast` bit 7). The game's disk keeps no saves, so
+    rebuilding it loses none, and its room is the game's own.
+    `test_sbui` swaps two disks on the host (the wrong one refused
+    either way, RUN/STOP), `vicesave` and the tools that start from a
+    saved game (`viceend`, `vicesam`, `vicegev`) attach the save disk
+    with VICE's monitor as the game asks.
+  - Not yet: autosave.
 
 ### 7.15 Intro, ending, game over, credits
 
@@ -1236,8 +1254,39 @@ reductions and how it is checked.
     300), HYPER 140 and 3,664 under the KERNAL after hyhi (3,712 of
     them the slot); ORBIT 13, COMM 90 (the dispatcher's call). The
     game's disk: 12 blocks free (23 before: the two files 30 blocks,
-    the programs 19 fewer).
-  - **The saved games' room:** a saved game was 10 blocks (6 slots and
+    the programs 19 fewer). That was under the 19 the six saves needed
+    then, which went unnoticed until the next change.
+    *Packed (2026-12-29):* the two files are stored in `tools/lzb.py`'s
+    format (`tools/gevpack.py`: 9 blocks each, 15 before), loaded so
+    that they end at the slot's end with their start in the last two
+    bytes, and unpacked in place to the slot (`gev_c64.s` gev_unpack:
+    `unlzb.inc`, about 0.13 s; gevpack checks with `lzb.py`'s model that
+    the writing never overtakes the reading). HYPER keeps its copy of
+    the unpacker under the KERNAL (hyhi: 19 blocks, one more).
+    *A freeze fixed (2026-12-29):* SOLARSYS blanked and lit its screen
+    around the load with `$D011 &=` / `|=`, but bit 7 read is the beam's
+    line (bit 8) and written the raster IRQ's: done with the beam in
+    the lower border, the IRQ's line went past the frame's end, so the
+    frame counter stopped and the flight with it (the screen still
+    drawn, the music still), in about half the loads. Both now clear
+    bit 7 (`sstest64.c`'s restore too). `vicegev.py`'s music check
+    (the voices' countdowns too, three looks) found it.
+  - **SOLARSYS's music** (2026-12-29): UQM's space tune (`space.mod`,
+    solarsys.c SpaceMusic; 277 bytes converted, whole) with the player
+    (`MUS_LITE`), from the start of the flight (after the setup's
+    loads, as UQM starts it on entering the system); a switch stops it
+    (`mus_switch`), a load pauses it (the special systems' overlays,
+    the events' file). UQM plays no sound effects in the flight itself
+    (its menus' are in the ship's menu, COMM). The trip's and the
+    slice's builds have it too; the check's (`solarsys_t`, 94 bytes
+    free) has none. The player costs about 135–265 cycles a frame
+    (about 1% of a 25 Hz step). Free: SOLARSYS 1,728 bytes (the music
+    970, the unpacker 300). `vicegev.py` checks that it plays on after
+    the events' file loaded (not paused, its voices on, their streams
+    moving).
+  - **The saved games' room** (since 2026-12-29 the saves are on a
+    disk of their own, §7.14, and this room is the game's): a saved
+    game was 10 blocks (6 slots and
     `uqmsaves`: 61 blocks), on the game's disk, which was down to 12
     blocks free (17 after the portraits, 87 with the battles' pictures
     dropped; the tunes took 72, ORBIT's 3). Now the saves are packed
@@ -1275,8 +1324,9 @@ reductions and how it is checked.
       failure when the starbase refuses (`sbovl64.c` refused).
       `make vice-save` counts them (`sfx_n`): one a key.
     - **Not:** ORBIT (13 bytes free: the scan's sounds), HYPER and
-      SOLARSYS (no room then, as for their music; SOLARSYS has room
-      now, above), the lander's samples as digis.
+      SOLARSYS (no room then; SOLARSYS has its music now, above, and
+      UQM has no effects in its flight), the lander's samples as
+      digis.
 
 ## 8. Data tools (new, in `c64/tools/`)
 
@@ -1332,7 +1382,7 @@ Scripted tests and testers use it to reach late-game states.
 | Surface topography with `double` | integer version, the same algorithm, looks alike | no floats; speed |
 | Hundreds of portrait cels per race | about 6 ambient sequences and the talking one | RAM per conversation |
 | The presentations (`intro.txt`, `final.txt`) | all 12 pictures, 160 x 168 multicolour, on a second disk; UQM's fades as a blanked screen; the subtitles in 3 text rows under the picture; no music yet | disk, RAM, CPU |
-| 50 save slots | 6, on the game's disk (no save disk yet) | disk |
+| 50 save slots | 6, on a save disk of their own | disk, the slot list's screen |
 | The flight menu in the status panel | the ship's menu: a COMM screen opened with M (HYPER, ORBIT) or fire (SOLARSYS) | RAM in the flight programs |
 | The game over's screen | a text screen | — |
 | The lander's discovery reports in the lander's window | queued by LANDER, shown by COMM's window (paged, "Lander Report") on the way back to ORBIT | RAM in LANDER |

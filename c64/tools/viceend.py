@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """viceend.py - COMM's reports and the end on the C64 (make vice-end,
 C64FULLUQMPORT.md Phase 9): the game's D81 (it boots COMM: the title)
-with a saved game in slot 0 (test_save -w hyper), in VICE (PAL, warp, a
+and a save disk with a saved game in slot 0 (test_save -w hyper), in VICE (PAL, warp, a
 1581 with its true drive).  The harness is tools/vicesave.py's
 (res_switch caught as a loop, the keys poked into comm_script).
 
@@ -75,9 +75,7 @@ def main():
     s0, ix = os.path.join(tmp, "s0.prg"), os.path.join(tmp, "ix.prg")
     subprocess.run(["./test_save", "-w", "hyper", s0, ix], check=True,
                    stdout=subprocess.DEVNULL)
-    subprocess.run(["c1541", "-attach", img, "-write", s0, "uqmsave.0",
-                    "-write", ix, "uqmsaves"], check=True,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    saves = vs.save_disk(tmp, [(s0, "uqmsave.0"), (ix, "uqmsaves")])
 
     vice = subprocess.Popen(
         ["x64sc", "-pal", "-default", "-warp", "+sound", "-drive8type",
@@ -88,9 +86,7 @@ def main():
     try:
         # 1. the title: Load Game, slot 0; HYPER's switch made COMM's
         s, rows = vs.wait_screen("Load Game")
-        orig = vs.trap(s)
-        vs.script(s, clbl, [IN_DOWN, IN_FIRE, IN_FIRE])
-        vc.cmd(s, "x")
+        orig = vs.title_load(s, clbl, img, saves)
         s, r, g = vs.wait_switch(orig, 3)
         redirect(s, COMM_REPORT, (2, [DISC_ANDROSYNTH_RUINS,
                  DISC_SUN_DEVICE, 0, 0], [1, 0, 0, 0], (0, 0)))

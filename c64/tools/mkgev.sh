@@ -32,3 +32,5 @@ link -C ssovl.cfg -D __SLOT__=$SLOT -D __SLOTSIZE__=$SIZE \
     -m $OUT.map -o $OUT $O/hdr.o $O/gev.o $O/syms.o c64.lib
 printf '%s: %d of %d bytes at $%s\n' $(basename $OUT) \
     $(($(wc -c < $OUT) - 2)) $(($SIZE)) ${SLOT#0x}
+# packed, to end at the slot's end (game/gev_c64.s gev_unpack)
+${PYTHON:-python3} tools/gevpack.py $OUT $SLOT $SIZE

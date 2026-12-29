@@ -34,6 +34,10 @@
 #ifdef SS_TRIP
 #include "game/sstrip64.h"
 #endif
+#ifdef MUS_MODE
+#include "game/music64.h"
+extern const unsigned char ss_tune[];   /* game/ssmus_c64.s */
+#endif
 
 extern volatile unsigned char frame_count;  /* irq_c64.s */
 #define VIC_BORDER (*(volatile unsigned char *) 0xD020)
@@ -49,10 +53,14 @@ ph_u8 __fastcall__ disk_load (const char *name, ph_u16 addr);
 void
 gev_load (void)
 {
-    *(volatile unsigned char *) 0xD011 &= (unsigned char) ~0x10;
+    /* (bit 7 read is the beam's line, written the raster IRQ's: 0, or
+     * below line 255 the IRQ's line would be past the frame's end, the
+     * game stopped for good) */
+    *(volatile unsigned char *) 0xD011 &= (unsigned char) ~0x90;
     while (disk_load ("gevs", 0) != 0)
         VIC_BORDER = 2;
     VIC_BORDER = 0;
+    gev_unpack ();
     gev_in = 1;
 }
 #endif
@@ -288,6 +296,11 @@ main (void)
     back |= ss_trip_init ();        /* (ENTCODE: before ssr_init) */
 #endif
     ssr_init ();
+#ifdef MUS_MODE
+    mus_start (ss_tune);            /* solarsys.c SpaceMusic: as the
+                                     * flight starts (after the setup's
+                                     * loads) */
+#endif
     last = frame_count;
 
     for (;;)
@@ -359,7 +372,9 @@ main (void)
         if (gev_in)
         {
             gev_in = 0;
-            *(volatile unsigned char *) 0xD011 |= 0x10;
+            *(volatile unsigned char *) 0xD011 =   /* (bit 7: gev_load) */
+                (unsigned char) ((*(volatile unsigned char *) 0xD011 & 0x7F)
+                                 | 0x10);
         }
 #endif
     }
