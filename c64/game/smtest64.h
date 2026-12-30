@@ -9,7 +9,7 @@
 
 #include "physics64.h"
 
-#define SM_TEST_RENDERS 8
+#define SM_TEST_RENDERS 12
 
 /* runs the renders; rendered () gets each one's number and name */
 void sm_selftest (void (*rendered) (ph_u8 n, const char *name));

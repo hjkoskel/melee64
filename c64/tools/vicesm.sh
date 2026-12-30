@@ -13,7 +13,7 @@ D81=$1
 LBL=$2
 TEST=$3
 PORT=${SM_PORT:-6513}
-N=8                                 # SM_TEST_RENDERS (smtest64.h)
+N=12                                # SM_TEST_RENDERS (smtest64.h)
 
 L=$(awk '$3 == "._g_sm_out" { print $2 }' "$LBL")
 [ -n "$L" ] || { echo "no _g_sm_out in $LBL"; exit 2; }
@@ -57,21 +57,21 @@ for i, n in enumerate(names):
 PY
 fi
 
-python3 - "$OUT" "$("$TEST")" <<'PY'
+python3 - "$OUT" "$("$TEST")" "$N" <<'PY'
 import re, sys
-out, host = sys.argv[1], sys.argv[2]
+out, host, n = sys.argv[1], sys.argv[2], int(sys.argv[3])
 b = []
 for m in re.finditer(r">C:[0-9a-f]{4}((?:  ?[0-9a-f]{2})+)", out):
     b += [int(x, 16) for x in m.group(1).split()]
 hl = [l.split() for l in host.splitlines() if " hash " in l]
-ok = len(hl) == 8
+ok = len(hl) == n
 for i, l in enumerate(hl):
     c = b[2 + 2 * i] | b[3 + 2 * i] << 8
     h = int(l[3], 16)
     ok = ok and c == h
-    o = 2 + 16 + 3 * i
+    o = 2 + 2 * n + 3 * i
     t = (b[o] | b[o + 1] << 8 | b[o + 2] << 16) * 256
-    print("vicesm: %-12s C64 %04x host %04x: %s (%9d cycles, %5.2f s)"
+    print("vicesm: %-16s C64 %04x host %04x: %s (%9d cycles, %5.2f s)"
           % (l[1], c, h, "ok" if c == h else "DIFFERENT", t, t / 985248.0))
 print("vicesm: " + ("the C64 draws the host's map" if ok else "FAILED"))
 sys.exit(0 if ok else 1)

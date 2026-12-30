@@ -824,7 +824,33 @@ reductions and how it is checked.
     (`starmap64.c`).
   - The names are ASCII in the tiny font, drawn with `bm_text`; the star
     table is 8 bytes a star (x, y, type, special index, prefix, postfix).
-  - Search by name: not yet.
+  - **Search by name (2026-12-30), as UQM's** (`pstarmap.c`
+    DoStarSearch): **/** opens it (not in QuasiSpace), typing moves the
+    cursor to the first match, **/** again to the next (UQM's Tab),
+    RETURN or fire keeps it, RUN/STOP puts the cursor back.
+    `game/smsearch64.c` is UQM's SplitStarName, FindNextStarIndex and
+    MatchNextStar; the stars' order (SortStarsOnName: the names by
+    strcmp, then the prefix) is `tools/mkstars.py`'s `star_clust_post`
+    and `star_clust_n` (132 clusters in that order, with their sizes);
+    a cluster's stars by their prefix are found as the search reaches
+    it. The search goes a cluster at a time (one look at a name that
+    does not match): a search with no match takes 50,000 cycles.
+    - **Checked:** `make smsearchcheck` builds UQM's own functions on
+      the host (cut from `pstarmap.c` and `starmap.c` by
+      `tools/smsearch_oracle.py`) and compares them with the port's on
+      43,395 queries (every star's names typed letter by letter, in
+      capitals and small letters, with spaces, and random text; 12
+      "next" presses each): the same stars and SingleClust and
+      SingleMatch flags. `make vice-starmap` has three more renders
+      (a star found with the map drawn again, a cluster's third star,
+      no match; then undone): the C64 draws them as the host.
+    - **The keys:** a key matches and shows the text only (at most
+      about 0.08 s); the cursor goes to the star found last (UQM moves
+      it only to a match) when no key has been down for 12 frames, so
+      the keys typed meanwhile are not lost (the user manual's script
+      types at 0.1 s a key).
+    - **Cost:** STARMAP 90 to 98 blocks (the game disk: 6 blocks
+      free), its free RAM 5,846 to 2,720 bytes.
 
 ### 7.6 Solar system (IP)
 
@@ -1298,8 +1324,8 @@ reductions and how it is checked.
   disk again, below.)
 - **Load:** checks the version and checksum, then restores the state
   and the mode.
-- **Autosave:** optional, on entering a starbase. Off by default
-  because of disk wear and swapping.
+- **Autosave:** (planned: optional, on entering a starbase) left out
+  on 2026-12-30, as UQM has none (see "As built" below).
 - **Check:** `test_save` on the host writes, reloads and compares the
   state of 1000 fuzzed games.
 - **As built (Phase 8):**
@@ -1401,7 +1427,8 @@ reductions and how it is checked.
     lost sources against a model), `vicesave` (on the C64: the load's
     RAM list, the merge of a changed RAM list into the saved one),
     the editor (`savedit`: the worlds as a table).
-  - Not yet: autosave.
+  - **Autosave: left out** (the user's choice, 2026-12-30): UQM has
+    none, and the saves are on their own disk.
 
 ### 7.15 Intro, ending, game over, credits
 

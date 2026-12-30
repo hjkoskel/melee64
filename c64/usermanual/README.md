@@ -241,7 +241,23 @@ shows:
 | the stick, cursor keys | move the cursor (faster while held) |
 | fire, RETURN | set the autopilot's target at the cursor (again on the same spot: clear it) |
 | + and − (or Z and X) | zoom in and out |
+| / | search for a star by name (not in QuasiSpace) |
 | RUN/STOP | back to hyperspace |
+
+![Searching the star map](img/starmap_search.png)
+
+**Searching by name**, as in the original game: press **/** and type a
+name. The cursor goes to the first star that matches as soon as you
+stop typing:
+- a constellation's name, or its beginning ("cen"), finds its first
+  star; **/** again goes through its stars, then on to the next
+  constellation that matches;
+- a star's own name ("alpha cen") finds that star;
+- the text turns red when no star matches.
+
+**RETURN** (or fire) keeps the cursor there; then fire sets the
+autopilot as usual. **RUN/STOP** puts the cursor back where it was.
+DEL deletes a letter.
 
 The panel also lists **D, M, Y** (let a day, a month or a year pass)
 and **T** (show every race's sphere of influence). These are testing

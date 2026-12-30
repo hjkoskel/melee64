@@ -48,6 +48,8 @@ GAME, STORY = os.path.join(C64, "uqm64.d81"), os.path.join(C64, "uqm64s.d81")
 IN_UP, IN_DOWN, IN_LEFT, IN_RIGHT, IN_FIRE = 0x01, 0x02, 0x04, 0x08, 0x10
 IN_BACK = 0x20                      # (COMM's script: RUN/STOP)
 K_NONE, K_RETURN, K_M, K_STOP = 0xFF, 1, 36, 63     # kb_scan's codes
+K_SLASH = 55
+SEARCH_KEYS = [10, 42, 41, 29, 10, 60, 20, 14, 39]  # "alpha cen"
 MELEE, BATTLE, STARMAP, HYPER, SOLARSYS, ORBIT, COMM, LANDER, SLIDES = \
     range(9)
 RES_SWITCH, RES_STATE, RES_GAME = vc.RES_SWITCH, vc.RES_STATE, vc.RES_GAME
@@ -381,6 +383,12 @@ def s_hyper(ss):
     ss.caught(orig, STARMAP)
     ss.stick(STARMAP)
     ss.shot("starmap", 3)
+    # /: the search by name; "alpha cen" typed (kb_scan's codes), kept
+    ss.press(STARMAP, key=K_SLASH)
+    for k in SEARCH_KEYS:
+        ss.press(STARMAP, key=k, hold=0.1, gap=0.1)
+    ss.shot("starmap_search", 1)
+    ss.press(STARMAP, key=K_RETURN)
     # RUN/STOP: back; M: the ship's menu
     orig = ss.trap()
     ss.press(STARMAP, key=K_STOP)

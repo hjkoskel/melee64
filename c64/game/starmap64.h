@@ -77,6 +77,24 @@ extern char sm_name[40];
  * (UpdateFuelRequirement) */
 ph_u16 sm_fuel_required (void);
 
+/* --- the search by name (game/smsearch64.c, UQM's DoStarSearch) --- */
+#define SS_TEXT_SIZE 24             /* the typed text, with its NUL */
+extern char ss_text[SS_TEXT_SIZE];  /* as typed (ASCII) */
+extern ph_i16 ss_cur;               /* the match, in star_sorted; -1 */
+extern ph_u8 ss_single_clust, ss_single_match;
+/* the next match (MatchNextStar): reset 1 as the text changed */
+void ss_match (ph_u8 reset);
+/* the match's star (star_table's index), or -1 */
+ph_i16 ss_star (void);
+/* the cursor onto star k (star_table's), the map drawn again around it
+ * if it is off the map, its name in sm_name (UpdateCursorLocation) */
+void sm_goto_star (ph_i16 k);
+/* the cursor back at ux, uy (a search undone) */
+void sm_goto (ph_i16 ux, ph_i16 uy);
+/* the panel's lower lines: the keys (on 0), the search's (1), only
+ * the search's text (2) */
+void sm_draw_search (ph_u8 on);
+
 /* the screen position of the cursor, of the ship and of the autopilot
  * target (C64: the sprites); x < 0: not on the map */
 void sm_markers (ph_i16 *cx, ph_i16 *cy, ph_i16 *shx, ph_i16 *shy,

@@ -68,6 +68,10 @@
 /vicshow
 /vicdump
 /test_starmap
+/test_smsearch
+/smsearch_uqm
+/smsearch_uqm.c
+/smsearch_*.txt
 /test_hyper
 # the event oracle (make evcheck, vice-ev)
 /evport

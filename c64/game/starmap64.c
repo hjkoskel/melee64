@@ -625,6 +625,21 @@ panel_fuel (void)
     line (128, buf, PANEL_FG);
 }
 
+/* the keys: pixel rows 140..199 (HELP_Y..) */
+#define HELP_Y 140
+
+static void
+keys_help (void)
+{
+    if (!quasi ())
+        line (HELP_Y, "/: search", C_LGREY);
+    line (150, "+ - zoom", C_LGREY);
+    line (160, "Fire: go there", C_LGREY);
+    line (170, "D M Y: days", C_LGREY);
+    line (180, "T: all spheres", C_LGREY);
+    line (190, "Stop: back", C_LGREY);
+}
+
 void
 sm_draw_panel (void)
 {
@@ -638,14 +653,46 @@ sm_draw_panel (void)
     line (118, "Fuel on board", PANEL_FG);
     panel_fuel ();
 
-    line (150, "+ - zoom", C_LGREY);
-    line (160, "Fire: go there", C_LGREY);
-    line (170, "D M Y: days", C_LGREY);
-    line (180, "T: all spheres", C_LGREY);
-    line (190, "Stop: back", C_LGREY);
+    keys_help ();
 
     bm_clip (0, 0, SM_W, SM_H);
     panel_ok = (ph_u8) (1 + quasi ());
+}
+
+/* the search's text, its cursor after it; the end that fits */
+#define TEXT_W (BM_WIDTH - SM_PANEL_X - 4)
+
+void
+sm_draw_search (ph_u8 on)
+{
+    char t[SS_TEXT_SIZE + 1];
+    const char *p;
+
+    bm_clip (SM_PANEL_X, 0, BM_WIDTH, BM_HEIGHT);
+    if (on == 2)
+        bm_clear_rows (SM_COLS, BM_COLS - SM_COLS, HELP_Y + 10, 8);
+    else
+        bm_clear_rows (SM_COLS, BM_COLS - SM_COLS, HELP_Y,
+                BM_HEIGHT - HELP_Y);
+    if (!on)
+        keys_help ();
+    else
+    {
+        if (on == 1)
+        {
+            line (HELP_Y, "Search:", C_YELLOW);
+            line (HELP_Y + 22, "/: next", C_LGREY);
+            line (HELP_Y + 32, "Return: done", C_LGREY);
+            line (HELP_Y + 42, "Stop: undo", C_LGREY);
+        }
+        strcpy (t, ss_text);
+        strcat (t, "_");
+        for (p = t; bm_text_width (p) > TEXT_W; ++p)
+            ;
+        line (HELP_Y + 10, p, ss_cur < 0 && ss_text[0] ? C_LTRED
+                : PANEL_FG);
+    }
+    bm_clip (0, 0, SM_W, SM_H);
 }
 
 /* only the lines that change, the rest as it is */
@@ -678,6 +725,21 @@ sm_draw_panel_cursor (void)
 
 /* --- the cursor ------------------------------------------------------ */
 
+/* a star's name in sm_name (GetClusterName: "Alpha Centauri"; pre 0:
+ * the prefix left out, as QuasiSpace's) */
+static void
+set_name (const star64 *s, ph_u8 pre)
+{
+    sm_name[0] = '\0';
+    if (s->prefix && pre)
+    {
+        strcpy (sm_name, star_names + star_name_off[STAR_NAME_PREFIX
+                + s->prefix - 1]);
+        strcat (sm_name, " ");
+    }
+    strcat (sm_name, star_names + star_name_off[s->postfix]);
+}
+
 void
 sm_find_star (void)
 {
@@ -707,13 +769,7 @@ sm_find_star (void)
     {
         sm_cux = (ph_i16) best->x;
         sm_cuy = (ph_i16) best->y;
-        if (best->prefix && n == NUM_STARS)
-        {   /* GetClusterName: "Alpha Centauri" */
-            strcpy (sm_name, star_names + star_name_off[STAR_NAME_PREFIX
-                    + best->prefix - 1]);
-            strcat (sm_name, " ");
-        }
-        strcat (sm_name, star_names + star_name_off[best->postfix]);
+        set_name (best, n == NUM_STARS);
     }
     if (GET_GAME_STATE (ARILOU_SPACE))
     {
@@ -778,6 +834,46 @@ sm_move_cursor (ph_i16 dx, ph_i16 dy)
     }
     sm_find_star ();
     return 0;
+}
+
+/* the cursor at ux, uy; the map drawn again around it if it is off */
+static void
+cursor_at (ph_i16 ux, ph_i16 uy)
+{
+    ph_i16 x = sm_disp_x (ux), y = sm_disp_y (uy);
+
+    sm_cux = ux;
+    sm_cuy = uy;
+    if (x < 0 || x >= SM_W || y < 0 || y >= SM_H)
+    {
+        sm_ox = ux;
+        sm_oy = uy;
+        sm_draw ();
+    }
+}
+
+void
+sm_goto_star (ph_i16 k)
+{
+    const star64 *s = star_table + k;
+
+    cursor_at ((ph_i16) s->x, (ph_i16) s->y);
+    /* the star found, not another on its map pixel (sm_find_star's) */
+    sm_cux = (ph_i16) s->x;
+    sm_cuy = (ph_i16) s->y;
+    sm_star = k;
+    set_name (s, 1);
+    sm_draw_panel_cursor ();
+}
+
+void
+sm_goto (ph_i16 ux, ph_i16 uy)
+{
+    cursor_at (ux, uy);
+    sm_cux = ux;
+    sm_cuy = uy;
+    sm_find_star ();
+    sm_draw_panel_cursor ();
 }
 
 ph_u8

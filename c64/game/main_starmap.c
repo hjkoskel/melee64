@@ -5,7 +5,10 @@
  *
  *  Joystick (port 2) or cursor keys: the cursor, faster while held;
  *  fire or RETURN: the autopilot target (again: none); + and - (or Z
- *  and X): zoom; RUN/STOP: back to the program that opened the map.
+ *  and X): zoom; / : the search by name (UQM's; not in QuasiSpace):
+ *  typing moves the cursor to the first match, / again to the next,
+ *  RETURN or fire keeps it, RUN/STOP puts the cursor back; RUN/STOP:
+ *  back to the program that opened the map.
  *  Until the game's other programs exist: D, M and Y let a day, 30 days
  *  or a year pass (the events run, the spheres move), T shows every
  *  race's sphere.  With no game in the resident state, a new one.
@@ -29,6 +32,7 @@
 extern volatile unsigned char frame_count;  /* irq_c64.s */
 void irq_install (void);
 unsigned char kb_scan (void);               /* kbd_c64.s */
+unsigned char kb_shift (void);
 unsigned char in_keys (void);               /* keys_c64.s */
 
 #define VIC ((volatile unsigned char *) 0xD000)
@@ -45,6 +49,23 @@ unsigned char in_keys (void);               /* keys_c64.s */
 #define K_Y      25
 #define K_T      22
 #define K_STOP   63
+#define K_DEL    0
+#define K_RETURN 1
+#define K_SLASH  55
+
+/* the search's characters by matrix code (as menuovl64.c's key_char),
+ * unshifted; ASCII codes, as the names */
+static const unsigned char key_char[64] =
+{
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0x33, 0x77, 0x61, 0x34, 0x7A, 0x73, 0x65, 0,
+    0x35, 0x72, 0x64, 0x36, 0x63, 0x66, 0x74, 0x78,
+    0x37, 0x79, 0x67, 0x38, 0x62, 0x68, 0x75, 0x76,
+    0x39, 0x69, 0x6A, 0x30, 0x6D, 0x6B, 0x6F, 0x6E,
+    0, 0x70, 0x6C, 0x2D, 0x2E, 0, 0, 0x2C,
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0x31, 0, 0, 0x32, 0x20, 0, 0x71, 0
+};
 
 /* the sprites: their shape's rows (3 bytes each) and its centre */
 static const unsigned char spr_cursor[9 * 3] =
@@ -195,6 +216,124 @@ sm_prof_mark (ph_u8 part)
 }
 #endif
 
+/* the star found last (UQM moves the cursor only to a match, so the
+ * text typed on past one leaves it there); -1 none */
+static ph_i16 found;
+
+/* the cursor on the star found last, the panel's lines anew */
+static void
+show_match (void)
+{
+    if (found >= 0)
+    {
+        sm_goto_star (found);
+        spr_place ();
+    }
+    sm_draw_search (1);
+}
+
+/* the search by name (UQM's DoStarSearch, game/smsearch64.c): until
+ * RETURN, fire or RUN/STOP; a key held repeats.  A key only matches
+ * and shows the text: the cursor goes to the star found last (and the
+ * map is drawn again if it is off it, a second) when no key has been
+ * down for QUIET frames, so that the keys typed meanwhile are not
+ * lost */
+#define QUIET 12
+
+static void
+search (void)
+{
+    ph_i16 ox = sm_cux, oy = sm_cuy;
+    unsigned char last_frame = frame_count, t, last = K_SLASH, held = 0;
+    unsigned char c, n = 0, fire = 1, change, pending = 0, quiet = 0;
+
+    ss_text[0] = '\0';
+    ss_cur = -1;
+    found = -1;
+    sm_draw_search (1);
+    for (;;)
+    {
+        while (frame_count == last_frame)
+            ;
+        last_frame = frame_count;
+        spr_blink (last_frame);
+        t = kb_scan ();
+        if (in_joy (2) & IN_FIRE)
+        {
+            if (!fire)
+                t = K_RETURN;       /* (fire: as RETURN) */
+        }
+        else
+            fire = 0;
+        if (t == 0xFF)
+        {
+            last = 0xFF;
+            if (pending && ++quiet >= QUIET)
+            {
+                show_match ();
+                pending = 0;
+            }
+            continue;
+        }
+        quiet = 0;
+        if (t == last)
+        {
+            if (++held < 18 || (held & 3))
+                continue;
+        }
+        else
+        {
+            last = t;
+            held = 0;
+        }
+        if (t == K_RETURN)
+        {
+            if (pending)
+                show_match ();
+            break;
+        }
+        if (t == K_STOP)
+        {
+            sm_goto (ox, oy);
+            spr_place ();
+            break;
+        }
+        change = 0;
+        if (t == K_SLASH)
+            ss_match (0);           /* the next */
+        else if (t == K_DEL)
+        {
+            if (!n)
+                continue;
+            ss_text[--n] = '\0';
+            change = 1;
+        }
+        else
+        {
+            c = key_char[t];
+            if (!c || n >= SS_TEXT_SIZE - 1)
+                continue;
+            if (kb_shift () && c >= 0x61 && c <= 0x7A)
+                c = (unsigned char) (c - 0x20);
+            ss_text[n++] = (char) c;
+            ss_text[n] = '\0';
+            change = 1;
+        }
+        if (change)
+            ss_match (1);
+        if (ss_star () >= 0)
+        {
+            found = ss_star ();
+            pending = 1;
+        }
+        sm_draw_search (2);
+    }
+    /* the keys let go: RETURN would set the autopilot */
+    while (kb_scan () != 0xFF || (in_joy (2) & IN_FIRE))
+        ;
+    sm_draw_search (0);
+}
+
 /* days pass (the debug keys): the events run, the map is seen anew */
 static void
 pass_days (ph_u16 days)
@@ -310,6 +449,17 @@ main (void)
                         ActivateStarShip (i, SPHERE_TRACKING);
                     sm_update_spheres ();
                     sm_draw ();
+                    break;
+                case K_SLASH:
+                    /* (UQM: not in QuasiSpace) */
+                    if (GET_GAME_STATE (ARILOU_SPACE_SIDE) <= 1)
+                    {
+                        search ();
+                        last_k = 0xFF;
+                        fire_was = 1;
+                        since_panel = 0;
+                        moved = 0;
+                    }
                     break;
                 case K_STOP:
                     if (g_res.switches > 1 && g_res.prev != PRG_ID_STARMAP)

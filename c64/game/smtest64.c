@@ -2,14 +2,35 @@
  *  smtest64.c - the starmap's render check: the same renders on the host
  *  (test_starmap.c) and on the C64 (main_starmap.c, SM_RCHK), each
  *  hashed (bm_hash) by the caller.  A new game with every sphere known,
- *  each zoom level on Sol, the cursor moved, then 2159 after the
+ *  each zoom level on Sol, the cursor moved, the search by name (a
+ *  star found, a cluster's third, none, undone), then 2159 after the
  *  Kohr-Ah won.
  *
  *  Strict C89.
  */
 
+#include <string.h>
+
 #include "starmap64.h"
 #include "smtest64.h"
+
+/* the search's text is ASCII (cc65 would make the literals PETSCII) */
+#ifdef __CC65__
+#include <ascii_charmap.h>
+#endif
+
+/* text typed, then "next" pressed nexts times (main_starmap.c search) */
+static void
+search (const char *text, ph_u8 nexts)
+{
+    strcpy (ss_text, text);
+    ss_match (1);
+    while (nexts--)
+        ss_match (0);
+    if (ss_star () >= 0)
+        sm_goto_star (ss_star ());
+    sm_draw_search (1);
+}
 
 void
 sm_selftest (void (*rendered) (ph_u8 n, const char *name))
@@ -19,6 +40,7 @@ sm_selftest (void (*rendered) (ph_u8 n, const char *name))
         "new_zoom0", "new_zoom1", "new_zoom2", "new_zoom3", "new_zoom4"
     };
     ph_u8 i, z, n = 0;
+    ph_i16 ox, oy;
 
     uqm_new_game ();
     for (i = 0; i < NUM_AVAILABLE_RACES; ++i)
@@ -39,6 +61,19 @@ sm_selftest (void (*rendered) (ph_u8 n, const char *name))
         sm_move_cursor (0, 1);
     sm_draw ();
     rendered (n++, "moved");
+
+    /* the search, at zoom 4: the map drawn again around the star */
+    ox = sm_cux;
+    oy = sm_cuy;
+    search ("alpha cen", 0);
+    rendered (n++, "search_alpha_cen");
+    search ("cen", 2);
+    rendered (n++, "search_cen_next2");
+    search ("alpac", 0);            /* no match: every star tried */
+    rendered (n++, "search_none");
+    sm_goto (ox, oy);
+    sm_draw_search (0);
+    rendered (n++, "search_undone");
     while (sm_zoom_by (-1))
         ;
 

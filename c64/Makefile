@@ -56,7 +56,8 @@ all: test prg prgs
 
 test: viciitest test_physics test_menu test_fuzz test_camp test_starbase \
       test_sbui test_save svoff.s test_ship test_lander game_main_host \
-      c64check chkasm uqm-test unlzbcheck scalecheck lndcheck ovalcheck
+      c64check chkasm uqm-test unlzbcheck scalecheck lndcheck ovalcheck \
+      smsearchcheck
 	./viciitest
 	./test_physics
 	./test_menu
@@ -104,8 +105,8 @@ sanitize:
 	$(SAN_DIR)/game_main_host bench race2
 	$(SAN_DIR)/game_main_host races
 	$(CC) $(SANFLAGS) -o $(SAN_DIR)/test_starmap test_starmap.c \
-	    game/smtest64.c game/starmap64.c game/stars64.c game/bitmap64.c \
-	    $(GSTATE_SRC)
+	    game/smtest64.c game/starmap64.c game/smsearch64.c game/stars64.c \
+	    game/bitmap64.c $(GSTATE_SRC)
 	$(SAN_DIR)/test_starmap
 	$(CC) $(SANFLAGS) -o $(SAN_DIR)/test_hyper $(HYTEST_SRC)
 	$(SAN_DIR)/test_hyper
@@ -180,7 +181,8 @@ vicdump: vicdump.c display_host.c vicii.c
 # every game source must also compile with cc65
 c64check:
 	@for f in $(GAME_SRC) $(RACE_SRC) game/input_c64.c display_c64.c game/main_c64.c \
-	          $(GSTATE_SRC) game/starmap64.c game/bitmap64.c game/smtest64.c \
+	          $(GSTATE_SRC) game/starmap64.c game/smsearch64.c game/bitmap64.c \
+	          game/smtest64.c \
 	          game/main_starmap.c; do \
 	    cc65 -t c64 -O -I. -o /dev/null $$f || exit 1; done; \
 	 echo "cc65 (C64) portability check: OK"
@@ -492,7 +494,7 @@ GSTATE_SRC  = game/gstate64.c game/gnew64.c game/clock64.c game/gameev64.c \
 SYS_SRC     = game/sysgen64.c game/sysspec64.c game/plan64.c game/grp64.c
 UQM_DATA    = data/state64.h data/stars64.h data/fleet64.h data/tiny64.h \
               data/plan64.h
-STARMAP_SRC = game/main_starmap.c game/starmap64.c game/stars64.c \
+STARMAP_SRC = game/main_starmap.c game/starmap64.c game/smsearch64.c game/stars64.c \
               game/bitmap64.c game/input_c64.c $(GSTATE_SRC) $(UQM_ASM)
 
 starmap.prg: $(STARMAP_SRC) $(GAME_HDR) $(UQM_DATA) prg.cfg
@@ -1441,10 +1443,28 @@ vice-ev: evtest.prg evport $(EV_BINS)
 	sh $(EV_DIR)/vice-ev.sh evtest.prg evtest.lbl ./evport $(EV_BINS)
 
 test_starmap: test_starmap.c game/smtest64.c game/starmap64.c \
-              game/stars64.c game/bitmap64.c $(GSTATE_SRC) $(GAME_HDR) \
-              $(UQM_DATA)
+              game/smsearch64.c game/stars64.c game/bitmap64.c $(GSTATE_SRC) \
+              $(GAME_HDR) $(UQM_DATA)
 	$(CC) $(C89FLAGS) -o $@ test_starmap.c game/smtest64.c \
-	    game/starmap64.c game/stars64.c game/bitmap64.c $(GSTATE_SRC)
+	    game/starmap64.c game/smsearch64.c game/stars64.c game/bitmap64.c \
+	    $(GSTATE_SRC)
+
+# the star map's search by name (game/smsearch64.c) against UQM's own
+# (pstarmap.c's functions, cut by tools/smsearch_oracle.py): every
+# star's name typed, and random text, each with 12 "next" presses
+test_smsearch: test_smsearch.c game/smsearch64.c game/starmap64.h \
+               data/stars64.h $(GAME_HDR)
+	$(CC) $(C89FLAGS) -o $@ test_smsearch.c game/smsearch64.c \
+	    game/stars64.c $(GSTATE_SRC)
+smsearch_uqm: tools/smsearch_oracle.py data/stars64.h game/starmap64.h
+	$(PYTHON) tools/smsearch_oracle.py $(UQM_DIR) smsearch_uqm.c
+	$(CC) -std=gnu99 -O2 -w -I. -o $@ smsearch_uqm.c
+smsearchcheck: test_smsearch smsearch_uqm tools/smsearch_queries.py
+	$(PYTHON) tools/smsearch_queries.py data/stars64.h > smsearch_q.txt
+	./smsearch_uqm < smsearch_q.txt > smsearch_uqm.txt
+	./test_smsearch < smsearch_q.txt > smsearch_c64.txt
+	cmp smsearch_uqm.txt smsearch_c64.txt
+	@echo "smsearchcheck: $$(wc -l < smsearch_q.txt) queries, the port's search is UQM's"
 vice-starmap: uqm64_t.d81 test_starmap
 	sh tools/vicesm.sh uqm64_t.d81 starmap_t.lbl ./test_starmap
 vice-starmap-prof: uqm64_p.d81 test_starmap

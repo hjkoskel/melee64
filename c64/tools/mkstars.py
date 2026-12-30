@@ -20,6 +20,14 @@ Output: one header (data/stars64.h) with the constants and, under
                               each NUL-terminated, with star_name_off[]
                               (not with STARS64_NO_NAMES: a program that
                               needs no names)
+  star_clust_post[],          (under #ifdef STARS64_SORTED_DATA: the
+  star_clust_n[]              star map's search, game/smsearch64.c)
+                              the clusters in UQM's SortStarsOnName
+                              order (pstarmap.c compStarName: the names
+                              by strcmp, then the prefix), each one's
+                              name (postfix) and how many stars it has
+                              (at most STAR_CLUST_MAX; in a cluster the
+                              stars go by their prefix)
 
 usage: tools/mkstars.py UQM_DIR OUT.h
 """
@@ -172,12 +180,48 @@ int main (void)
     L.append("const char star_names[%d] = {" % len(blob))
     for i in range(0, len(blob), 16):
         L.append("    " + ", ".join("%3d" % x for x in blob[i: i + 16]) + ",")
+    # UQM's SortStarsOnName (qsort, compStarName): the postfix names by
+    # strcmp (unicode.c utf8StringCompare), then the prefix; with no two
+    # stars equal, as qsort's order is then the only one
+    def key(i):
+        r = stars[i]
+        return ([ord(ch) for ch in names[r[5]]], r[4])
+    order = sorted(range(len(stars)), key=key)
+    for a, b in zip(order, order[1:]):
+        if key(a) == key(b):
+            sys.exit("mkstars: stars %d and %d sort equal" % (a, b))
+        if stars[a][5] != stars[b][5] and names[stars[a][5]] == \
+                names[stars[b][5]]:
+            sys.exit("mkstars: two postfixes named %r" % names[stars[a][5]])
     L += ["};", "#endif", "#else",
           "extern const star64 star_table[NUM_STARS];",
           "extern const star64 quasi_table[NUM_QUASI];",
           "extern const ph_u16 star_name_off[];",
           "extern const char star_names[];",
-          "#endif", "", "#endif /* STARS64_H */", ""]
+          "#endif", "",
+          "#ifdef STARS64_SORTED_DATA"]
+    runs = []                       # (postfix, stars) in the order
+    for v in order:
+        if runs and runs[-1][0] == stars[v][5]:
+            runs[-1][1] += 1
+        else:
+            runs.append([stars[v][5], 1])
+    if len(set(r[0] for r in runs)) != len(runs) or \
+            max(r[1] for r in runs) > 255:
+        sys.exit("mkstars: a cluster's stars not together")
+    # (a cluster's stars by their prefix, each prefix once: checked
+    # above, no two stars sort equal)
+    L += ["#define STAR_CLUSTERS %d" % len(runs),
+          "#define STAR_CLUST_MAX %d" % max(r[1] for r in runs),
+          "const ph_u8 star_clust_post[STAR_CLUSTERS] = {"]
+    for i in range(0, len(runs), 16):
+        L.append("    " + ", ".join("%3d" % r[0] for r in runs[i: i + 16])
+                 + ",")
+    L += ["};", "const ph_u8 star_clust_n[STAR_CLUSTERS] = {"]
+    for i in range(0, len(runs), 16):
+        L.append("    " + ", ".join("%3d" % r[1] for r in runs[i: i + 16])
+                 + ",")
+    L += ["};", "#endif", "", "#endif /* STARS64_H */", ""]
     open(dst, "w").write("\n".join(L))
     print("mkstars: %d stars, %d QuasiSpace, %d names (%d bytes)"
           % (len(stars), len(quasi), len(names), len(blob)))
