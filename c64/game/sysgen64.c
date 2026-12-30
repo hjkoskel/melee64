@@ -114,6 +114,7 @@ sys_moons (sys_desc *planet)
 
 #ifndef SS_FLIGHT                   /* the orbit (ORBIT) */
 void (*sys_side_hook) (sys_desc *world);
+void (*sys_node_hook) (ph_u8 i);
 
 /* the world in orbit (pSolarSysState->pOrbitalDesc) */
 static sys_desc *orb_world;
@@ -581,6 +582,8 @@ CalcMineralDeposits (ph_u8 which_deposit)
             GenerateRandomLocation ();
             si->CurDensity = MAKE_WORD (gross, fine / 10 + 1);
             si->CurType = eptr[0];
+            if (sys_node_hook)
+                sys_node_hook (num_deposits);
             if (num_deposits >= which_deposit || ++num_deposits == 32)
                 return num_deposits;
         }
@@ -671,6 +674,8 @@ CalcLifeForms (ph_u8 which_life)
             {
                 GenerateRandomLocation ();
                 si->CurType = index;
+                if (sys_node_hook)
+                    sys_node_hook (num_life_forms);
                 if (num_life_forms >= which_life
                         || ++num_life_forms == 32)
                 {
@@ -705,6 +710,8 @@ GenerateRandomNodes (ph_u8 scan, ph_u8 numNodes, ph_u8 type, ph_u8 *which)
         GenerateRandomLocation ();
         g_sys.info.CurType = type;
         g_sys.info.CurDensity = 0;
+        if (sys_node_hook)
+            sys_node_hook (i);
         if (i >= *which)
             break;
     }

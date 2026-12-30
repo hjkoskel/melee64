@@ -107,7 +107,11 @@ extern ph_s8 orb_row[];             /* (... orbtopo's row: MAP_WIDTH) */
 /* the turn (orbtick_c64.s): each frame's first call goes on with it */
 void orb_tick (void);
 void orb_tick_now (void);          /* (the check: no frame waited) */
-/* the overlays' entries */
+/* the overlays' entries; each file is packed (tools/toppack.py --stub:
+ * the unpacker, game/topunp_c64.s, in it at ORB_UNP), orb_unpack once
+ * it is in */
+#define ORB_UNP 0xFE00u
+#define orb_unpack() ((void (*) (void)) ORB_UNP) ()
 #define orb_topo() ((void (*) (void)) ORB_OVL_AT) ()
 #define orb_sph_init() ((void (*) (void)) ORB_OVL_AT) ()
 #endif

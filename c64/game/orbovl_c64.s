@@ -1,13 +1,16 @@
 ;
 ; orbovl_c64.s - the head of ORBIT's overlays (orbovl.cfg, orbsph.cfg):
 ; the PRG's load address, then its entry (game/orbsph64.h): its
-; variables (not in the file) cleared, then orbtopo's orb_topo_main or
-; orbsph's (SPH) orb_sph_main.
+; variables (not in the file) cleared, then orbtopo's orb_topo_main,
+; orbsph's (SPH) orb_sph_main or gevo's (CLK, game/orbclk64.c)
+; orb_clock_main.
 ;
         .import __SLOT_START__, __BSS_RUN__, __BSS_SIZE__
         .importzp ptr1
-.ifdef SPH
+.if .defined (SPH)
         .import _orb_sph_main
+.elseif .defined (CLK)
+        .import _orb_clock_main
 .else
         .import _orb_topo_main
 .endif
@@ -37,8 +40,10 @@ start:  lda #<__BSS_RUN__
         sta (ptr1),y
         bne @byte
 @go:
-.ifdef SPH
+.if .defined (SPH)
         jmp _orb_sph_main
+.elseif .defined (CLK)
+        jmp _orb_clock_main
 .else
         jmp _orb_topo_main
 .endif

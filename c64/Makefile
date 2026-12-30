@@ -553,8 +553,8 @@ SS_MUS      = game/music_c64.s game/ssmus_c64.s
 SS_MUSFLAGS = $(SS_ASBASE) -DMUS_MODE --asm-define MUS_MODE --asm-define MUS_LITE
 SS_MUSDEP   = $(SS_MUS) game/music64.h uqmmusic/stamp
 SS_IOFLAGS  = --asm-define IO_STAGE
-# (SOLARSYS's, not ORBIT's: TFB_Random without the division, game/rand_c64.s;
-# SS_FLAGS has its -DRAND_FAST)
+# (SOLARSYS's and ORBIT's: TFB_Random without the division,
+# game/rand_c64.s; SS_FLAGS and OR_FLAGS have its -DRAND_FAST)
 SS_RAND     = --asm-define RAND_FAST --asm-define RAND_SHIFT
 SS_OVL_DEP  = game/sysspec64.c game/sysgen64.h game/ssovl_c64.s ssovl.cfg \
               tools/mkssovl.sh tools/mksyms.py
@@ -626,8 +626,9 @@ ORBIT_SRC   = game/main_orbit.c game/worlds64.c game/wlplay64.c $(OR_SRC) game/p
               game/orbtick_c64.s
 # (as SOLARSYS's: the planet data under the I/O, the file's part
 # orbit*.prg.hi; no masks: the turning planet, game/orbsph64.h)
-OR_FLAGS    = -DPRG_ORBIT -DPH_C -DSTARS64_CUR -DIP64_MASK_IO -DPLAN64_IO
-OR_ASFLAGS  = --asm-define IO_NO_MASK --asm-define NO_OVAL
+OR_FLAGS    = -DPRG_ORBIT -DPH_C -DSTARS64_CUR -DIP64_MASK_IO -DPLAN64_IO \
+              -DRAND_FAST
+OR_ASFLAGS  = --asm-define IO_NO_MASK --asm-define NO_OVAL $(SS_RAND)
 # cc65's run-time routines the overlays (orbtopo, orbsph) take from the
 # program's labels: linked into it although its own code no longer calls
 # them (C64FULLUQMPORT.md section 5.6)
@@ -637,11 +638,16 @@ OR_LDFLAGS  = -Wl --force-import,toslong,--force-import,tossubeax,--force-import
 # the orbit's tune, as long as fits (tools/mkmusic.py orbit_o), in the
 # program
 OR_MUS      = game/music_c64.s game/orbmus_c64.s
+# the game's ORBIT and the trip's: the clock and the events a file, gevo
+# (game/orbclk64.c: ORBIT moves the clock once in a game); ORB_GEV= keeps
+# them in the program (as the check's, orbit_t)
+ORB_GEV    ?= -DORB_GEV
+ORBIT_GSRC  = $(if $(ORB_GEV),$(filter-out game/gameev64.c game/gameevr64.c,$(ORBIT_SRC)),$(ORBIT_SRC))
 orbit.prg: $(ORBIT_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg $(OR_MUS) \
            game/music64.h uqmmusic/stamp
-	$(CL65) $(UQM_PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN $(SS_ASBASE) $(MUS_MODE) \
+	$(CL65) $(UQM_PRG_FLAGS) $(OR_FLAGS) $(ORB_GEV) -DSS_OVL_MAIN $(SS_ASBASE) $(MUS_MODE) \
 	    --asm-define MUS_LITE $(SS_IOFLAGS) $(OR_ASFLAGS) \
-	    $(OR_LDFLAGS) -m orbit.map -Ln orbit.lbl -o $@ $(ORBIT_SRC) $(OR_MUS)
+	    $(OR_LDFLAGS) -m orbit.map -Ln orbit.lbl -o $@ $(ORBIT_GSRC) $(OR_MUS)
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ orbit.map $(RES_LOW)
 orovl/ssgen1: orbit.prg $(SS_OVL_DEP)
@@ -652,7 +658,7 @@ orovl/ssgen1: orbit.prg $(SS_OVL_DEP)
 # map: game/topo64.c, its own TFB_Random with the table) and orbsph
 define orb_ovl
 	mkdir -p $(1)ovl
-	$(PYTHON) tools/mksyms.py $(1).lbl $(1)ovl/syms.s _TFB_Random _tfb_step
+	$(PYTHON) tools/mksyms.py $(1).lbl $(1)ovl/syms.s _TFB_Random _tfb_step _tfb_init
 	ca65 -t c64 -o $(1)ovl/syms.o $(1)ovl/syms.s
 	ca65 -t c64 -o $(1)ovl/thdr.o game/orbovl_c64.s
 	ca65 -t c64 -D SPH -o $(1)ovl/shdr.o game/orbovl_c64.s
@@ -663,30 +669,62 @@ define orb_ovl
 	ca65 -t c64 -D TOPO_HALF -o $(1)ovl/topoa.o game/topo_c64.s
 	ca65 -t c64 -D RAND_FAST -D RAND_TAB=0xE000 -o $(1)ovl/rand.o game/rand_c64.s
 	ca65 -t c64 -o $(1)ovl/otopoa.o game/orbtopo_c64.s
-	ld65 -C orbovl.cfg -m $(1)ovl/orbtopo.map -o $(1)ovl/orbtopo \
+	ld65 -C orbovl.cfg -m $(1)ovl/orbtopo.map -o $(1)ovl/orbtopo.raw \
 	    $(1)ovl/thdr.o $(1)ovl/otopo.o $(1)ovl/otopoa.o $(1)ovl/topo.o \
 	    $(1)ovl/topoa.o $(1)ovl/rand.o $(1)ovl/syms.o c64.lib
 	cc65 -t c64 -Ors -I. -DPRG_ORBIT -o $(1)ovl/osph.s game/orbsph64.c
 	ca65 -t c64 -o $(1)ovl/osph.o $(1)ovl/osph.s
 	ca65 -t c64 -o $(1)ovl/orend.o game/orbrend_c64.s
 	ca65 -t c64 -o $(1)ovl/osphr.o game/orbsphr_c64.s
-	ld65 -C orbsph.cfg -m $(1)ovl/orbsph.map -o $(1)ovl/orbsph \
+	ld65 -C orbsph.cfg -m $(1)ovl/orbsph.map -o $(1)ovl/orbsph.raw \
 	    $(1)ovl/shdr.o $(1)ovl/osph.o $(1)ovl/osphr.o $(1)ovl/orend.o \
 	    $(1)ovl/syms.o c64.lib
-	@ls -l $(1)ovl/orbtopo $(1)ovl/orbsph
+	ca65 -t c64 -I game -o $(1)ovl/topunp.o game/topunp_c64.s
+	ld65 -C orbunp.cfg -o $(1)ovl/orbunp.bin $(1)ovl/topunp.o $(1)ovl/syms.o
+	$(PYTHON) tools/toppack.py --stub $(1)ovl/orbunp.bin $(1)ovl/orbtopo.raw \
+	    $(1)ovl/orbtopo
+	$(PYTHON) tools/toppack.py --stub $(1)ovl/orbunp.bin $(1)ovl/orbsph.raw \
+	    $(1)ovl/orbsph
 endef
+# ORBIT's file gevo (ORB_GEV: game/orbclk64.c, the clock and the
+# events, at ORB_OVL_AT, packed as orbtopo): $(1) the program, $(2) its
+# C defines
+define orb_gevo
+	cc65 -t c64 -Ors -I. $(2) -DORB_GEV_OVL -o $(1)ovl/oclk.s game/orbclk64.c
+	ca65 -t c64 -o $(1)ovl/oclk.o $(1)ovl/oclk.s
+	cc65 -t c64 -Ors -I. $(2) -DORB_GEV_OVL -o $(1)ovl/clock.s game/clock64.c
+	ca65 -t c64 -o $(1)ovl/clock.o $(1)ovl/clock.s
+	cc65 -t c64 -Ors -I. $(2) -DORB_GEV_OVL -o $(1)ovl/gev.s game/gameev64.c
+	ca65 -t c64 -o $(1)ovl/gev.o $(1)ovl/gev.s
+	cc65 -t c64 -Ors -I. $(2) -DORB_GEV_OVL -o $(1)ovl/gevr.s game/gameevr64.c
+	ca65 -t c64 -o $(1)ovl/gevr.o $(1)ovl/gevr.s
+	ca65 -t c64 -D CLK -o $(1)ovl/chdr.o game/orbovl_c64.s
+	$(PYTHON) tools/mksyms.py $(1).lbl $(1)ovl/csyms.s _MoveGameClockDays
+	ca65 -t c64 -o $(1)ovl/csyms.o $(1)ovl/csyms.s
+	ld65 -C orbovl.cfg -m $(1)ovl/gevo.map -o $(1)ovl/gevo.raw \
+	    $(1)ovl/chdr.o $(1)ovl/oclk.o $(1)ovl/clock.o $(1)ovl/gev.o \
+	    $(1)ovl/gevr.o $(1)ovl/csyms.o c64.lib
+	$(PYTHON) tools/toppack.py --stub $(1)ovl/orbunp.bin $(1)ovl/gevo.raw \
+	    $(1)ovl/gevo
+endef
+ORB_GEV_DEP = game/orbclk64.c game/clock64.c game/gameev64.c game/gameevr64.c \
+              game/gstate64.h data/stars64.h
 ORB_OVL_DEP = game/orbtopo64.c game/orbtopo_c64.s game/orbsph64.c game/orbsph64.h \
+              game/topunp_c64.s game/unlzb.inc orbunp.cfg tools/toppack.py \
+              tools/lzb.py \
               game/orbsphr_c64.s \
               game/orbovl_c64.s game/orbrend_c64.s game/topo64.c \
               game/topo64.h game/topo_c64.s game/rand_c64.s orbovl.cfg \
               orbsph.cfg \
               data/sphere64.h data/lander64.h data/plan64.h
-orbitovl/orbtopo: orbit.prg $(ORB_OVL_DEP)
+orbitovl/orbtopo: orbit.prg $(ORB_OVL_DEP) $(ORB_GEV_DEP)
 	$(call orb_ovl,orbit)
+	$(if $(ORB_GEV),$(call orb_gevo,orbit,$(OR_FLAGS) $(ORB_GEV) -DSS_OVL_MAIN))
 orbit_tovl/orbtopo: orbit_t.prg $(ORB_OVL_DEP)
 	$(call orb_ovl,orbit_t)
-orbit_tripovl/orbtopo: orbit_trip.prg $(ORB_OVL_DEP)
+orbit_tripovl/orbtopo: orbit_trip.prg $(ORB_OVL_DEP) $(ORB_GEV_DEP)
 	$(call orb_ovl,orbit_trip)
+	$(if $(ORB_GEV),$(call orb_gevo,orbit_trip,$(OR_FLAGS) $(ORB_GEV) -DSS_OVL_MAIN -DOR_TRIP))
 
 # the orbit check (OR_RCHK: game/ortest64.c instead of the player)
 orbit_t.prg: $(ORBIT_SRC) game/ortest64.c $(GAME_HDR) $(SS_DATA) prg.cfg
@@ -881,7 +919,8 @@ UQM_PRGS = hyper=hyper.pk hyhi=hyper_hi.prg \
            gevh=gev/gevh hymus=gev/hymus qumus=gev/qumus gevs=gev/gevs \
            starmap=starmap.pk solarsys=solarsys.pk orbit=orbit.pk \
            $(SS_OVLS) $(OR_OVLS) orbtopo=orbitovl/orbtopo \
-           orbsph=orbitovl/orbsph lander=lander.pk lndtopo=lndtopo.lz \
+           orbsph=orbitovl/orbsph $(if $(ORB_GEV),gevo=orbitovl/gevo) \
+           lander=lander.pk lndtopo=lndtopo.lz \
            lndsp1=lndsp1.lz lndspr=lndspr.lz slides=slides.pk
 # (and BATTLE: battlec, the campaign's battles, with all 26 ships' files
 # and the campaign overlay, ovlc/: tools/mkd81.sh BATTLE_OVL; COMM, the
@@ -928,8 +967,8 @@ ssovl_trip/ssfl1: solarsys_trip.prg $(SS_OVL_DEP)
 gev/gevs_trip: solarsys_trip.prg $(GEV_DEP)
 	sh tools/mkgev.sh solarsys_trip.lbl $@ $(GEV_SS_SIZE) $(SS_FLAGS) -DSS_TRIP
 orbit_trip.prg: $(ORBIT_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg
-	$(CL65) $(UQM_PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN -DOR_TRIP $(SS_ASFLAGS) $(SS_IOFLAGS) $(OR_ASFLAGS) \
-	    $(OR_LDFLAGS) -m orbit_trip.map -Ln orbit_trip.lbl -o $@ $(ORBIT_SRC)
+	$(CL65) $(UQM_PRG_FLAGS) $(OR_FLAGS) $(ORB_GEV) -DSS_OVL_MAIN -DOR_TRIP $(SS_ASFLAGS) $(SS_IOFLAGS) $(OR_ASFLAGS) \
+	    $(OR_LDFLAGS) -m orbit_trip.map -Ln orbit_trip.lbl -o $@ $(ORBIT_GSRC)
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ orbit_trip.map $(RES_LOW)
 orovl_trip/ssgen1: orbit_trip.prg $(SS_OVL_DEP)
@@ -948,6 +987,7 @@ uqm64_trip.d81: uqmbootp.prg hyper.pk hyper_hi.prg gev/gevh gev/hymus gev/qumus 
 	    $(subst ssovl/,ssovl_trip/,$(SS_OVLS)) \
 	    $(subst orovl/,orovl_trip/,$(OR_OVLS)) \
 	    orbtopo=orbit_tripovl/orbtopo orbsph=orbit_tripovl/orbsph \
+	    $(if $(ORB_GEV),gevo=orbit_tripovl/gevo) \
 	    $(LND_TRIP_DISK)
 vice-trip: uqm64_trip.d81
 	sh tools/vicetrip.sh uqm64_trip.d81

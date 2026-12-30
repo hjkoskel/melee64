@@ -9,6 +9,14 @@
 
 #include "gstate64.h"
 
+/* ORB_GEV (ORBIT, the game's and the trip's): the clock and the events
+ * are its file gevo (game/orbclk64.c, ORB_GEV_OVL), loaded when the
+ * clock moves (main_orbit.c MoveGameClockDays); the program keeps
+ * ValidateEvent (grp64.c's), the file has the rest */
+#if defined (ORB_GEV) && !defined (ORB_GEV_OVL)
+#define CK_VALIDATE_ONLY
+#endif
+
 static ph_u8
 IsLeapYear (ph_u16 year)
 {
@@ -30,6 +38,7 @@ DaysInMonth (ph_u16 month, ph_u16 year)
     return days_in_month[month - 1];
 }
 
+#ifndef CK_VALIDATE_ONLY
 static void
 nextClockDay (void)
 {
@@ -113,6 +122,9 @@ SetGameClockRate (ph_u16 seconds_per_day)
 }
 #endif
 
+#endif /* CK_VALIDATE_ONLY */
+
+#ifndef ORB_GEV_OVL
 ph_u8
 ValidateEvent (ph_u8 type, ph_u16 *pmonth_index, ph_u16 *pday_index,
         ph_u16 *pyear_index)
@@ -151,7 +163,9 @@ ValidateEvent (ph_u8 type, ph_u16 *pmonth_index, ph_u16 *pday_index,
             || (month_index == g_uqm.month_index
             && day_index < g_uqm.day_index))));
 }
+#endif
 
+#ifndef CK_VALIDATE_ONLY
 ph_u8
 AddEvent (ph_u8 type, ph_u16 month_index, ph_u16 day_index,
         ph_u16 year_index, ph_u8 func_index)
@@ -221,3 +235,4 @@ MoveGameClockDays (ph_u16 days)
     g_uqm.tick_count = g_uqm.day_in_ticks;
 }
 #endif
+#endif /* CK_VALIDATE_ONLY */

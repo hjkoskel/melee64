@@ -101,6 +101,25 @@ planet_params (sys_desc *world)
     return 1;
 }
 
+#ifdef ORB_GEV
+/* the clock moved (game/sysspec64.c ZapToUrquanEncounter, the only one
+ * in ORBIT): the clock and the events are the file gevo
+ * (game/orbclk64.c), loaded at ORB_OVL_AT as the planet's overlays, the
+ * screen off (ORBIT leaves the system after it) */
+ph_u16 orb_days;
+
+void
+MoveGameClockDays (ph_u16 days)
+{
+    bm_off ();
+    orb_days = days;
+    while (disk_load ("GEVO", 0) != 0)
+        ;
+    orb_unpack ();
+    ((void (*) (void)) ORB_OVL_AT) ();
+}
+#endif
+
 /* the planet of orb_sp: its half map, its picture (both overlays in the
  * bitmap's RAM: the screen off) */
 static void
@@ -109,9 +128,11 @@ planet_build (void)
     bm_off ();
     while (disk_load (nm_otopo, 0) != 0)
         ;
+    orb_unpack ();
     orb_topo ();
     while (disk_load (nm_osph, 0) != 0)
         ;
+    orb_unpack ();
     orb_sph_init ();
 }
 

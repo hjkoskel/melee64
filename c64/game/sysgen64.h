@@ -207,6 +207,12 @@ extern const sys_funcs generateDefaultFunctions;
  * (ORBIT, the checks: game/side64.c's side_generate) */
 void sys_load_planet (void);
 extern void (*sys_side_hook) (sys_desc *world);
+/* the nodes as the shared generators make them (CalcMineralDeposits,
+ * CalcLifeForms, GenerateRandomNodes: node i in g_sys.info's CurPt_x ..
+ * CurDensity, as generating "which" i leaves it), if set: side64.c
+ * takes all of a scan's nodes in one pass instead of the generator
+ * again for each */
+extern void (*sys_node_hook) (ph_u8 i);
 #define LoadPlanet() sys_load_planet ()
 /* InitCommunication: asked for, the generator returns */
 #define InitCommunication(c) (g_sys.comm = (c))

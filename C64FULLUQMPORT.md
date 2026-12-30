@@ -565,6 +565,10 @@ assembler modules and the overlays' maps import, pointers in data).
 - **ORBIT's rare events:** `gameevr64.c` (3,581 bytes) is linked whole;
   HYPER and SOLARSYS load it as a file when an event falls due
   (`GEV_LOAD`, `gev/gevh`, `gev/gevs`). The same in ORBIT: about 3.5K.
+  **Done (2026-12-30), further:** ORBIT moves the clock only once in a
+  game (the Talking Pet's hypnosis ends: `ZapToUrquanEncounter`), so
+  the clock and all the events are its file `gevo` (`ORB_GEV`; see the
+  orbit view's entry speed below); the program keeps `ValidateEvent`.
 - **Small areas left:** LOWBSS free LANDER 384, STARMAP 280, BATTLE 160
   (and HIBSS 250), SOLARSYS 36, HYPER 28, ORBIT 6: BSS moved there frees
   as much below $B200. LANDER's start-up unpacker at $FE00–$FF1F (288
@@ -2226,6 +2230,40 @@ entered and left):**
     Of it the 1581's sectors (about 50,000 cycles each) take about
     3.7M, the faults about 2.3M. **Open:** the loader's drive side
     (§ the loader notes), fewer half rows' faults.
+  - **Entry speed (2026-12-30), all exact:** the trip disk's Moon, from
+    SOLARSYS's switch to the report, 18.0 s to 16.35 s:
+
+    | Part | Before | After |
+    |---|---|---|
+    | The switch (ORBIT's file) | 5.85 s (93 blocks) | 5.51 s (85) |
+    | `sys_enter_orbit` (the scan's nodes) | 1.59M | 0.34M |
+    | `orbtopo`'s load | 1.63M (27 blocks) | 1.79M (21, packed) |
+    | The half map (`orb_topo`) | 5.12M | 5.12M |
+    | `orbsph`'s load | 1.43M (15 blocks) | 1.12M (10, packed) |
+
+    - **The scan's nodes in one pass:** UQM makes node n by running
+      the generator again up to n (n² random numbers for a scan of
+      n). `sysgen64.c`'s shared generators (`CalcMineralDeposits`,
+      `CalcLifeForms`, `GenerateRandomNodes`) report each node as
+      they make it (`sys_node_hook`); `side64.c` keeps them (32 at
+      most) and falls back to UQM's way when a generator reports
+      none or out of order (the VUX's own loops).
+    - **ORBIT's `TFB_Random` without the division** (`RAND_FAST`,
+      `RAND_SHIFT`: no table; `orbtopo` keeps its table version).
+    - **The overlays packed** (`tools/toppack.py --stub`): each file
+      ends at $FE00 with the unpacker (`topunp_c64.s`, linked with
+      ORBIT's labels: `orbunp.cfg`) after it; `planet_build` calls
+      $FE00 after each load. Fewer sectors, the unpacking about 37
+      cycles a byte: `orbsph` gains, `orbtopo` loses a little, the
+      disk gains 10 blocks.
+    - **The clock and the events a file** (`gevo`, 14 blocks,
+      `game/orbclk64.c`, at $E300 as the overlays): ORBIT's
+      `MoveGameClockDays` turns the screen off, loads and runs it.
+      Checked on the C64 against the old ORBIT: 15, 400 and 4000 days
+      moved over the monitor give the same game state.
+    - **Left:** the switch (5.5 s, the 1581's sectors), the half map's
+      faults and craters (about 2.9M of `orb_topo`'s 5.1M; `orbtopo`
+      has 78 bytes free for faster code).
   - **Checks:** `make orbcheck` builds every world's planet (3,802)
     through the overlays' C and the model of the turn code
     (`tools/orbcheck/orbmodel.c`) and prints one CRC; `make vice-orbit`

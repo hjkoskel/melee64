@@ -37,11 +37,38 @@ gen (sys_desc *world, ph_u8 scan, ph_u8 which)
     }
 }
 
+/* a scan's nodes as the shared generators make them (sys_node_hook):
+ * generating node n again from the scan's seed (UQM's way: n squared
+ * random numbers for n nodes) leaves g_sys.info as it was when node n
+ * was made in the count's pass.  Every generator that calls the shared
+ * ones returns what they return (game/sysspec64.c); one that makes its
+ * nodes itself reports none, and rec_ok then leaves it to UQM's way. */
+static ph_u8 rec_x[32], rec_y[32], rec_t[32];
+static ph_u16 rec_d[32];
+static ph_u8 rec_n, rec_ok;         /* (each node once, in order) */
+
+static void
+rec (ph_u8 i)
+{
+    const sys_info *si = &g_sys.info;
+
+    if (i != rec_n || i >= 32 || si->CurType > 255)
+    {
+        rec_ok = 0;
+        return;
+    }
+    ++rec_n;
+    rec_x[i] = si->CurPt_x;
+    rec_y[i] = si->CurPt_y;
+    rec_t[i] = (ph_u8) si->CurType;
+    rec_d[i] = si->CurDensity;
+}
+
 void
 side_generate (sys_desc *world)
 {
-    const sys_info *si = &g_sys.info;
-    ph_u8 scan, n, k;
+    sys_info *si = &g_sys.info;
+    ph_u8 scan, n, k, one;
     ph_u16 r;
 
     side_n = 0;
@@ -49,13 +76,26 @@ side_generate (sys_desc *world)
         return;
     for (scan = NUM_SCAN_TYPES; scan--; )
     {
+        rec_n = 0;
+        rec_ok = 1;
+        sys_node_hook = rec;
         n = gen (world, scan, SYS_COUNT);
+        sys_node_hook = 0;
+        one = (ph_u8) (rec_ok && rec_n == n);
         while (n--)
         {
             /* isNodeRetrieved */
             if (si->ScanRetrieveMask[scan] & ((ph_u32) 1 << n))
                 continue;
-            gen (world, scan, n);
+            if (one)
+            {
+                si->CurPt_x = rec_x[n];
+                si->CurPt_y = rec_y[n];
+                si->CurType = rec_t[n];
+                si->CurDensity = rec_d[n];
+            }
+            else
+                gen (world, scan, n);
             k = side_n++;
             side_scan[k] = (ph_u8) (scan << 5 | n);
             side_x[k] = si->CurPt_x;
