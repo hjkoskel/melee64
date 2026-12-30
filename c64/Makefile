@@ -56,7 +56,7 @@ all: test prg prgs
 
 test: viciitest test_physics test_menu test_fuzz test_camp test_starbase \
       test_sbui test_save svoff.s test_ship test_lander game_main_host \
-      c64check chkasm uqm-test unlzbcheck scalecheck lndcheck
+      c64check chkasm uqm-test unlzbcheck scalecheck lndcheck ovalcheck
 	./viciitest
 	./test_physics
 	./test_menu
@@ -368,6 +368,18 @@ lnd_host.bin: tools/lnd_host.s tools/lnd_host.cfg game/lnd_c64.s
 lndcheck: lnd_host.bin tools/lndcheck.py tools/m6502.py
 	$(PYTHON) tools/lndcheck.py lnd_host.bin lnd_host.lbl
 
+# bitmap64.c's ovals (game/bm_c64.s: a large oval walked only where it may
+# show) in the 6502 emulator against the whole walk (tools/ovalcheck.py)
+oval_host.bin: tools/oval_host.s tools/oval_host.cfg game/bm_c64.s game/sqrt_c64.s
+	ca65 -t c64 -o oval_host.o tools/oval_host.s
+	ca65 -t c64 -D NO_STARMAP -D NO_LINES -o oval_host_b.o game/bm_c64.s
+	ca65 -t c64 -o oval_host_s.o game/sqrt_c64.s
+	ld65 -C tools/oval_host.cfg -Ln oval_host.lbl -o $@ \
+	    oval_host.o oval_host_b.o oval_host_s.o c64.lib
+	@rm -f oval_host.o oval_host_b.o oval_host_s.o
+ovalcheck: oval_host.bin tools/ovalcheck.py tools/m6502.py
+	$(PYTHON) tools/ovalcheck.py oval_host.bin
+
 drive.bin: game/drive.s drive.cfg tools/aslink.sh
 	$(ASLINK) drive.cfg $@ game/drive.s -D DRIVE=1541
 drive81.bin: game/drive.s game/hseed.inc drive.cfg tools/aslink.sh
@@ -523,7 +535,7 @@ SS_DATA     = $(UQM_DATA) data/ip64.h data/ipicon64.h data/ssstar64.h
 # solarsys*.prg.hi.  The entry code: ENTRY, solarsys*.prg.ent)
 SS_FLAGS    = -DPRG_SOLARSYS -DPH_C -DPH_SINE_ASM -DSTARS64_CUR -DSS_FLIGHT \
               -DIP64_MASK_IO -DPLAN64_IO -DRAND_FAST
-SS_ASBASE   = --asm-define BM_XOR --asm-define NO_BATTLE --asm-define NO_STARMAP \
+SS_ASBASE   = --asm-define BM_XOR --asm-define NO_BATTLE --asm-define NO_STARMAP --asm-define NO_LINES \
               --asm-define RESIDENT --asm-define DISK_SAVE=0xE000
 SS_ASFLAGS  = $(SS_ASBASE) --asm-define NO_MUSIC
 # the game's SOLARSYS plays UQM's space tune (C64FULLUQMPORT.md section
@@ -607,7 +619,7 @@ ORBIT_SRC   = game/main_orbit.c $(OR_SRC) game/physics64.c game/bitmap64.c \
 # (as SOLARSYS's: the planet data under the I/O, the file's part
 # orbit*.prg.hi; no masks: the turning planet, game/orbsph64.h)
 OR_FLAGS    = -DPRG_ORBIT -DPH_C -DSTARS64_CUR -DIP64_MASK_IO -DPLAN64_IO
-OR_ASFLAGS  = --asm-define IO_NO_MASK
+OR_ASFLAGS  = --asm-define IO_NO_MASK --asm-define NO_OVAL
 
 # its music (C64FULLUQMPORT.md section 7.16): the player (MUS_LITE) and
 # the orbit's tune, as long as fits (tools/mkmusic.py orbit_o), in the
@@ -1026,7 +1038,7 @@ uqmbld.prg: game/boot_c64.s resuqm.bin drive81.bin boot.cfg tools/aslink.sh
 uqmbldp.prg: uqmbld.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
 	$(PYTHON) tools/pack.py uqmbld.prg $@
 # (made each time: the world LND_WORLD's, make vice-lander LND_WORLD=...)
-.PHONY: hseed vice-trip-kernal unlzbcheck scalecheck lndcheck portraits commdict
+.PHONY: hseed vice-trip-kernal unlzbcheck scalecheck lndcheck ovalcheck portraits commdict
 .PHONY: lndho.prg
 lndho.prg: test_lander
 	./test_lander -w $(LND_WORLD) -o $@ > /dev/null

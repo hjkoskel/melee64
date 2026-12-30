@@ -11,15 +11,16 @@
 
 #include <string.h>
 
-#define FLEET64_DATA
-#undef FLEET64_DATA_H
-#include "data/fleet64.h"
-
-/* (SOLARSYS's check build: run once as it starts, prg.cfg ENTRY) */
+/* (SOLARSYS's check build: run once as it starts, prg.cfg ENTRY; the
+ * starting fleets' tables, below, with it) */
 #if defined (__CC65__) && defined (PRG_SOLARSYS)
 #pragma code-name ("ENTCODE")
 #pragma rodata-name ("ENTDATA")
 #endif
+
+#define FLEET64_DATA
+#undef FLEET64_DATA_H
+#include "data/fleet64.h"
 
 /* GLOBAL (ModuleCost) as a new game has them (InitGameStructures:
  * cost / MODULE_COST_SCALE); the others 0, not for sale yet */

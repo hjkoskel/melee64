@@ -108,7 +108,20 @@ extern ph_u16 bm_gx;                /*   (a glyph's x, */
 extern const ph_u8 *bm_gp;          /*   the glyph) */
 extern ph_u8 bm_dx, bm_dy;          /* bm_star_dot_core: the point */
 
+/* the oval's walk: bm_oval_core sets its state at x 0 from bm_rx and
+ * bm_frac, bm_oval_run draws its steps from it while x <= y and x <=
+ * bm_ostop; bm_oval_large, for a large oval, only the steps that may
+ * show (bm_osmax: rx * frac / 256), jumping the walk between them */
+extern ph_u16 bm_ostop;
+extern ph_i16 bm_osmax;
+#ifndef __CC65__                    /* (the C64's: bm_c64.s's own) */
+extern ph_u16 bm_ox, bm_oy;         /* x, y */
+extern ph_i16 bm_od;                /* the midpoint's d */
+extern ph_u32 bm_oax, bm_oay;       /* x, y * bm_frac (24 bits) */
+#endif
 void bm_oval_core (void);
+void bm_oval_run (void);
+void bm_oval_large (void);
 void bm_hline_core (void);          /* y bm_ly, x bm_l0..bm_l1 */
 void bm_vline_core (void);          /* x bm_lx, y bm_l0..bm_l1 (even) */
 void bm_text_core (void);           /* (bm_tx: after the text) */

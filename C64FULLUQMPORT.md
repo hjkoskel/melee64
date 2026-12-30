@@ -1628,8 +1628,9 @@ with the battle checksums unchanged unless the phase says so.
   - Search by name, the autopilot path line, the sphere animation.
   - The controls were not tried by hand (VICE's monitor cannot hold
     keys): play `make run-uqm64` once.
-  - Faster drawing: draw only the visible arcs of large ovals; make the
-    stars' base coordinates at build time.
+  - Faster drawing: make the stars' base coordinates at build time.
+    (Only the visible arcs of large ovals: done 2026-12-30, Phase 9's
+    "The solar system's redraw".)
   - `sysoracle` moves to Phase 3, where the solar systems are made.
 
 **Phase 2 status (2026-12-22, branch `uqm64-phase0`):**
@@ -1952,6 +1953,42 @@ entered and left):**
   - **Memory:** SOLARSYS has 41 bytes free; ORBIT 79. **Open:** room
     (entry-only code that could go to `ENTCODE`), then the other modes'
     rates (LANDER, ORBIT's sphere, HYPER at about 25).
+- **The solar system's redraw** (2026-12-30; exact: the host checks'
+  output unchanged, `make vice-solarsys` "the C64 is the host" on all
+  271 marks, `make vice-starmap` and `vice-orbit` the host's):
+  - **Measured:** a redraw (a zoom, a planet's view) went from about
+    2.50M to 1.43M cycles (2.5 s to 1.4 s); the slowest frame with one
+    from 3.78M to 2.85M. Steady flight is unchanged (26.3 Hz). The star
+    map's ovals share the walk: a zoom 1.0–1.3 s (zoom 1 from 1.39 s, a
+    cursor move from 2.58 s to 2.42 s).
+  - **Large ovals** (radius 128 on; the orbits): `bm_oval_large`
+    (`bm_c64.s`; its C, `bitmap64.c`, is the host's) walks only the
+    steps whose points may be on the map, jumping the walk's state
+    between: at step x, y is the largest with y² − y < r² − x² and
+    d = (x + 1)² + y² − y − r² (checked against the walk on all 22.6
+    million steps of radii 1..8000), so y = ⌈m / 2⌉ with m = isqrt (4
+    (r² − x²)). `make ovalcheck` (in `make test`) draws 2,160 random
+    ovals with it in `tools/m6502.py` against the whole walk: the
+    bitmap, colours and priorities the same. An oval's points go a row
+    at a time (`orow`: the cells' and bitmap's pointers once for the
+    row's points, only if one is on the map; `opt`).
+  - **The star background:** `ssr_stars` (`ssr_c64.s`) is the pieces'
+    loop; their modulos (`mod`: the high byte less d, then 8 steps of
+    one byte; all 16-bit values and divisors 128..255 checked); a piece
+    of one pixel (240 of the 280) without the stamp's loops.
+  - **`ip_stamp`** in assembler (`ssr_c64.s`; the C is the host's): the
+    columns in the clip worked out once, each row's pointers once
+    (`bm_orow`, `bm_opt`, `bm_spt` from `bm_c64.s`), the 1-byte rows of
+    the frame last drawn kept (the masks are under the I/O).
+  - **`TFB_Random`** (`RAND_SHIFT`): A × s as s (1 + 2⁸) plus s shifted
+    on, added at A's bits (bit 14: s << 6 a byte up): 851 cycles a
+    call, was about 1,800 (`make vice-rand`).
+  - **Memory:** SOLARSYS has 1,137 bytes free, its check build 225: the
+    line cores (`NO_LINES`), `bm_plot` and `bm_cell` left out; the
+    check's starting fleets' tables and `UNIVERSE_TO_LOGY` in `ENTCODE`.
+  - **Left:** the ovals (about 0.47M a redraw) and the star background
+    (about 0.55M: 280 `TFB_Random` steps, 851 cycles each) are most of
+    it; `ss_orbit_rect`'s 32-bit divisions about 80k.
 - **The lander at full speed** (2026-12-25; exact: `test_lander -v`'s
   checksum of every step in 51 worlds and `--story`'s 30 unchanged,
   `make vice-lander` and `vice-lander-all` the host's):

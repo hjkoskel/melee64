@@ -14,7 +14,15 @@
 ;
         .include "zeropage.inc"
 
-        .export _bm_oval_core, _bm_hline_core, _bm_vline_core
+.ifndef NO_LINES                    ; (SOLARSYS draws none)
+        .export _bm_hline_core, _bm_vline_core
+.endif
+.ifndef NO_OVAL                     ; (ORBIT draws none)
+        .export _bm_oval_core, _bm_oval_run, _bm_oval_large, _bm_osmax
+        .export _bm_ostop
+        .export bm_orow, bm_opt, bm_spt, bitt
+        .import _square_root, umul16x16r32, udiv32by16r16m
+.endif
         .export _bm_text_core, _bm_star_dot_core, _bm_odot_core
 .ifdef BM_XOR                           ; (SOLARSYS: the IP groups' icons)
         .export _bm_xor_core, row_bm_lo, row_bm_hi
@@ -186,8 +194,19 @@ _bm_xor_core:
 
 ; --- the oval ---------------------------------------------------------
 
+.ifndef NO_OVAL
+.macro  STAX v
+        sta v
+        stx v+1
+.endmacro
+.macro  LDAX v
+        lda v
+        ldx v+1
+.endmacro
+
 ; bitmap64.c's bm_oval_core: the midpoint circle of radius bm_rx, x and
-; y scaled by bm_frac / 256 kept as running sums (oax, oay: 24 bits)
+; y scaled by bm_frac / 256 kept as running sums (oax, oay: 24 bits);
+; its state at x 0 (bm_oval_run walks it)
 _bm_oval_core:
         lda #0
         sta ox
@@ -206,42 +225,21 @@ _bm_oval_core:
         lda #0
         sbc _bm_rx+1
         sta od+1
-        lda #0                  ; oay = rx * frac
-        sta oay
-        sta oay+1
-        sta oay+2
-        sta mul+2
-        lda _bm_rx
-        sta mul
-        lda _bm_rx+1
-        sta mul+1
-        lda _bm_frac
-        sta tmp4
-        ldx #8
-@mul:   lsr tmp4
-        bcc @mnext
-        clc
-        lda oay
-        adc mul
-        sta oay
-        lda oay+1
-        adc mul+1
-        sta oay+1
-        lda oay+2
-        adc mul+2
-        sta oay+2
-@mnext: asl mul
-        rol mul+1
-        rol mul+2
-        dex
-        bne @mul
+        jmp oay_set             ; oay = rx * frac
 
+; the walk from its state (bm_ox ...) while x <= y and x <= bm_ostop
+_bm_oval_run:
 @loop:  lda oy                  ; while x <= y
         cmp ox
         lda oy+1
         sbc ox+1
+        bcc @done
+        lda _bm_ostop           ; and x <= bm_ostop
+        cmp ox
+        lda _bm_ostop+1
+        sbc ox+1
         bcs @go
-        rts
+@done:  rts
 @go:    lda ox                  ; (cx +- x, cy +- sy)
         sta qa
         lda ox+1
@@ -354,40 +352,498 @@ quad:   clc
         sbc qb+1
         sta yb+1
 
-        lda ya+1                ; y + qb on the map?
-        bne @yb
-        lda ya
-        cmp #MAP_H
-        bcs @yb
-        sta _bm_dy
-        lda xa+1
-        bne :+
-        lda xa
-        sta _bm_dx
-        jsr odot
-:       lda xb+1
-        bne @yb
-        lda xb
-        sta _bm_dx
-        jsr odot
-@yb:    lda yb+1                ; y - qb
+        lda ya                  ; y + qb
+        ldx ya+1
+        jsr oline
+        lda yb                  ; y - qb
+        ldx yb+1
+
+; the points xa, xb of row A (X its high byte), those on the map
+oline:  cpx #0
         bne @r
-        lda yb
         cmp #MAP_H
         bcs @r
-        sta _bm_dy
-        lda xa+1
-        bne :+
+        ldx xa+1
+        bne @b
+        jsr orow
         lda xa
-        sta _bm_dx
-        jsr odot
-:       lda xb+1
+        jsr opt
+        lda xb+1
         bne @r
         lda xb
-        sta _bm_dx
-        jmp odot
+        jmp opt
+@b:     ldx xb+1                ; (xa off the map)
+        bne @r
+        jsr orow
+        lda xb
+        jmp opt
 @r:     rts
 
+; the row A of a point on the map: its cells' priorities and colours
+; (ptr1, ptr2) and its line of the bitmap (ptr3) for opt
+bm_orow:
+orow:   tay
+        and #7
+        sta ol_y
+        tya
+        lsr
+        lsr
+        lsr
+        tax
+        lda row_pri_lo,x
+        sta ptr1
+        lda row_pri_hi,x
+        sta ptr1+1
+        lda row_scr_lo,x
+        sta ptr2
+        lda row_scr_hi,x
+        sta ptr2+1
+        lda row_bm_lo,x         ; (a multiple of 8: the bitmap's rows
+        ora ol_y                ;   are 320 bytes from an 8K boundary)
+        sta ptr3
+        lda row_bm_hi,x
+        sta ptr3+1
+        rts
+
+; an oval's point at x A on orow's row: odot's (cell, then plot), with
+; the row's pointers made once; bm_spt: bm_star_dot_core's (the pixel
+; always).  (Also SOLARSYS's stamps, game/ssr_c64.s: bm_orow, bm_opt.)
+bm_opt:
+opt:    tax
+        lsr
+        lsr
+        lsr
+        tay
+        lda _bm_pr
+        cmp (ptr1),y            ; C: bm_pr >= the cell's
+        bcc oret
+        sta (ptr1),y
+        lda (ptr2),y
+        and #$0F
+        ora _bm_fgs
+        sta (ptr2),y
+oplot:  txa
+        and #$F8
+        tay
+        txa
+        and #7
+        tax
+        lda (ptr3),y
+        ora bitt,x
+        sta (ptr3),y
+oret:   rts
+
+bm_spt: tax
+        lsr
+        lsr
+        lsr
+        tay
+        lda _bm_pr
+        cmp (ptr1),y
+        bcc oplot
+        sta (ptr1),y
+        lda (ptr2),y
+        and #$0F
+        ora _bm_fgs
+        sta (ptr2),y
+        jmp oplot
+
+; bitmap64.c's bm_oval_large (its C is the host's): a large oval's walk,
+; only the steps of each half of its points that may be on the map.
+; The walk's state at a step x: y the largest with y^2 - y < r^2 - x^2,
+; d = (x + 1)^2 + y^2 - y - r^2 (the steps between draw nothing).
+; bm_oval_core has set it at x 0; _bm_osmax is r * frac / 256.  The
+; points (cx +- x, cy +- y scaled) show for x in XL..XH (the columns)
+; and y in SA..SB (the rows, unscaled); the points (cx +- y, cy +- x
+; scaled) for x in SA..SB and y in XL..XH.
+
+; the variables: ov + these (words, signed)
+OV_R2   = 0                         ; r^2 (4 bytes)
+OV_XL   = 4
+OV_XH   = 6
+OV_SA   = 8                         ; then the second half's steps,
+OV_SB   = 10
+OV_A1   = 12                        ;   the first's (after them)
+OV_B1   = 14
+OV_T    = 16
+OV_RX   = 20
+OV_SM   = 22                        ; _bm_osmax
+OV_C    = 24                        ; span's c, n
+OV_N    = 26
+OV_Q    = 28                        ; (4 bytes)
+OV_RA   = 32
+OV_RB   = 34
+OV_SIZE = 36
+
+; N: ov,y < ov,x (signed)
+slt:    lda ov,y
+        cmp ov,x
+        lda ov+1,y
+        sbc ov+1,x
+        bvc ret
+        eor #$80
+ret:    rts
+
+; ov,x = min (ov,x, ov,y); max
+smin:   jsr slt
+        bpl ret
+copy:   lda ov,y
+        sta ov,x
+        lda ov+1,y
+        sta ov+1,x
+        rts
+smax:   lda ov,x
+        cmp ov,y
+        lda ov+1,x
+        sbc ov+1,y
+        bvc :+
+        eor #$80
+:       bmi copy
+        rts
+
+_bm_oval_large:
+        lda _bm_rx+1                ; below 128, or frac 0: the whole walk
+        bne :+
+        lda _bm_rx
+        bmi :+
+@all:   lda #$FF
+        sta _bm_ostop
+        sta _bm_ostop+1
+        jmp _bm_oval_run
+:       lda _bm_frac
+        beq @all
+        LDAX _bm_rx                 ; r^2
+        STAX ov+OV_RX
+        STAX ptr1
+        jsr umul16x16r32
+        STAX ov+OV_R2
+        lda sreg
+        sta ov+OV_R2+2
+        lda sreg+1
+        sta ov+OV_R2+3
+        lda #0                      ; XL..XH: the columns
+        ldx #1
+        STAX ov+OV_N
+        LDAX _bm_cx
+        ldy #OV_XL
+        jsr span
+        lda #MAP_H                  ; SA..SB: the rows (scaled)
+        ldx #0
+        STAX ov+OV_N
+        LDAX _bm_cy
+        ldy #OV_SA
+        jsr span
+        ldx #OV_SB                  ; (none scaled above bm_osmax)
+        ldy #OV_SM
+        jsr smin
+        ldx #OV_XH
+        ldy #OV_RX
+        jsr smin
+        ldx #OV_SA                  ; none: done (bm_oval's test has it)
+        ldy #OV_SB
+        jsr slt
+        bmi @r
+        ldx #OV_XL
+        ldy #OV_RX
+        jsr slt
+        bpl :+
+@r:     rts
+:
+        ldx _bm_frac                ; SA * 256 / frac, rounded up
+        dex
+        ldy #OV_SA
+        jsr unscale
+        ldx #$FF                    ; (SB * 256 + 255) / frac
+        ldy #OV_SB
+        jsr unscale
+        ldx #OV_SB
+        ldy #OV_RX
+        jsr smin
+        ldx #3                      ; the first half: XL..XH,
+:       lda ov+OV_XL,x
+        sta ov+OV_A1,x
+        dex
+        bpl :-
+        ldx #OV_A1                  ;   its y in SA..SB
+        ldy #OV_SA
+        jsr yinv
+        ldx #OV_SA                  ; the second: SA..SB, its y in XL..XH
+        ldy #OV_XL
+        jsr yinv
+        ldx #OV_SA                  ; the first first
+        ldy #OV_A1
+        jsr slt
+        bpl :++
+        ldx #3
+:       lda ov+OV_SA,x
+        ldy ov+OV_A1,x
+        sta ov+OV_A1,x
+        tya
+        sta ov+OV_SA,x
+        dex
+        bpl :-
+:       ldx #OV_SA
+        jsr steps
+        ldx #OV_A1
+        ; (falls through)
+
+; the walk's steps ov,x .. ov+2,x (from where it is, if past the first)
+steps:  stx ol_d
+        inx
+        inx
+        ldy #OV_RX
+        jsr smin                    ; (to r: past the walk's end a jump
+                                    ; finds y < x, and it stops)
+        txa
+        tay
+        ldx ol_d
+        jsr slt                     ; none
+        bmi @r
+        LDAX ox
+        STAX ov+OV_T
+        ldx #OV_T
+        jsr slt                     ; all walked
+        bpl :+
+@r:     rts
+:
+        ldx ol_d                    ; the first ahead: the jump
+        ldy #OV_T
+        jsr slt
+        bpl :+
+        lda ov,x
+        pha
+        lda ov+1,x
+        tax
+        pla
+        jsr jump
+:       ldx ol_d
+        lda ov+2,x
+        sta _bm_ostop
+        lda ov+3,x
+        sta _bm_ostop+1
+        jmp _bm_oval_run
+
+; ov,y = (ov,y * 256 + X) / frac
+unscale:
+        stx ptr1
+        sty ol_d
+        lda ov,y
+        sta ptr1+1
+        lda ov+1,y
+        sta ptr2
+        lda #0
+        sta ptr2+1
+        sta ptr3+1
+        lda _bm_frac
+        sta ptr3
+        jsr udiv32by16r16m
+        ldy ol_d
+        sta ov,y
+        txa
+        sta ov+1,y
+        rts
+
+; the steps ov,x .. ov+2,x limited to those whose y is in ov,y .. ov+2,y:
+; from the first whose y is at most the last, to the last whose y is at
+; least the first
+yinv:   stx ol_d
+        sty ol_s
+        lda ov+2,y
+        ldx ov+3,y
+        STAX ov+OV_RA               ; root_below (b, b + 1) + 1
+        clc
+        adc #1
+        bcc :+
+        inx
+:       STAX ov+OV_RB
+        jsr root_below
+        clc
+        adc #1
+        bcc :+
+        inx
+:       STAX ov+OV_T
+        ldx ol_d
+        ldy #OV_T
+        jsr smax
+        ldy ol_s                    ; root_below (a, a - 1) (a 0, 1:
+        lda ov,y                    ; r - 1, after the walk's end)
+        ldx ov+1,y
+        STAX ov+OV_RA
+        sec
+        sbc #1
+        bcs :+
+        dex
+:       STAX ov+OV_RB
+        jsr root_below
+        STAX ov+OV_T
+        ldx ol_d
+        inx
+        inx
+        ldy #OV_T
+        jmp smin
+
+; isqrt (r^2 - ra rb - 1); -1 if ra rb >= r^2
+root_below:
+        LDAX ov+OV_RB
+        STAX ptr1
+        LDAX ov+OV_RA
+        jsr umul16x16r32
+        clc                         ; r^2 + ~t = r^2 - t - 1, carry if >= 0
+        eor #$FF
+        adc ov+OV_R2
+        sta ov+OV_Q
+        txa
+        eor #$FF
+        adc ov+OV_R2+1
+        tax
+        lda sreg
+        eor #$FF
+        adc ov+OV_R2+2
+        sta sreg
+        lda sreg+1
+        eor #$FF
+        adc ov+OV_R2+3
+        sta sreg+1
+        bcc :+
+        lda ov+OV_Q
+        jmp _square_root
+:       lda #$FF
+        tax
+        rts
+
+; the walk's state at step A/X (<= r): y = (m >> 1) + (m & 1), m = isqrt (4
+; (r^2 - x^2)); d = x^2 + 2x + 1 + y (y - 1) - r^2 (16 bits)
+jump:   STAX ox
+        STAX ptr1
+        jsr umul16x16r32
+        STAX ov+OV_RA               ; (x^2's low word)
+        sec
+        lda ov+OV_R2
+        sbc ov+OV_RA
+        sta ov+OV_Q
+        lda ov+OV_R2+1
+        sbc ov+OV_RA+1
+        sta ov+OV_Q+1
+        lda ov+OV_R2+2
+        sbc sreg
+        sta ov+OV_Q+2
+        lda ov+OV_R2+3
+        sbc sreg+1
+        ldy #2
+:       asl ov+OV_Q
+        rol ov+OV_Q+1
+        rol ov+OV_Q+2
+        rol a
+        dey
+        bne :-
+        sta sreg+1
+        lda ov+OV_Q+2
+        sta sreg
+        LDAX ov+OV_Q
+        jsr _square_root
+        stx oy+1
+        lsr oy+1
+        ror a
+        sta oy
+        bcc :+
+        inc oy
+        bne :+
+        inc oy+1
+:       LDAX oy                     ; y (y - 1)
+        STAX ptr1
+        sec
+        sbc #1
+        bcs :+
+        dex
+:       jsr umul16x16r32
+        clc                         ; + x^2
+        adc ov+OV_RA
+        sta od
+        txa
+        adc ov+OV_RA+1
+        sta od+1
+        lda ox                      ; + 2x + 1
+        asl
+        tax
+        lda ox+1
+        rol
+        tay
+        sec
+        txa
+        adc od
+        sta od
+        tya
+        adc od+1
+        sta od+1
+        sec                         ; - r^2
+        lda od
+        sbc ov+OV_R2
+        sta od
+        lda od+1
+        sbc ov+OV_R2+1
+        sta od+1
+        LDAX ox                     ; x * frac, y * frac
+        jsr mulf
+        STAX oax
+        lda sreg
+        sta oax+2
+oay_set:
+        LDAX oy
+        jsr mulf
+        STAX oay
+        lda sreg
+        sta oay+2
+        rts
+
+; A/X * frac: A/X, sreg
+mulf:   ldy _bm_frac
+        sty ptr1
+        ldy #0
+        sty ptr1+1
+        jmp umul16x16r32
+
+; ov,y .. ov+2,y: the t >= 0 with c + t or c - t in 0..n-1 (c: A/X):
+; with v = n - 1 - c, max (0, -min (c, v)) .. max (c, v)
+span:   STAX ov+OV_C
+        clc                         ; v = n + ~c
+        eor #$FF
+        adc ov+OV_N
+        sta ov+OV_T
+        txa
+        eor #$FF
+        adc ov+OV_N+1
+        sta ov+OV_T+1
+        lda ov+OV_C
+        sta ov,y
+        sta ov+2,y
+        lda ov+OV_C+1
+        sta ov+1,y
+        sta ov+3,y
+        tya
+        tax
+        ldy #OV_T
+        jsr smin
+        inx
+        inx
+        jsr smax
+        dex
+        dex
+        lda #0
+        ldy ov+1,x
+        bmi :+
+        sta ov,x                    ; (min >= 0: 0)
+        sta ov+1,x
+        rts
+:       sec                         ; -min
+        sbc ov,x
+        sta ov,x
+        lda #0
+        sbc ov+1,x
+        sta ov+1,x
+        rts
+.endif ; NO_OVAL
+
+.ifndef NO_LINES
 ; --- the dotted lines -------------------------------------------------
 
 ; the even pixels of each cell of priority 0 on row bm_ly, x bm_l0..bm_l1
@@ -501,6 +957,7 @@ _bm_vline_core:
         sta tmp2
         bcc @loop               ; (y stays below 202)
 @done:  rts
+.endif ; NO_LINES
 
 ;-- the text -----------------------------------------------------------
 
@@ -1317,6 +1774,15 @@ oy:     .res 2
 od:     .res 2
 oax:    .res 3
 oay:    .res 3
+.ifndef NO_OVAL
+_bm_ostop:
+        .res 2
+ov:     .res OV_SIZE            ; (bm_oval_large's)
+_bm_osmax = ov + OV_SM
+ol_d:   .res 1
+ol_s:   .res 1
+ol_y:   .res 1                      ; (orow)
+.endif
 mul:    .res 3
 qa:     .res 2
 qb:     .res 2

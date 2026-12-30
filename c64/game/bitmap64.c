@@ -44,7 +44,16 @@ static const ph_u16 row_cell[BM_ROWS] =
     0, 40, 80, 120, 160, 200, 240, 280, 320, 360, 400, 440, 480, 520,
     560, 600, 640, 680, 720, 760, 800, 840, 880, 920, 960
 };
+
+/* (the C64's SOLARSYS: no points of their own; its ovals have rx > 0,
+ * ssr64.c orbit) */
+#if defined (__CC65__) && defined (PRG_SOLARSYS)
+#define BM_NO_POINT
+#endif
+
+#ifndef BM_NO_POINT
 static const ph_u8 bit[8] = { 0x80, 0x40, 0x20, 0x10, 8, 4, 2, 1 };
+#endif
 
 #ifdef __CC65__
 #define VIC ((volatile ph_u8 *) 0xD000)
@@ -112,6 +121,7 @@ bm_clip (ph_i16 x0, ph_i16 y0, ph_i16 x1, ph_i16 y1)
         && (y) < bm_y1)
 #define CELL(x, y) (row_cell[(ph_u8) (y) >> 3] + ((ph_u16) (x) >> 3))
 
+#ifndef BM_NO_POINT
 void
 bm_plot (ph_i16 x, ph_i16 y)
 {
@@ -120,6 +130,7 @@ bm_plot (ph_i16 x, ph_i16 y)
     BM_BITMAP[row_bitmap[(ph_u8) y >> 3] + ((ph_u16) x & 0x1F8)
             + ((ph_u8) y & 7)] |= bit[(ph_u8) x & 7];
 }
+#endif
 
 /* (the IP groups'; ORBIT's landing spot) */
 #if !defined (__CC65__) || defined (PRG_SOLARSYS) \
@@ -185,6 +196,7 @@ bm_xor_core (void)
 }
 #endif
 
+#ifndef BM_NO_POINT
 ph_u8
 bm_cell (ph_i16 x, ph_i16 y, ph_u8 fg, ph_u8 prio)
 {
@@ -199,6 +211,7 @@ bm_cell (ph_i16 x, ph_i16 y, ph_u8 fg, ph_u8 prio)
     BM_SCREEN[c] = (ph_u8) (fg << 4 | (BM_SCREEN[c] & 0x0F));
     return 1;
 }
+#endif
 
 #if !defined (PRG_SOLARSYS)  /* (SOLARSYS: unused) */
 void
@@ -231,6 +244,11 @@ const ph_u8 *bm_gp;
 ph_i16 bm_tx;
 const char *bm_ts;
 ph_u8 bm_dx, bm_dy;
+#ifndef __CC65__                    /* (the C64: bm_c64.s's) */
+ph_u16 bm_ox, bm_oy, bm_ostop;
+ph_i16 bm_od, bm_osmax;
+ph_u32 bm_oax, bm_oay;
+#endif
 
 #ifndef __CC65__
 /* the host's cores: as bm_c64.s, step by step */
@@ -265,14 +283,25 @@ oval_dot (ph_i16 x, ph_i16 y)
 }
 
 /* the midpoint circle, y scaled: sx, sy = x, y * frac / 256, kept as
- * running sums */
+ * running sums; its state at x 0 */
 void
 bm_oval_core (void)
 {
-    ph_i16 x = 0, y = bm_rx, d = (ph_i16) (1 - bm_rx), sx, sy;
-    ph_u32 ax = 0, ay = (ph_u32) bm_rx * bm_frac;
+    bm_ox = 0;
+    bm_oy = (ph_u16) bm_rx;
+    bm_od = (ph_i16) (1 - bm_rx);
+    bm_oax = 0;
+    bm_oay = (ph_u32) bm_rx * bm_frac;
+}
 
-    while (x <= y)
+/* its steps from that state, while x <= y and x <= bm_ostop */
+void
+bm_oval_run (void)
+{
+    ph_i16 x = (ph_i16) bm_ox, y = (ph_i16) bm_oy, d = bm_od, sx, sy;
+    ph_u32 ax = bm_oax, ay = bm_oay;
+
+    while (x <= y && (ph_u16) x <= bm_ostop)
     {
         sx = (ph_i16) (ax >> 8);
         sy = (ph_i16) (ay >> 8);
@@ -295,6 +324,11 @@ bm_oval_core (void)
         ++x;
         ax += bm_frac;
     }
+    bm_ox = (ph_u16) x;
+    bm_oy = (ph_u16) y;
+    bm_od = d;
+    bm_oax = ax;
+    bm_oay = ay;
 }
 
 /* the even pixels of each cell of priority 0, x bm_l0..bm_l1 */
@@ -399,6 +433,152 @@ bm_odot_core (void)
 }
 #endif /* !__CC65__ */
 
+#if !(defined (__CC65__) && defined (PRG_ORBIT))  /* (ORBIT: unused) */
+#define OVAL_JUMP 128               /* (smaller: the whole walk) */
+
+#ifndef __CC65__                    /* (the C64: bm_c64.s's) */
+ph_u16 square_root (ph_u32 value);  /* (gstate64.h) */
+
+/* A large oval mostly off the map: its walk only where a point may be
+ * on it.  The walk's state at any step x is known (checked on every
+ * step of the radii 1..8000): y is the largest with y^2 - y < r^2 - x^2,
+ * d = (x + 1)^2 + y^2 - y - r^2, so the walk jumps; a step with no
+ * point on the map draws nothing, so the oval is the whole walk's. */
+#define MUL(a, b) ((ph_u32) (ph_u16) (a) * (ph_u16) (b))
+#define DIV(v) ((ph_u16) ((v) / bm_frac))
+
+static ph_u32 ov_r2;
+static ph_i16 ov_lo, ov_hi;
+
+/* isqrt (r^2 - a b - 1); -1 if a b >= r^2 */
+static ph_i16
+root_below (ph_u16 a, ph_u16 b)
+{
+    ph_u32 t = MUL (a, b);
+
+    if (t >= ov_r2)
+        return -1;
+    return (ph_i16) square_root (ov_r2 - t - 1);
+}
+
+/* the first step whose y is at most b: x^2 >= r^2 - b (b + 1) */
+#define Y_AT_MOST(b) (root_below ((ph_u16) (b), (ph_u16) ((b) + 1)) + 1)
+
+/* the last step whose y is at least a: x^2 < r^2 - a (a - 1) (-1: none;
+ * a 0 or 1: r - 1, the walk ends before) */
+#define Y_AT_LEAST(a) root_below ((ph_u16) (a), (ph_u16) ((a) - 1))
+
+/* the walk's state at step x (x <= r; past the walk's end y < x, so
+ * it stops): y = (m + 1) / 2 of the largest odd m with m^2 <= 4 (r^2 -
+ * x^2) */
+static void
+oval_jump (ph_u16 x)
+{
+    ph_u16 y = square_root ((ov_r2 - MUL (x, x)) << 2);
+
+    if (!(y & 1))
+        --y;
+    y = (ph_u16) ((y + 1) >> 1);
+    bm_ox = x;
+    bm_oy = y;
+    bm_od = (ph_i16) (ph_u16) ((ph_u16) ((x + 1) * (x + 1))
+            + (ph_u16) (y * (y - 1)) - (ph_u16) ov_r2);
+    bm_oax = MUL (x, bm_frac);
+    bm_oay = MUL (y, bm_frac);
+}
+
+/* ov_lo..ov_hi: the t >= 0 with c + t or c - t in 0..n-1 */
+static void
+span (ph_i16 c, ph_i16 n)
+{
+    if (c < 0)
+    {
+        ov_lo = (ph_i16) -c;
+        ov_hi = (ph_i16) (n - 1 - c);
+    }
+    else if (c < n)
+    {
+        ov_lo = 0;
+        ov_hi = c > n - 1 - c ? c : (ph_i16) (n - 1 - c);
+    }
+    else
+    {
+        ov_lo = (ph_i16) (c - n + 1);
+        ov_hi = c;
+    }
+}
+
+/* the walk's steps lo..hi (from where it is, if past lo) */
+static void
+oval_steps (ph_i16 lo, ph_i16 hi)
+{
+    if (hi > bm_rx)
+        hi = bm_rx;
+    if (lo > hi || hi < (ph_i16) bm_ox)
+        return;
+    if (lo > (ph_i16) bm_ox)
+        oval_jump ((ph_u16) lo);
+    bm_ostop = (ph_u16) hi;
+    bm_oval_run ();
+}
+
+/* the walk of a large oval: the steps of each of its two halves of
+ * points that may be on the map */
+void
+bm_oval_large (void)
+{
+    ph_i16 xl, xh, sl, sh, a1, b1, a2, b2, t;
+
+    if (bm_rx < OVAL_JUMP || !bm_frac)
+    {
+        bm_ostop = 0xFFFF;          /* (the whole walk) */
+        bm_oval_run ();
+        return;
+    }
+    ov_r2 = MUL (bm_rx, bm_rx);
+    span (bm_cx, BM_MAP_W);         /* the x (or y) whose column shows */
+    xl = ov_lo;
+    xh = ov_hi;
+    span (bm_cy, BM_MAP_H);         /* the scaled y whose row shows */
+    sl = ov_lo;
+    sh = ov_hi;
+    /* (a scaled y is at most r * frac / 256: no more, so no overflow) */
+    if (sh > bm_osmax)
+        sh = bm_osmax;
+    if (sl > sh || xl > bm_rx)
+        return;                     /* (bm_oval's test has it: never) */
+    if (xh > bm_rx)
+        xh = bm_rx;
+    /* sl..sh scaled: the unscaled sl * 256 / frac rounded up .. (sh + 1)
+     * * 256 - 1 / frac down */
+    a2 = (ph_i16) DIV (MUL (sl, 256) + bm_frac - 1);
+    b2 = (ph_i16) DIV (MUL (sh + 1, 256) - 1);
+    if (b2 > bm_rx)
+        b2 = bm_rx;
+    /* the points (cx +- x, cy +- y scaled): x in xl..xh, y in a2..b2 */
+    a1 = Y_AT_MOST (b2);
+    b1 = Y_AT_LEAST (a2);
+    if (a1 < xl)
+        a1 = xl;
+    if (b1 > xh)
+        b1 = xh;
+    /* the points (cx +- y, cy +- x scaled): y in xl..xh, x in a2..b2 */
+    t = Y_AT_MOST (xh);
+    if (a2 < t)
+        a2 = t;
+    t = Y_AT_LEAST (xl);
+    if (b2 > t)
+        b2 = t;
+    if (a2 < a1)
+    {
+        t = a1, a1 = a2, a2 = t;
+        t = b1, b1 = b2, b2 = t;
+    }
+    oval_steps (a1, b1);
+    oval_steps (a2, b2);
+}
+#endif /* !__CC65__ */
+
 void
 bm_oval (ph_i16 cx, ph_i16 cy, ph_i16 rx, ph_u8 ry_frac, ph_u8 fg,
         ph_u8 prio)
@@ -417,9 +597,11 @@ bm_oval (ph_i16 cx, ph_i16 cy, ph_i16 rx, ph_u8 ry_frac, ph_u8 fg,
         return;
     if (rx == 0)
     {
+#ifndef BM_NO_POINT
         if ((ph_u16) cx < BM_MAP_W && (ph_u16) cy < BM_MAP_H
                 && bm_cell (cx, cy, fg, prio))
             bm_plot (cx, cy);
+#endif
         return;
     }
     bm_fgs = (ph_u8) (fg << 4);
@@ -428,10 +610,14 @@ bm_oval (ph_i16 cx, ph_i16 cy, ph_i16 rx, ph_u8 ry_frac, ph_u8 fg,
     bm_cy = cy;
     bm_rx = rx;
     bm_frac = ry_frac;
+    bm_osmax = sy;
     bm_oval_core ();
+    bm_oval_large ();
 }
+#endif
 
-#if !defined (PRG_SOLARSYS)  /* (SOLARSYS: unused) */
+/* (SOLARSYS, the C64's ORBIT: unused) */
+#if !defined (PRG_SOLARSYS) && !(defined (__CC65__) && defined (PRG_ORBIT))
 void
 bm_hline_free (ph_i16 x0, ph_i16 x1, ph_i16 y)
 {
@@ -454,7 +640,8 @@ bm_hline_free (ph_i16 x0, ph_i16 x1, ph_i16 y)
 }
 #endif
 
-#if !defined (PRG_SOLARSYS)  /* (SOLARSYS: unused) */
+/* (SOLARSYS, the C64's ORBIT: unused) */
+#if !defined (PRG_SOLARSYS) && !(defined (__CC65__) && defined (PRG_ORBIT))
 void
 bm_vline_free (ph_i16 x, ph_i16 y0, ph_i16 y1)
 {

@@ -209,6 +209,9 @@ TABLE = {
     # the IP groups' icons (ipdraw64.h): ssr_c64.s
     "ssr_c64.s:SSR_X0": "SSR_X0", "ssr_c64.s:SS_W": "SS_W",
     "ssr_c64.s:FAR": "=ss64.c:FAR", "ssr_c64.s:BM_HEIGHT": "BM_HEIGHT",
+    # the star background's pieces (ssr64.c): ssr_c64.s
+    "ssr_c64.s:IPF_JUNK": "IPF_JUNK", "ssr_c64.s:SS_H": "SS_H",
+    "ssr_c64.s:C_DGREY": "C_DGREY", "ssr_c64.s:C_GREY": "C_GREY",
 }
 
 # the assembler's own: hardware addresses, opcodes, local tuning
@@ -226,7 +229,8 @@ ALO AHI RES_PRGS pbx pby pty psx psy pts SCREEN COLOR TOP_LINE SPLIT_LINE
 PANEL_LINE LINE_TEXT LINE_BOTTOM D018_BMP D018_TEXT
 LEFT0 LEFT1 CA CB CHALF CNEXT CSPAN F_X0 F_X1L F_X1H F_G0 F_R0 F_Q0 F_G1
 F_R1 F_Q1 F_FL NFLD FL81 rptr rcnt ffix fbuf lit CMAX CHLO CHHI CTRK CSEC
-HSEED TOP_END""".split())
+HSEED TOP_END OV_R2 OV_XL OV_XH OV_SA OV_SB OV_A1 OV_B1 OV_T OV_RX OV_SM
+OV_C OV_N OV_Q OV_RA OV_RB OV_SIZE""".split())
 # (topo_c64.s's fault and crater layouts are topo64.c's own: fault_put,
 # its struct crater; checked by make vice-lander's map)
 

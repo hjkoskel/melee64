@@ -1,5 +1,5 @@
 ; ssr_c64.s - SOLARSYS's helpers in assembler: game/ssr64.c's IP groups'
-; icons (ssr_icon_xor) and star background's modulo (ssr_mod), and
+; icons (ssr_icon_xor) and star background's pieces (ssr_stars), and
 ; game/ss64.c's collision boxes (ss_box), below.
 ;
 ; The icon's 8 rows of 2 bytes at ic_p XORed in at x ic_x (its left), on
@@ -248,41 +248,479 @@ _ssr_icon_xor:
 @done:  rts
 
 ; ---------------------------------------------------------------------------
-; ssr64.c's star background: v % d for a divisor d (ssr_mod_d) of
-; 128 .. 255, the quotient below 512 (cc65's 16-bit division is slower):
-; d << k taken off for k = 8 .. 0.
+; ipdraw64.c's ip_stamp (its C is the host's): frame f's pixels with its
+; hot spot at x, y (the window's), in colour fg at priority prio: each
+; row on its screen row (the 7/8: a row drawn once; PRIO_STAR's both of
+; two rows on one) in bm_y0..bm_y1 - 1, each pixel in bm_x0..bm_x1 - 1
+; and below 256 (the columns c_lo..c_hi - 1, made once; the clip's
+; once for all the pieces), a cell's colour
+; its priority's (bitmap64.c's bm_odot_core; PRIO_STAR's
+; bm_star_dot_core: the pixel always), a row's pointers made once
+; (game/bm_c64.s bm_orow).  1-byte rows of up to 16 kept for the frame
+; drawn next (the masks under the I/O: io_c64.s).
 ;
-;  ph_u16 __fastcall__ ssr_mod (ph_u16 v);
-        .export _ssr_mod, _ssr_mod_d
+; ssr64.c's star_background's pieces (ssr_stars): the 16 kinds of junk
+; (frames IPF_JUNK + k), 5 of each of the first 8 in dark grey, 30 of
+; each of the rest in grey, each at (TFB_Random's low word % SS_W, its
+; high word % SS_H), stamped at PRIO_STAR.
+;
+;  void ip_stamp (ph_u8 f, ph_i16 x, ph_i16 y, ph_u8 fg, ph_u8 prio);
+;  void ssr_stars (void);
+        .export _ip_stamp, _ssr_stars
+        .import _TFB_Random, _ip_mask_byte, _ip_mask_row, incsp6
+        .import _ip_frame_off, _ip_frame_w, _ip_frame_h
+        .import _ip_frame_hx, _ip_frame_hy
+        .import _bm_x0, _bm_x1, _bm_y0, _bm_y1, _bm_fgs, _bm_pr
+        .import bm_orow, bm_opt, bm_spt, bitt
+        .importzp sreg, sp, ptr4
 
-        .segment "TOPBSS"
-_ssr_mod_d:
-        .res 1
-dk:     .res 2                      ; d << k
+IPF_JUNK = 50                       ; data/ip64.h
+SS_H    = 227                       ; game/ss64.h
+C_DGREY = 11                        ; game/text64.h
+C_GREY  = 12
+
+        .bss
+md:     .res 1                      ; (mod) d
+ml:     .res 1                      ;   v's low byte, shifted out
+st_k:   .res 1                      ; (ssr_stars) the kind (0..15)
+st_one: .res 1                      ;   1 pixel: its mask byte | 1; else 0
+st_n:   .res 1                      ;   its pieces left
+st_hi:  .res 2                      ;   the random number's high word
+st_f:   .res 1                      ; the frame
+st_x0:  .res 2                      ; its left (the screen's x), top (the
+st_y0:  .res 2                      ;   window's y)
+st_w:   .res 1                      ; its width, height, bytes a row
+st_h:   .res 1
+st_bpr: .res 1
+st_off: .res 2                      ; the row's mask
+st_r:   .res 1                      ; the row
+st_t:   .res 2                      ; its screen row
+st_py:  .res 2                      ; the last drawn
+st_bx0: .res 2                      ; the clip's columns below 256
+st_bx1: .res 2
+st_lo:  .res 1                      ; the columns drawn: c_lo .. c_hi - 1
+st_hi8: .res 1
+st_c:   .res 1                      ; the column
+st_mb:  .res 8                      ; the row's mask bytes
+st_cf:  .res 1                      ; the kept frame + 1 (0: none)
+st_cr:  .res 16                     ;   its rows
+tmp:    .res 2
 
         .code
-_ssr_mod:
-        ldy _ssr_mod_d              ; d << 8
-        sty dk+1
-        ldy #0
-        sty dk
-        ldy #9
-@k:     cpx dk+1                    ; v >= d << k?
-        bcc @n
-        bne @s
-        cmp dk
-        bcc @n
-@s:     sbc dk                      ; (C set)
-        pha
+; v % d for v A/X (16 bits), d Y (128..255): A (X 0).  v's high byte
+; less d if not below it (below 2d: the remainder), then its low byte's
+; 8 bits brought in, d taken off each time it fits (the remainder below
+; d, so twice it plus a bit below 2d: once at most; past 8 bits, always)
+mod:    sty md
+        sta ml
         txa
-        sbc dk+1
-        tax
-        pla
-@n:     lsr dk+1
-        ror dk
-        dey
-        bne @k
+        cmp md
+        bcc :+
+        sbc md
+:       ldx #8
+@bit:   asl ml
+        rol a
+        bcs @sub
+        cmp md
+        bcc @next
+@sub:   sbc md                      ; (C set)
+@next:  dex
+        bne @bit
         rts
+
+_ip_stamp:
+        sta _bm_pr                  ; prio
+        ldy #0
+        lda (sp),y                  ; fg
+        asl a
+        asl a
+        asl a
+        asl a
+        sta _bm_fgs
+        ldy #5
+        lda (sp),y
+        sta st_f
+        tax
+        ldy #3                      ; x0 = x - hx + SSR_X0
+        lda (sp),y
+        clc
+        adc #SSR_X0
+        sta st_x0
+        iny
+        lda (sp),y
+        adc #0
+        sta st_x0+1
+        lda st_x0
+        sec
+        sbc _ip_frame_hx,x
+        sta st_x0
+        bcs :+
+        dec st_x0+1
+:       ldy #1                      ; y0 = y - hy
+        lda (sp),y
+        sec
+        sbc _ip_frame_hy,x
+        sta st_y0
+        iny
+        lda (sp),y
+        sbc #0
+        sta st_y0+1
+        jsr bounds
+        jsr stamp
+        jmp incsp6
+
+; the clip's columns below 256: bx0 = max (bm_x0, 0), bx1 = min (bm_x1,
+; 256)
+bounds: lda _bm_x0+1
+        bpl :+
+        lda #0
+        sta st_bx0
+        sta st_bx0+1
+        beq @x1                     ; (always)
+:       sta st_bx0+1
+        lda _bm_x0
+        sta st_bx0
+@x1:    lda _bm_x1                  ; bm_x1 < 256?
+        cmp #<256
+        lda _bm_x1+1
+        sbc #>256
+        bvc :+
+        eor #$80
+:       bmi :+
+        lda #<256
+        sta st_bx1
+        lda #>256
+        sta st_bx1+1
+        rts
+:       lda _bm_x1
+        sta st_bx1
+        lda _bm_x1+1
+        sta st_bx1+1
+        rts
+
+; st_f at st_x0, st_y0 (bm_fgs, bm_pr set)
+stamp:  ldx st_f
+        lda _ip_frame_w,x
+        sta st_w
+        clc
+        adc #7
+        lsr a
+        lsr a
+        lsr a
+        sta st_bpr
+        lda _ip_frame_h,x
+        sta st_h
+        txa
+        asl a
+        tax
+        lda _ip_frame_off,x
+        sta st_off
+        lda _ip_frame_off+1,x
+        sta st_off+1
+        ; the columns: c_lo = bx0 - x0, c_hi = bx1 - x0, clamped to 0 .. w
+        lda st_bx0
+        ldx st_bx0+1
+        jsr col
+        sta st_lo
+        lda st_bx1
+        ldx st_bx1+1
+        jsr col
+        sta st_hi8
+        cmp st_lo
+        beq @r                      ; (none)
+        bcc @r
+        lda st_bpr                  ; 1-byte rows kept?
+        cmp #1
+        bne @rows
+        lda st_h
+        cmp #17
+        bcs @rows
+        ldx st_f
+        inx
+        cpx st_cf
+        beq @rows
+        stx st_cf
+        lda #0
+        sta st_r
+@keep:  lda st_r
+        cmp st_h
+        bcs @rows
+        lda st_off
+        clc
+        adc st_r
+        tay
+        lda st_off+1
+        adc #0
+        tax
+        tya
+        jsr _ip_mask_byte
+        ldy st_r
+        sta st_cr,y
+        inc st_r
+        bne @keep                   ; (always)
+@rows:  lda #$FF
+        sta st_py
+        sta st_py+1
+        lda #0
+        sta st_r
+@row:   lda st_r
+        cmp st_h
+        bcc :+
+@r:     rts
+@skip:  jmp @next
+:       clc                         ; its screen row
+        adc st_y0
+        tay
+        lda st_y0+1
+        adc #0
+        tax
+        tya
+        jsr srow
+        lda _bm_pr                  ; a row drawn once (not PRIO_STAR)
+        beq :+
+        lda st_t
+        cmp st_py
+        bne :+
+        lda st_t+1
+        cmp st_py+1
+        beq @skip
+:       jsr yin                     ; in bm_y0 .. bm_y1 - 1?
+        bcs @skip
+        lda st_t
+        sta st_py
+        lda st_t+1
+        sta st_py+1
+        lda st_bpr                  ; the row's mask bytes
+        cmp #1
+        bne @io
+        lda st_h
+        cmp #17
+        bcs @io
+        ldy st_r
+        lda st_cr,y
+        sta st_mb
+        jmp @pts
+@io:    lda st_off
+        ldx st_off+1
+        jsr _ip_mask_row
+        sta ptr4
+        stx ptr4+1
+        ldy st_bpr
+:       dey
+        lda (ptr4),y
+        sta st_mb,y
+        tya
+        bne :-
+@pts:   lda st_t
+        jsr bm_orow
+        ldy st_lo
+@pix:   sty st_c
+        tya
+        lsr a
+        lsr a
+        lsr a
+        tax
+        lda st_mb,x
+        sta tmp
+        tya
+        and #7
+        tax
+        lda bitt,x
+        and tmp
+        beq @np
+        tya
+        clc
+        adc st_x0                   ; (sx: 0..255)
+        ldx _bm_pr
+        bne :+
+        jsr bm_spt
+        jmp @np
+:       jsr bm_opt
+@np:    ldy st_c
+        iny
+        cpy st_hi8
+        bcc @pix
+@next:  lda st_off
+        clc
+        adc st_bpr
+        sta st_off
+        bcc :+
+        inc st_off+1
+:       inc st_r
+        jmp @row
+
+; the screen row st_t = (7 v) >> 3 of the window's row v A/X (16 bits,
+; signed, as SSR_Y)
+srow:   sta st_t
+        stx st_t+1
+        asl a                       ; 8v - v
+        sta ptr4
+        txa
+        rol a
+        asl ptr4
+        rol a
+        asl ptr4
+        rol a
+        tax
+        lda ptr4
+        sec
+        sbc st_t
+        sta st_t
+        txa
+        sbc st_t+1
+        ldx #3                      ; >> 3, the sign kept
+:       cmp #$80
+        ror a
+        ror st_t
+        dex
+        bne :-
+        sta st_t+1
+        rts
+
+; C clear if st_t is in bm_y0 .. bm_y1 - 1
+yin:    lda st_t
+        cmp _bm_y0
+        lda st_t+1
+        sbc _bm_y0+1
+        bvc :+
+        eor #$80
+:       bmi @out
+        lda st_t
+        cmp _bm_y1
+        lda st_t+1
+        sbc _bm_y1+1
+        bvc :+
+        eor #$80
+:       bpl @out
+        clc
+        rts
+@out:   sec
+        rts
+
+; column A/X - x0, clamped to 0 .. w: A
+col:    sec
+        sbc st_x0
+        sta tmp
+        txa
+        sbc st_x0+1
+        tax
+        bvc :+
+        eor #$80                    ; (the sign past an overflow)
+:       bmi @z
+        txa
+        bne @w                      ; (256 on)
+        lda tmp
+        cmp st_w
+        bcc @r
+@w:     lda st_w
+@r:     rts
+@z:     lda #0
+        rts
+
+_ssr_stars:
+        jsr bounds
+        lda #0                      ; PRIO_STAR
+        sta _bm_pr
+        sta st_k
+@kind:  ldx #C_DGREY << 4           ; the first 8: 5 pieces in dark grey,
+        lda #5                      ; the rest 30 in grey
+        ldy st_k
+        cpy #8
+        bcc :+
+        ldx #C_GREY << 4
+        lda #30
+:       sta st_n
+        stx _bm_fgs
+        tya
+        clc
+        adc #IPF_JUNK
+        sta st_f
+        tax                         ; a frame of 1 pixel: its mask's byte
+        lda #0
+        sta st_one
+        lda _ip_frame_w,x
+        cmp #1
+        bne @piece
+        lda _ip_frame_h,x
+        cmp #1
+        bne @piece
+        txa
+        asl a
+        tax
+        ldy _ip_frame_off,x
+        lda _ip_frame_off+1,x
+        tax
+        tya
+        jsr _ip_mask_byte
+        ora #$01                    ; (st_one: not 0; bit 7 the pixel)
+        sta st_one
+@piece: jsr _TFB_Random
+        ldy sreg
+        sty st_hi
+        ldy sreg+1
+        sty st_hi+1
+        ldy #SS_W                   ; x0 = low % SS_W - hx + SSR_X0
+        jsr mod
+        clc
+        adc #SSR_X0
+        bcc :+
+        inx
+:       ldy st_f
+        sec
+        sbc _ip_frame_hx,y
+        bcs :+
+        dex
+:       sta st_x0
+        stx st_x0+1
+        ldy #SS_H                   ; y0 = high % SS_H - hy
+        lda st_hi
+        ldx st_hi+1
+        jsr mod
+        ldy st_f
+        sec
+        sbc _ip_frame_hy,y
+        bcs :+
+        dex
+:       sta st_y0
+        stx st_y0+1
+        lda st_one
+        bne @one
+        jsr stamp
+@done:  dec st_n
+        bne @piece
+        inc st_k
+        lda st_k
+        cmp #16
+        beq :+
+        jmp @kind
+:       rts
+
+; a piece of 1 pixel: stamp's, for row 0, column 0 alone
+@one:   bpl @done                   ; (not in the mask)
+        lda st_y0
+        ldx st_y0+1
+        jsr srow
+        jsr yin
+        bcs @done
+        lda st_x0                   ; x0 in bx0 .. bx1 - 1?
+        cmp st_bx0
+        lda st_x0+1
+        sbc st_bx0+1
+        bvc :+
+        eor #$80
+:       bmi @done
+        lda st_x0
+        cmp st_bx1
+        lda st_x0+1
+        sbc st_bx1+1
+        bvc :+
+        eor #$80
+:       bpl @done
+        lda st_t
+        jsr bm_orow
+        lda st_x0
+        jsr bm_spt
+        jmp @done
 
 ; ---------------------------------------------------------------------------
 ; ss64.c's ss_box (its C is the host's): frame si_f0 at si_x0, si_y0 and

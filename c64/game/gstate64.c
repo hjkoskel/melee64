@@ -296,7 +296,16 @@ UNIVERSE_TO_LOGX (ph_i16 ux)
 }
 #endif
 
+/* (SOLARSYS: the check's alone, for gnew64.c's new game, run once as
+ * the program starts: prg.cfg ENTRY; no room there for the others) */
+#if defined (__CC65__) && defined (PRG_SOLARSYS)
+#define ENT_SOLARSYS
+#endif
+
 #if !defined (PRG_SOLARSYS) || defined (SS_RCHK)  /* (SOLARSYS: its check) */
+#ifdef ENT_SOLARSYS
+#pragma code-name (push, "ENTCODE")
+#endif
 ph_i32
 UNIVERSE_TO_LOGY (ph_i16 uy)
 {
@@ -311,6 +320,9 @@ UNIVERSE_TO_LOGY (ph_i16 uy)
     return ((ph_i32) (MAX_Y_UNIVERSE - uy) * LOG_UNITS_Y
             + (UNIVERSE_UNITS_Y >> 1)) / UNIVERSE_UNITS_Y;
 }
+#ifdef ENT_SOLARSYS
+#pragma code-name (pop)
+#endif
 #endif
 
 /* --- libs/math/random.c --------------------------------------------- */

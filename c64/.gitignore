@@ -19,6 +19,8 @@
 /scale_host.bin
 /lnd_host.bin
 /lnd_host.lbl
+/oval_host.bin
+/oval_host.lbl
 /*.map
 /*.lbl
 /*.dbg

@@ -15,9 +15,9 @@
 #include "bitmap64.h"
 #include "text64.h"
 
-#if defined (__CC65__) && defined (PRG_ORBIT)
+#if defined (__CC65__) && (defined (PRG_ORBIT) || defined (PRG_SOLARSYS))
 /* (ORBIT: no pictures, its report has the turning planet,
- * game/orbsph64.h) */
+ * game/orbsph64.h; SOLARSYS: game/ssr_c64.s's) */
 #else
 #ifdef __CC65__
 #pragma static-locals (push, on)    /* (often; not recursive) */

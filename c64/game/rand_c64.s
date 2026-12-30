@@ -37,8 +37,10 @@
 ;  full): the table at RAND_TAB (3 pages) instead of in the BSS.
 ;
 ;  RAND_SHIFT (with RAND_FAST; SOLARSYS: no room for the table): A * s
-;  by shifts and adds, A's 15 bits from the top (about 700 cycles more a
-;  step); tfb_init then does nothing.
+;  by shifts and adds, A = 2^14 + 2^8 + 2^7 + 2^5 + 2^2 + 2 + 1: s and
+;  s << 8 at once, then s shifted on, added at its bits (bit 14: s << 6
+;  a byte up), about 450 cycles (the table's: about 150; A's bits one
+;  by one were about 1,450); tfb_init then does nothing.
 ;
         .importzp sreg
         .export _tfb_step
@@ -65,7 +67,6 @@ prod:   .res 4
 p1:     .res 4                      ; A * (s % Q)
 .ifdef RAND_FAST
 .ifdef RAND_SHIFT
-abits:  .res 2                      ; A's bits not yet added (at the top)
 .elseif .defined (RAND_TAB)
 mtl = RAND_TAB                      ; b * A: low, middle, high bytes
 mtm = RAND_TAB + 256
@@ -82,10 +83,12 @@ mth:    .res 256
 .endif
 
 .ifdef RAND_FAST
-        .importzp ptr1, tmp1
+        .importzp ptr1, tmp1, tmp3
         .assert tmp1 = ptr1 + 8, error, "rand_c64.s: cc65's zero page moved"
+        .assert tmp3 = ptr1 + 10, error, "rand_c64.s: cc65's zero page moved"
 FP = ptr1                           ; P, 6 bytes; then r
 FA = ptr1 + 6                       ; s's bytes; then hi, k + 1
+FX = ptr1 + 10                      ; (RAND_SHIFT) FA's fifth byte: tmp3
 LIM = 2147483647 - RR * 16808       ; r below it: t >= 0
 
 .ifdef RAND_SHIFT
@@ -149,40 +152,51 @@ _tfb_step:
         sta FA+2
         sty FA+3
 .ifdef RAND_SHIFT
-        lda #<(RA << 1)             ; (bit 14 at the top)
-        sta abits
-        lda #>(RA << 1)
-        sta abits+1
-        lda #0
-        ldx #5
-:       sta FP,x
-        dex
-        bpl :-
-        ldy #15
-@bit:   asl FP                      ; P *= 2, + s for A's next bit
-        rol FP+1
-        rol FP+2
-        rol FP+3
-        rol FP+4
-        rol FP+5
-        asl abits
-        rol abits+1
-        bcc @nb
-        ldx #0
+        ; P = s (1 + 2^8): s's bytes once as they are, once a byte up
+        lda FA                      ; (s < 2^31: P4 at most $80)
+        sta FP
         clc
-:       lda FP,x
-        adc FA,x
-        sta FP,x
-        inx
-        txa
-        eor #4
-        bne :-
-        bcc @nb
-        inc FP+4                    ; (P + s < 2^46: FP+5 does not wrap)
-        bne @nb
-        inc FP+5
-@nb:    dey
-        bne @bit
+        adc FA+1
+        sta FP+1
+        lda FA+1
+        adc FA+2
+        sta FP+2
+        lda FA+2
+        adc FA+3
+        sta FP+3
+        lda FA+3
+        adc #0
+        sta FP+4
+        lda #0
+        sta FP+5
+        sta FX                      ; FA, 5 bytes: s << n
+        jsr shl                     ; + s << 1
+        jsr addx
+        jsr shl                     ; + s << 2
+        jsr addx
+        jsr shl                     ; + s << 5
+        jsr shl
+        jsr shl
+        jsr addx
+        jsr shl                     ; + s << 14: s << 6 a byte up (no
+        clc                         ;   carry out of P5: P < 2^46)
+        lda FP+1
+        adc FA
+        sta FP+1
+        lda FP+2
+        adc FA+1
+        sta FP+2
+        lda FP+3
+        adc FA+2
+        sta FP+3
+        lda FP+4
+        adc FA+3
+        sta FP+4
+        lda FP+5
+        adc FX
+        sta FP+5
+        jsr shl                     ; + s << 7
+        jsr addx
 .else
         ldx FA
         lda mtl,x
@@ -348,6 +362,36 @@ _tfb_step:
         lda FP
         ldx FP+1
         rts
+.ifdef RAND_SHIFT
+; FA (5 bytes) <<= 1
+shl:    asl FA
+        rol FA+1
+        rol FA+2
+        rol FA+3
+        rol FX
+        rts
+
+; P += FA (5 bytes; the carry into P5)
+addx:   clc
+        lda FP
+        adc FA
+        sta FP
+        lda FP+1
+        adc FA+1
+        sta FP+1
+        lda FP+2
+        adc FA+2
+        sta FP+2
+        lda FP+3
+        adc FA+3
+        sta FP+3
+        lda FP+4
+        adc FX
+        sta FP+4
+        bcc :+
+        inc FP+5
+:       rts
+.endif
 slow:
 .else
 _tfb_step:

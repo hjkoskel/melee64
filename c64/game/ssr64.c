@@ -150,11 +150,9 @@ groups (void)
 #pragma static-locals (pop)
 #endif
 
-/* v % ssr_mod_d (game/ssr_c64.s on the C64) */
+/* the C64: star_background's pieces in game/ssr_c64.s */
 #ifdef __CC65__
-extern ph_u8 ssr_mod_d;
-ph_u16 __fastcall__ ssr_mod (ph_u16 v);
-#define MOD(v, d) (ssr_mod_d = (d), ssr_mod (v))
+void ssr_stars (void);
 #else
 #define MOD(v, d) ((ph_u16) (v) % (d))
 #endif
@@ -163,24 +161,32 @@ ph_u16 __fastcall__ ssr_mod (ph_u16 v);
 static void
 star_background (void)
 {
-    ph_u32 old_seed, v;
-    ph_u8 i, j, n;
+    ph_u32 old_seed;
 
     old_seed = TFB_SeedRandom (MAKE_DWORD (g_sys.star->x, g_sys.star->y));
-    for (i = 0; i < 16; ++i)
+#ifdef __CC65__
+    ssr_stars ();                   /* (the loop below: game/ssr_c64.s) */
+#else
     {
-        n = i < 8 ? 5 : 30;
-        for (j = 0; j < n; ++j)
+        ph_u32 v;
+        ph_u8 i, j, n;
+
+        for (i = 0; i < 16; ++i)
         {
-            v = TFB_Random ();
-            /* (a piece's pixels always, the cell's colour when
-             * nothing else has it: PRIO_STAR) */
-            ip_stamp ((ph_u8) (IPF_JUNK + i),
-                    (ph_i16) MOD (LOWORD (v), SS_W),
-                    (ph_i16) MOD ((ph_u16) (v >> 16), SS_H),
-                    i < 8 ? C_DGREY : C_GREY, PRIO_STAR);
+            n = i < 8 ? 5 : 30;
+            for (j = 0; j < n; ++j)
+            {
+                v = TFB_Random ();
+                /* (a piece's pixels always, the cell's colour when
+                 * nothing else has it: PRIO_STAR) */
+                ip_stamp ((ph_u8) (IPF_JUNK + i),
+                        (ph_i16) MOD (LOWORD (v), SS_W),
+                        (ph_i16) MOD ((ph_u16) (v >> 16), SS_H),
+                        i < 8 ? C_DGREY : C_GREY, PRIO_STAR);
+            }
         }
     }
+#endif
     TFB_SeedRandom (old_seed);
 }
 
@@ -273,7 +279,8 @@ sprite (void)
 
 /* the flagship's 16 sprites (64 bytes each, hires) at d: its frames'
  * masks 0..15, the hot spot at sprite pixel (IP_SPR_HX, IP_SPR_HY)
- * (tools/mkip.py checks that they fit) */
+ * (tools/mkip.py checks that they fit; the C64's check shows none) */
+#if !defined (__CC65__) || !defined (SS_RCHK)
 void
 ssr_ship_sprites (ph_u8 *d)
 {
@@ -298,6 +305,7 @@ ssr_ship_sprites (ph_u8 *d)
                 }
     }
 }
+#endif
 
 static void
 redraw (void)
