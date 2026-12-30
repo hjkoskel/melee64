@@ -945,15 +945,18 @@ reductions and how it is checked.
     alien's window rows 14–19, the responses rows 20–24.
   - The status panel is not shown during a conversation; it comes back
     after.
-- **Animation** (`.ani` ambient and talking sequences):
-  - the converter turns each cel into a rectangle of bitmap cells (with
-    its colours) and keeps the most visible ambient sequences, up to 6
-    per race, within ~3 KB;
-  - the talking sequence (mouth or lights) is drawn while text is shown;
-  - colour-map animations (`ProcessColormapAnims`) become colour RAM
-    cycling;
-  - the oscilloscope (`oscill.c`) is a small sprite line driven by the
-    music voice levels.
+- **Animation** (`.ani` ambient and talking sequences): **left out**
+  (decided 2026-12-30). The portraits stay still. Measured: each cel
+  converted into the portrait's cells (`mkportrait`, the background's
+  colour fixed) changes 3–32 cells a frame; only the changed cells,
+  packed, take 82 KB for the 25 portraits (about 320 blocks; Arilou
+  5.4 KB, Slylandro 6.3 KB, the Shofixti 1.6 KB), and 1 KB a race
+  (the talking sequence and the 1–4 largest ambient ones) about 100.
+  The game's D81 had 18 blocks free, and the text banks pack within 3%
+  of zlib and LZMA, so the room would have had to come from the
+  campaign battles' digis, the alien songs, or a third disk (a swap
+  into and out of every conversation). The colour-map animations and
+  the oscilloscope are left out with them.
 - **Text:**
   - Each race's `.txt` is compiled by `tools/mktext.py` into **banks** of
     up to 8 KB, packed per phrase. It uses a shared dictionary of the
@@ -1650,8 +1653,8 @@ Scripted tests and testers use it to reach late-game states.
 | Speech | subtitles only | no room on disk; the SID |
 | 320x240, 3D-lit rotating planet | 35 x 33 fat-pixel multicolour sprite sphere from the half-size surface map, 3 colours, dithered light | CPU, RAM |
 | Surface topography with `double` | integer version, the same algorithm, looks alike | no floats; speed |
-| Hundreds of portrait cels per race | about 6 ambient sequences and the talking one | RAM per conversation |
-| The presentations (`intro.txt`, `final.txt`) | all 12 pictures, 160 x 168 multicolour, on a second disk; UQM's fades as a blanked screen; the subtitles in 3 text rows under the picture; no music yet | disk, RAM, CPU |
+| Hundreds of portrait cels per race, the oscilloscope | the still portrait | disk (about 320 blocks, §7.9) |
+| The presentations (`intro.txt`, `final.txt`) | all 12 pictures, 160 x 168 multicolour, on a second disk; UQM's fades as a blanked screen; the subtitles in 3 text rows under the picture; their music (§7.16) | disk, RAM, CPU |
 | 50 save slots | 6, on a save disk of their own | disk, the slot list's screen |
 | The flight menu in the status panel | the ship's menu: a COMM screen opened with M (HYPER, ORBIT) or fire (SOLARSYS) | RAM in the flight programs |
 | The game over's screen | a text screen | — |
@@ -1669,7 +1672,7 @@ Scripted tests and testers use it to reach late-game states.
 | UQM's element pool | at most 96 on the surface; a disaster that finds none is left out (as UQM's `AllocElement` failing) | RAM |
 | The nodes taken, kept for every world | the newest worlds that fit in 124 bytes of RAM (about 8–17), every world in the saves (about 4.5 KB: 300 to 640 worlds): a world past those between two saves gets its nodes back | RAM, disk |
 | Back from the surface | ORBIT makes the world again (its encounter left out) and shows the report again | separate programs |
-| The lander's sounds; UQM's take-off key | none; RETURN takes off | — |
+| The lander's sounds (samples); UQM's take-off key | SID sounds (§7.16); RETURN takes off | disk, the SID |
 
 Everything that changes **gameplay** is ported exactly: physics, battle
 rules, system and node generation, events, prices, fuel use, encounter
@@ -2523,8 +2526,8 @@ as on the host, and encounters lead to dialogue, then battle):**
 - **Memory:** COMM 5,684 bytes free below $7400; HYPER 307, SOLARSYS 17,
   ORBIT 2,672, `battlec` 384 (`campovl64.c`'s encounter screen went to
   COMM).
-- **Not done:** animations and the oscilloscope (the portraits: done
-  2026-12-26, below); the races' music; the conversation summary and replay; ORBIT's other encounters
+- **Not done:** animations and the oscilloscope (left out, §7.9; the
+  portraits: done 2026-12-26, below); the races' music; the conversation summary and replay; ORBIT's other encounters
   (the zap to hyperspace, the last battle); the starbase's menu
   (Phase 6: done).
 
