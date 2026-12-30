@@ -18,8 +18,8 @@
  *  shoot; RETURN takes off.
  *
  *  At the end the crew and the cargo are in g_uqm (lnd_finish), the
- *  nodes taken in its record (taken_*), and ORBIT goes on with its scan
- *  menu.
+ *  nodes taken in the worlds' list (keep_taken: game/worlds64.h), and
+ *  ORBIT goes on with its scan menu.
  *
  *  LND_RCHK: the check (tools/vicelander.py): the hand-over from the
  *  file lndho (test_lander's -o; after it the game's random seed and

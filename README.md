@@ -95,6 +95,10 @@ which is the same as
 
 ### Controls
 
+The **[user manual](c64/usermanual/README.md)** covers loading (SD2IEC,
+Kung Fu Flash, a 1581, VICE) and every screen of the game with its keys
+and a screenshot.
+
 A joystick in **port 2** and the keyboard. In VICE, pick the host
 joystick or a keyset for port 2 in the settings' input devices
 (**Alt+J** swaps ports 1 and 2, **Alt+Shift+J** turns the keyset
@@ -211,6 +215,8 @@ speed work, verification and open work.
                        pictures, portraits, the intro's slides)
     c64/tools/         converters, packer, disk and check scripts
     c64/savedit/       the save disk editor (a web page: HTML, JS, CSS)
+    c64/usermanual/    the user manual (Markdown), its screenshots and
+                       the script that takes them again
     c64/dittys/,       UQM's music modules (victory ditties, battle music)
     c64/rawmusic/
     c64/melee64.d64    MELEE64's ready disk image

@@ -1052,7 +1052,7 @@ uqmbld.prg: game/boot_c64.s resuqm.bin drive81.bin boot.cfg tools/aslink.sh
 uqmbldp.prg: uqmbld.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
 	$(PYTHON) tools/pack.py uqmbld.prg $@
 # (made each time: the world LND_WORLD's, make vice-lander LND_WORLD=...)
-.PHONY: savedit saveditcheck saveditui vice-savedit
+.PHONY: savedit saveditcheck saveditui vice-savedit manual-shots
 .PHONY: hseed vice-trip-kernal unlzbcheck scalecheck lndcheck ovalcheck portraits commdict
 .PHONY: lndho.prg
 lndho.prg: test_lander
@@ -1152,6 +1152,12 @@ saveditui: savedit/layout.js $(SAVEDIT_JS) savedit/index.html \
 	node tools/saveditui.js savedit_ui.d81 savedit.png
 vice-savedit: uqm64.d81 saveditui
 	$(PYTHON) tools/vicesavedit.py uqm64.d81 savedit_ui.d81 comm.lbl
+
+# the user manual's screenshots (usermanual/img, usermanual/README.md):
+# the game played in VICE, the save disk editor in headless Chromium
+# (usermanual/tools/mkshots.py; SESSIONS="hyper starbase" for some)
+manual-shots: uqm64.d81 uqm64s.d81 test_save savedit/layout.js
+	$(PYTHON) usermanual/tools/mkshots.py $(SESSIONS)
 
 # the event oracle (tools/evoracle/evside.h)
 EV_DIR      = tools/evoracle
