@@ -15,6 +15,12 @@
 #ifdef PRG_LANDER
 #define PLAN64_ELEM                 /* (plan_elem_cat: the program's) */
 #endif
+#if defined (__CC65__) && defined (PRG_LANDER)
+/* the code and tables only the start runs: its parts (prg.cfg ENTCODE,
+ * ENTDATA: ld_begin's, before the map is made; LNDLATE: the rest's,
+ * after the files are in, game/main_lander.c) */
+#define LND_START_SEGS
+#endif
 #include "lander64.h"
 #include "gstate64.h"
 #include "data/state64.h"
@@ -124,6 +130,10 @@ insert_head (ph_u8 i)
     lnd_head = i;
 }
 
+#ifdef LND_START_SEGS
+#pragma code-name (push, "LNDLATE")
+#pragma rodata-name (push, "LNDLATERO")
+#endif
 static void
 list_init (void)
 {
@@ -138,6 +148,10 @@ list_init (void)
     free_list = 0;
     lnd_head = tail = LND_NONE;
 }
+#ifdef LND_START_SEGS
+#pragma code-name (pop)
+#pragma rodata-name (pop)
+#endif
 
 #ifndef __CC65__
 ph_i16
@@ -1234,6 +1248,10 @@ do_planet_side (ph_u8 input)
 
 /* --- PlanetSide ------------------------------------------------------- */
 
+#ifdef LND_START_SEGS
+#pragma code-name (push, "LNDLATE")
+#pragma rodata-name (push, "LNDLATERO")
+#endif
 void
 lnd_start (void)
 {
@@ -1313,6 +1331,10 @@ lnd_start (void)
     lnd.phase_step = 0;
     lnd.offset = (ph_i16) -(SURFACE_HEIGHT / 2 + 10);
 }
+#ifdef LND_START_SEGS
+#pragma code-name (pop)
+#pragma rodata-name (pop)
+#endif
 
 ph_u8
 lnd_step (ph_u8 input)

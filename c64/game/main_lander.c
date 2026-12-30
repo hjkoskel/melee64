@@ -60,6 +60,14 @@ ph_u8 __fastcall__ disk_load (const char *name, ph_u16 addr);
  * $FE00: the switch puts it there) */
 void top_unpack (void);
 extern ph_u8 _LTOPBSS_RUN__[], _LTOPBSS_SIZE__[];  /* (prg.cfg) */
+/* the start's late part (prg.cfg LNDLATE: ld_chars, lnd_start,
+ * ld_nodes), from the file's ENTRY part: in the elements' pool while the
+ * map is made and the sprites come in (both take $C000-$FDBF), then run
+ * in the screens' RAM ($C000-$C7FF: drawn after it, the screen off) */
+extern ph_u8 _LNDLATE_LOAD__[], _LNDLATE_RUN__[], _LNDLATERO_RUN__[],
+        _LNDLATERO_SIZE__[];
+#define LATE_SIZE ((ph_u16) (_LNDLATERO_RUN__ - _LNDLATE_RUN__) \
+        + (ph_u16) _LNDLATERO_SIZE__)   /* (its code, then its tables) */
 #ifdef MUS_MODE
 #include "game/music64.h"
 extern const unsigned char lnd_tune[];      /* lndmus_c64.s */
@@ -445,6 +453,8 @@ main (void)
         memcpy (g_res.sw_log[g_res.switches - 1], g_res.sw_time, 4);
     tfb_init ();                    /* (before any TFB_Random) */
     irq_install ();
+    /* (the KERNAL out: the RAM under it) */
+    memcpy (lnd_obj_pool, _LNDLATE_LOAD__, LATE_SIZE);
     in_init ();
     VIC (0x20) = 0;
 
@@ -495,6 +505,9 @@ main (void)
     top_unpack ();
     /* its RAM, the unpacker's with it, free: LTOPBSS's (prg.cfg) */
     memset (_LTOPBSS_RUN__, 0, (ph_u16) _LTOPBSS_SIZE__);
+    /* the start's late part to its RAM, the pool as it was */
+    memcpy (_LNDLATE_RUN__, lnd_obj_pool, LATE_SIZE);
+    memset (lnd_obj_pool, 0, LATE_SIZE);
 
     /* the characters, the screens, the colours */
     CIA2_PA = (ph_u8) (CIA2_PA & 0xFC);     /* the VIC's bank 3 */

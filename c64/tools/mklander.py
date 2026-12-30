@@ -436,12 +436,17 @@ def main():
     out.append("/* [type][cold, normal, hot]: t1, t2, the colours below, "
                "between, above */")
     out.append("#if defined (LANDER64_DATA) || defined (LANDER64_TERRAIN)")
+    # (LND_START_SEGS: LANDER's, game/lander64.c: the tables only its
+    # start uses, in its start parts, prg.cfg ENTDATA and LNDLATE)
+    out += ["#ifdef LND_START_SEGS",
+            "#pragma rodata-name (push, \"ENTDATA\")", "#endif"]
     out.append("const ph_u8 lnd_terrain[%d][3][5] = {" % ntypes)
     for t in range(ntypes):
         out.append("    { " + ", ".join(
             "{ %s }" % ", ".join(str(x) for x in v) for v in terrain[t])
             + " },  /* %s */" % tname.get(t, "gas giant"))
     out.append("};")
+    out += ["#ifdef LND_START_SEGS", "#pragma rodata-name (pop)", "#endif"]
     out += ["#else",
             "extern const ph_u8 lnd_terrain[%d][3][5];" % ntypes,
             "#endif", "", "#ifdef LANDER64_DATA"]
@@ -470,8 +475,11 @@ def main():
                "value, hi: the hit points) */")
     out += carr("lnd_creature[LND_LIFE_TYPES][2]",
                 [v for c in cd for v in c], row=2)
+    out += ["#ifdef LND_START_SEGS",
+            "#pragma rodata-name (push, \"LNDLATERO\")", "#endif"]
     out += carr("lnd_lava[LND_LAVA_N][8]", [b for s in lava for b in s],
                 row=8)
+    out += ["#ifdef LND_START_SEGS", "#pragma rodata-name (pop)", "#endif"]
     out.append("/* the frames' extents from their hotspots: x0, y0, x1, y1 "
                "(the collisions) */")
     out += carr("lnd_spr_box[LS_COUNT][4]", [v for b in boxes for v in b],

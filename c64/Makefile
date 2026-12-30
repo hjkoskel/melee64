@@ -568,7 +568,8 @@ SS_OVL_DEP  = game/sysspec64.c game/sysgen64.h game/ssovl_c64.s ssovl.cfg \
 # GEVSLOT, GEV_HY_SIZE bytes); SOLARSYS's: its bitmap after the loader's
 # save, which it draws anew after.  The checks' builds (hyper_t,
 # solarsys_t) keep them linked.
-GEV_HY_SIZE  = 0x0E80
+GEV_HY_SIZE  = 0x0E50                # (gevh: 3639; 0E80 until HYPER's
+                                     # stub_message went under the KERNAL)
 GEV_HY_FLAGS = -DGEV_LOAD --asm-define GEV_SIZE=$(GEV_HY_SIZE) \
                --asm-include-dir game $(HY_MUSFLAGS)
 # HYPER's music (C64FULLUQMPORT.md section 7.16): no room in the program,

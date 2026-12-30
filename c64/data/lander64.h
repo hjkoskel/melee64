@@ -35,6 +35,9 @@
 
 /* [type][cold, normal, hot]: t1, t2, the colours below, between, above */
 #if defined (LANDER64_DATA) || defined (LANDER64_TERRAIN)
+#ifdef LND_START_SEGS
+#pragma rodata-name (push, "ENTDATA")
+#endif
 const ph_u8 lnd_terrain[59][3][5] = {
     { { 128, 186, 6, 4, 10 }, { 128, 186, 6, 4, 10 }, { 128, 186, 6, 4, 10 } },  /* oolite */
     { { 208, 226, 12, 4, 11 }, { 208, 226, 12, 4, 11 }, { 208, 226, 12, 4, 11 } },  /* yttric */
@@ -96,6 +99,9 @@ const ph_u8 lnd_terrain[59][3][5] = {
     { { 64, 192, 4, 10, 15 }, { 64, 192, 4, 10, 15 }, { 64, 192, 4, 10, 15 } },  /* violetgas */
     { { 128, 192, 7, 15, 10 }, { 128, 192, 7, 15, 10 }, { 128, 192, 7, 15, 10 } },  /* yellowgas */
 };
+#ifdef LND_START_SEGS
+#pragma rodata-name (pop)
+#endif
 #else
 extern const ph_u8 lnd_terrain[59][3][5];
 #endif
@@ -1281,6 +1287,9 @@ const ph_u8 lnd_creature[LND_LIFE_TYPES][2] = {
     { 18, 16 },
     { 248, 255 },
 };
+#ifdef LND_START_SEGS
+#pragma rodata-name (push, "LNDLATERO")
+#endif
 const ph_u8 lnd_lava[LND_LAVA_N][8] = {
     { 0, 0, 12, 60, 60, 0, 0, 0 },
     { 0, 0, 60, 252, 252, 0, 0, 0 },
@@ -1296,6 +1305,9 @@ const ph_u8 lnd_lava[LND_LAVA_N][8] = {
     { 0, 0, 60, 48, 60, 60, 0, 0 },
     { 0, 0, 48, 48, 60, 0, 0, 0 },
 };
+#ifdef LND_START_SEGS
+#pragma rodata-name (pop)
+#endif
 /* the frames' extents from their hotspots: x0, y0, x1, y1 (the collisions) */
 const ph_s8 lnd_spr_box[LS_COUNT][4] = {
     { -5, -7, 5, 4 },

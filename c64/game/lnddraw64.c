@@ -50,6 +50,12 @@ ph_u8 ld_lev[256];
 static ph_u8 level[256];
 #endif
 
+#if defined (__CC65__) && defined (PRG_LANDER)
+/* (the start's: ld_begin before the map is made, prg.cfg ENTCODE; ld_chars,
+ * ld_nodes after the files are in, LNDLATE: game/main_lander.c) */
+#define LND_START_SEGS
+#pragma code-name (push, "ENTCODE")
+#endif
 void
 ld_begin (ph_i16 base)
 {
@@ -72,6 +78,9 @@ ld_begin (ph_i16 base)
     ld_col[1] = t[3];
     ld_col[2] = t[4];
 }
+#ifdef LND_START_SEGS
+#pragma code-name (pop)
+#endif
 
 #ifndef __CC65__
 void
@@ -103,6 +112,10 @@ ld_row (ph_u8 y, const ph_s8 *cells)
 }
 #endif
 
+#ifdef LND_START_SEGS
+#pragma code-name (push, "LNDLATE")
+#pragma rodata-name (push, "LNDLATERO")
+#endif
 /* a level's two-pixel pattern in all four of a byte's pixels */
 static const ph_u8 fill[3] = { 0x00, 0x55, 0xAA };
 
@@ -129,6 +142,11 @@ ld_chars (ph_u8 *set)
                 p[i] = (ph_u8) (fill[l] | lnd_lava[f][i]);
 }
 
+#ifdef LND_START_SEGS
+#pragma code-name (pop)
+#pragma rodata-name (pop)
+#endif
+
 /* a node's dot in its cell (qx, qy: the cell in the character): "11"
  * pixels; by size (a deposit's 0..2; the energy's 1) */
 static void
@@ -146,6 +164,10 @@ dot (ph_u8 *p, ph_u8 qx, ph_u8 qy, ph_u8 size)
         p[y] |= m;
 }
 
+#ifdef LND_START_SEGS
+#pragma code-name (push, "LNDLATE")
+#pragma rodata-name (push, "LNDLATERO")
+#endif
 void
 ld_nodes (ph_u8 *set)
 {
@@ -181,6 +203,10 @@ ld_nodes (ph_u8 *set)
         ld_node_ch[k] = ch;
     }
 }
+#ifdef LND_START_SEGS
+#pragma code-name (pop)
+#pragma rodata-name (pop)
+#endif
 
 ph_u8
 ld_take (ph_u8 k)

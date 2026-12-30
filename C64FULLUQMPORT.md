@@ -627,6 +627,45 @@ assembler modules and the overlays' maps import, pointers in data).
 - Still open: the start-only code, ORBIT's rare events as a file, the
   data trade-offs (above).
 
+**Done (2026-12-31): the start-only code (LANDER), HYPER's main RAM.**
+
+| Program | Free before | Free after |
+|---|---|---|
+| HYPER | 250 | 717 |
+| LANDER | 2,606 | 5,633 |
+
+- **The list above was wrong for HYPER and BATTLE.** HYPER's `hy_enter`
+  also runs from `hy_return` (after each stub's hold and portal), and
+  `hr_init` after every load into its slot (an event's file, the
+  music), so neither can live in that slot. BATTLE's `r64_init` runs up
+  to three times and is MELEE64's code (its files must stay the same).
+- **HYPER:** `stub_message` (406 bytes) and `encounter` (61) went under
+  the KERNAL (`HICODE`, the file `hyhi`, loaded before the main loop
+  calls them). The slot after it shrank to `GEV_HY_SIZE` $0E50 (the
+  events' file takes 3,639 of its 3,664 bytes), so `hyhi` ends at
+  $F4B2.
+- **LANDER: its start code in two parts of the file's `ENTRY`**
+  (unpacked to $E300 by the switch; the KERNAL out first, so `main`
+  reads it after `irq_install`).
+  - `ld_begin` and `lnd_terrain` (1,208 bytes, `ENTCODE`/`ENTDATA`)
+    run where they are, before the map is made: the map's overlay
+    starts at $E900 and its generator then takes $C000–$E8FF (a link
+    check in `game/lnd_c64.s`).
+  - `ld_chars`, `lnd_start`, `list_init`, `ld_nodes` and their tables
+    (`lnd_lava`, `fill`, 1,939 bytes: code `LNDLATE`, tables
+    `LNDLATERO`) need `lnd` and the nodes' tables in `LTOPBSS`, so they
+    run after the last file is in. **The code and the tables need two
+    segments:** with one, cc65 puts a function's `static const` tables
+    at its label, and the call runs them. `main` copies them into the elements' pool (`lnd_obj_pool`,
+    3,264 bytes, unused until `lnd_start`), and then into the screens'
+    RAM at $C000–$C7FF (`LATERUN`: drawn after them, the display off).
+    The pool is then zeroed again, as `zerobss` left it. `dot` stays in
+    the program (the screens' 2K is full).
+  - `tools/mklander.py` puts the two tables in their segments under
+    `LND_START_SEGS` (LANDER's own build only; ORBIT's `lnd_terrain`
+    stays where it was).
+- Not done: ORBIT's `orb_load`/`orbr_init` (ORBIT has the most room).
+
 ## 6. User interface on 40 columns
 
 - **Controls.**

@@ -257,6 +257,12 @@ rchk_entered (void)
 #endif
 
 #ifndef HY_RCHK
+#ifdef __CC65__
+#pragma code-name (push, "HICODE")
+#endif
+/* (stub_message, encounter: the code under the KERNAL, hyhi: run only
+ * from the main loop, after it is loaded) */
+
 /* the message of a stub: what the flagship met */
 static void
 stub_message (void)
@@ -294,6 +300,9 @@ stub_message (void)
         hr_message ("SYSTEM:", l1, l2);
     }
 }
+#ifdef __CC65__
+#pragma code-name (pop)
+#endif
 
 #endif
 
@@ -367,6 +376,9 @@ gev_load (void)
 #endif
 
 #ifndef HY_RCHK
+#ifdef __CC65__
+#pragma code-name (push, "HICODE")
+#endif
 /* comm.c RaceCommunication: the first encounter's ships to COMM, the
  * conversation, maybe the battle */
 static void
@@ -381,6 +393,9 @@ encounter (void)
     hr_off ();
     camp_call (PRG_ID_HYPER, COMM_SHIPS);
 }
+#ifdef __CC65__
+#pragma code-name (pop)
+#endif
 #endif
 
 int

@@ -425,6 +425,15 @@ _lnd_at:
 
 ; void lnd_at_init (void): lnd_at's table
 .assert MAX_OBJ * OBJ_SIZE < $10000, error, "lnd_at: the pool"
+.ifdef RESIDENT
+        ; (the start's late part waits in the pool: main_lander.c)
+        .import __LNDLATE_RUN__, __LNDLATERO_RUN__, __LNDLATERO_SIZE__
+.assert __LNDLATERO_RUN__ + __LNDLATERO_SIZE__ - __LNDLATE_RUN__ <= MAX_OBJ * OBJ_SIZE, lderror, "LNDLATE: over the pool"
+        ; (ENTRY's ENTCODE, ENTDATA before it: ld_begin, run after the map's
+        ; overlay is in, from $E900: lndovl.cfg)
+        .import __LNDLATE_LOAD__
+.assert __LNDLATE_LOAD__ <= $E900, lderror, "ENTCODE, ENTDATA: over lndtopo"
+.endif
 _lnd_at_init:
         lda #<_lnd_obj_pool
         ldx #>_lnd_obj_pool
