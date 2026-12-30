@@ -16,6 +16,11 @@
  *                fields), stored packed (sv_zpack: its zero runs; most
  *                of a game's bytes are 0), or as it is (SV_GAME_SIZE
  *                bytes stored) if it would not be smaller
+ *      SV_LIST_HDR the worlds' list's size (word) and its sv_sum (word)
+ *      the list: the worlds the lander took nodes on, the oldest first
+ *                (game/worlds64.h: the RAM's newest and the older ones
+ *                of the save the game came from), as many as fit in
+ *                SV_FILE_MAX bytes (the oldest dropped)
  *    "uqmsaves", the slot list, a PRG file:
  *      2 bytes   the load address
  *      3 bytes   "UI", SV_VERSION
@@ -27,7 +32,8 @@
  *  to and from the format (sv_pack, sv_unpack).  (Version 1, 2026-12:
  *  the block as it is, 10 blocks a game; version 2 packed, a new game's
  *  is 3: six fit on the game's disk, C64FULLUQMPORT.md section 7.16;
- *  version 3 the names, a NUL in each name's last byte.)
+ *  version 3 the names, a NUL in each name's last byte; version 4 the
+ *  worlds' list after the block, instead of one world's in it.)
  *
  *  Strict C89.
  */
@@ -38,8 +44,8 @@
 #include "gstate64.h"
 
 #define SV_SLOTS     6
-#define SV_VERSION   3
-#define SV_GAME_SIZE 2329           /* cc65's sizeof (uqm_game): save64.c
+#define SV_VERSION   4
+#define SV_GAME_SIZE 2313           /* cc65's sizeof (uqm_game): save64.c
                                      * checks it on the C64            */
 /* the header */
 #define SVH_MAGIC0   0              /* 'U' (ASCII)                     */
@@ -55,7 +61,12 @@
 #define SV_SHIP_NAME    (SV_GAME_SIZE - 2 * SIS_NAME_SIZE)
 #define SV_CAPTAIN_NAME (SV_GAME_SIZE - SIS_NAME_SIZE)
 #define SV_HDR       8
-#define SV_FILE      (2 + SV_HDR + SV_GAME_SIZE)  /* (at most)       */
+#define SV_LIST_HDR  4
+/* a file at most: with no world, with its worlds (the C64 reads a save
+ * to $E000 and merges the RAM's worlds into its list there,
+ * WL_GROW bytes more: game/menuovl64.c) */
+#define SV_FILE      (2 + SV_HDR + SV_GAME_SIZE + SV_LIST_HDR)
+#define SV_FILE_MAX  5104
 /* the slot list's records */
 #define SVR_USED     0              /* 1: a game is saved there          */
 #define SVR_DAY      1
@@ -99,8 +110,18 @@ ph_u16 sv_zpack (const ph_u8 *game, ph_u8 *out);
  * 1, or 0 if it does not come out at that size */
 ph_u8 sv_zunpack (const ph_u8 *in, ph_u16 n, ph_u8 *game);
 /* a saved game read: its header h, the stored block after it, unpacked
- * to game (SV_GAME_SIZE bytes) and checked: SV_OK, or what is wrong */
+ * to game (SV_GAME_SIZE bytes) and checked, its worlds' list too:
+ * SV_OK, or what is wrong */
 ph_u8 sv_load (const ph_u8 *h, ph_u8 *game);
+/* the worlds' list after the stored block of the saved game with
+ * header h, its size to *n: 0 if it is not well formed (size, sum,
+ * entries) */
+ph_u8 *sv_list (ph_u8 *h, ph_u16 *n);
+/* the list's header (SV_LIST_HDR bytes) for list l of n bytes */
+void sv_list_header (ph_u8 *t, const ph_u8 *l, ph_u16 n);
+/* the room for a list after a stored block of n bytes: its bytes at
+ * most */
+#define SV_LIST_ROOM(n) (SV_FILE_MAX - (2 + SV_HDR + SV_LIST_HDR) - (n))
 /* the slot list's record (SV_REC bytes) of g_uqm, saved to go on in
  * prg */
 void sv_record (ph_u8 *rec, ph_u8 prg);

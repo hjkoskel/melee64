@@ -26,6 +26,7 @@
 #include "game/commrt64.h"
 #include "game/ship64.h"
 #include "game/save64.h"
+#include "game/worlds64.h"
 #include "game/sis64.h"
 #include "game/res64.h"
 #include "game/input64.h"
@@ -461,7 +462,6 @@ static void roster (void)
 
 #define SLOT_TOP 6
 
-static ph_u8 ix[SV_INDEX - 2];      /* "uqmsaves" without its address */
 static char save_name[] = "uqmsave.0";
 static char index_name[] = "uqmsaves";
 #ifndef SB_HOST
@@ -469,21 +469,30 @@ static char scratch_cmd[] = "s0:uqmsave.0";
 static char index_scratch[] = "s0:uqmsaves";
 #endif
 static ph_u8 file_head[2 + SV_HDR];     /* the load address, the header */
+static ph_u8 list_head[SV_LIST_HDR];    /* the worlds' list's           */
 
+/* a saved game read (at most SV_FILE_MAX - 2 bytes, then the room for
+ * wl_merge), and after that its block unpacked (sv_load) or the game's
+ * packed to be written */
 #ifdef SB_HOST
-extern ph_u8 sb_host_buf[];
+extern ph_u8 sb_host_buf[];             /* (SV_FILE_MAX + WL_GROW)     */
 #define LOAD_BUF sb_host_buf
 static ph_u8 unpk_buf[SV_GAME_SIZE];
 #define UNPK_BUF unpk_buf
+static ph_u8 ix[SV_INDEX - 2];      /* "uqmsaves" without its address */
 #else
-/* a saved game read (at most SV_FILE - 2 bytes), and its block
- * unpacked after it (sv_load) */
 #define LOAD_BUF ((ph_u8 *) COMM_TEXT_BUF)
-#define UNPK_BUF ((ph_u8 *) COMM_TEXT_BUF + 0x0A00)
-/* the block packed to be written: in the overlay (in the slot), as
- * disk_write reads its parts with the KERNAL in (not under it) */
-static ph_u8 pack_buf[SV_GAME_SIZE];
+#define UNPK_BUF ((ph_u8 *) COMM_TEXT_BUF + SV_FILE_MAX + WL_GROW)
+typedef char mn_chk_buf[1 / !!(COMM_BANK
+        / (SV_FILE_MAX + WL_GROW + SV_GAME_SIZE))];
+/* the slot list ("uqmsaves" without its address) after them, before
+ * COMM_TLOAD_END: the starbase's picture's RAM, as all this (the
+ * starbase loads it again after the menu) */
+#define ix ((ph_u8 *) COMM_TEXT_BUF + COMM_BANK)
+typedef char mn_chk_ix[1 / !!((COMM_TLOAD_END - COMM_TEXT_BUF - COMM_BANK)
+        / (SV_INDEX - 2))];
 #endif
+#define PACK_BUF UNPK_BUF
 
 /* The disks.  The saved games are on a disk of their own
  * (C64FULLUQMPORT.md section 7.14): any disk but the game's, which is
@@ -555,7 +564,7 @@ static void read_index (void)
 #endif
     if (r || ix[0] != 0x55 || ix[1] != 0x49 || ix[2] != SV_VERSION)
     {
-        memset (ix, 0, sizeof ix);
+        memset (ix, 0, (SV_INDEX - 2));
         ix[0] = 0x55;
         ix[1] = 0x49;
         ix[2] = SV_VERSION;
@@ -655,21 +664,56 @@ static ph_u8 disk_error (ph_u8 e)
     return 1;
 }
 
+/* a saved game's sum, from its header h */
+static ph_u16 sum_of (const ph_u8 *h)
+{
+    return (ph_u16) (h[SVH_SUM] | h[SVH_SUM + 1] << 8);
+}
+
+/* the worlds' list to save (game/worlds64.h): the one of the save the
+ * game came from, if the disk has it still (that slot, that sum: a
+ * file of this version, sv_list checks the rest), the RAM's merged in;
+ * in LOAD_BUF, its bytes to *n */
+static ph_u8 *save_list (ph_u16 *n)
+{
+    ph_u8 *l = 0;
+
+    if (g_wl.src < SV_SLOTS)
+    {
+        save_name[8] = (char) ('0' + g_wl.src);
+#ifdef SB_HOST
+        if (!sb_host_load (save_name, LOAD_BUF)
+#else
+        if (!disk_load (save_name, (ph_u16) LOAD_BUF)
+#endif
+                && sum_of (LOAD_BUF) == g_wl.src_sum)
+            l = sv_list (LOAD_BUF, n);
+    }
+    if (!l)
+    {
+        l = LOAD_BUF;
+        *n = 0;
+    }
+    *n = wl_merge (l, *n);
+    return l;
+}
+
 /* SaveGame: the game to the slot, then the slot list; prg: where it
  * goes on (the flight's program, or COMM at the starbase) */
 static void save_to (ph_u8 prg)
 {
-    ph_u8 slot = pick_slot ("Save Game", 0), e;
-    ph_u16 n;
+    ph_u8 slot = pick_slot ("Save Game", 0), e, *l;
+    ph_u16 n, ln, at;
 #ifdef SB_HOST
-    static ph_u8 file[SV_FILE], block[SV_GAME_SIZE];
+    static ph_u8 file[SV_FILE_MAX], block[SV_GAME_SIZE];
 #else
-    disk_part part[4];
+    disk_part part[5];
 #endif
 
     if (slot == 0xFF)
         return;
     sb_message ("Saving...");
+    l = save_list (&ln);
     save_name[8] = (char) ('0' + slot);
 #ifndef SB_HOST
     scratch_cmd[11] = (char) ('0' + slot);
@@ -678,21 +722,37 @@ static void save_to (ph_u8 prg)
     file_head[1] = 0xE0;
 #ifdef SB_HOST
     sv_pack (&g_uqm, block);
-    n = sv_zpack (block, file + 2 + SV_HDR);
+    n = sv_zpack (block, PACK_BUF);
     sv_header (file_head + 2, prg, block, n);
-    memcpy (file, file_head, sizeof file_head);
-    e = sb_host_scratch (save_name);
-    if (!disk_error (e))
-        e = sb_host_write (save_name, file, (ph_u16) (2 + SV_HDR + n));
 #else
     /* packed (save64.h) */
-    n = sv_zpack ((const ph_u8 *) &g_uqm, pack_buf);
+    n = sv_zpack ((const ph_u8 *) &g_uqm, PACK_BUF);
     sv_header (file_head + 2, prg, (const ph_u8 *) &g_uqm, n);
+#endif
+    /* the worlds that fit, the newest */
+    at = wl_tail (l, ln, SV_LIST_ROOM (n));
+    l += at;
+    ln -= at;
+    sv_list_header (list_head, l, ln);
+#ifdef SB_HOST
+    memcpy (file, file_head, sizeof file_head);
+    memcpy (file + sizeof file_head, PACK_BUF, n);
+    memcpy (file + sizeof file_head + n, list_head, SV_LIST_HDR);
+    memcpy (file + sizeof file_head + n + SV_LIST_HDR, l, ln);
+    e = sb_host_scratch (save_name);
+    if (!disk_error (e))
+        e = sb_host_write (save_name, file,
+                (ph_u16) (sizeof file_head + n + SV_LIST_HDR + ln));
+#else
     part[0].addr = file_head;
     part[0].len = sizeof file_head;
-    part[1].addr = pack_buf;
+    part[1].addr = PACK_BUF;
     part[1].len = n;
-    part[2].len = 0;
+    part[2].addr = list_head;
+    part[2].len = SV_LIST_HDR;
+    part[3].addr = l;
+    part[3].len = ln;               /* (0: the parts' end) */
+    part[4].len = 0;
     e = disk_cmd (scratch_cmd);
     if (!disk_error (e))
         e = disk_write (save_name, part);
@@ -702,6 +762,9 @@ static void save_to (ph_u8 prg)
         wait_fire ();
         return;
     }
+    /* the game comes from this save now */
+    g_wl.src = slot;
+    g_wl.src_sum = sum_of (file_head + 2);
     /* the slot list */
     sv_record (rec (slot), prg);
 #ifdef SB_HOST
@@ -710,7 +773,7 @@ static void save_to (ph_u8 prg)
 
         f[0] = 0x00;
         f[1] = 0xE0;
-        memcpy (f + 2, ix, sizeof ix);
+        memcpy (f + 2, ix, (SV_INDEX - 2));
         e = sb_host_scratch (index_name);
         if (!disk_error (e))
             e = sb_host_write (index_name, f, SV_INDEX);
@@ -719,7 +782,7 @@ static void save_to (ph_u8 prg)
     part[0].addr = file_head;       /* (its address bytes) */
     part[0].len = 2;
     part[1].addr = ix;
-    part[1].len = sizeof ix;
+    part[1].len = (SV_INDEX - 2);
     e = disk_cmd (index_scratch);
     if (!disk_error (e))
         e = disk_write (index_name, part);
@@ -747,7 +810,8 @@ static void save_game (ph_u8 prg)
  * 1 if loaded (the program to go on in: g_res.u.camp.back) */
 static ph_u8 load_from (void)
 {
-    ph_u8 slot = pick_slot ("Load Game", 1), r;
+    ph_u8 slot = pick_slot ("Load Game", 1), r, *l;
+    ph_u16 n, at;
 
     if (slot == 0xFF)
         return 0;
@@ -774,6 +838,14 @@ static ph_u8 load_from (void)
 #else
     memcpy (&g_uqm, UNPK_BUF, SV_GAME_SIZE);
 #endif
+    /* the newest worlds that fit to the RAM's list (all of them come
+     * from this save at the next) */
+    l = sv_list (LOAD_BUF, &n);
+    at = wl_tail (l, n, WL_RAM);
+    g_wl.used = (ph_u8) (n - at);
+    memcpy (g_wl.list, l + at, g_wl.used);
+    g_wl.src = slot;
+    g_wl.src_sum = sum_of (LOAD_BUF);
     g_res.u.camp.back = LOAD_BUF[SVH_PRG];
     return 1;
 }

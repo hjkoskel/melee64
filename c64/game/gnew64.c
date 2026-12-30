@@ -8,6 +8,7 @@
  */
 
 #include "gstate64.h"
+#include "worlds64.h"
 
 #include <string.h>
 
@@ -53,6 +54,7 @@ uqm_new_game (void)
     fleet64 *f;
 
     memset (&g_uqm, 0, sizeof g_uqm);
+    WL_CLEAR ();                    /* (no world's nodes taken)        */
     for (i = 0, f = g_uqm.fleet; i < NUM_AVAILABLE_RACES; ++i, ++f)
     {
         /* copyFleetInfo and the loop after it */

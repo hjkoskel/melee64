@@ -114,13 +114,26 @@ scen.forEach(function (s, i) {
     if (r.status)
         fail(s + ": " + F.STATUS[r.status]);
     dumpDiff(r.game, s);
-    if (!same(F.buildSave(r.game, r.prg, r.load), f))
+    if (!same(F.buildSave(r.game, r.prg, r.load, r.worlds), f))
         fail(s + ": the file made again differs");
     console.log("saveditcheck: " + s + ": " + f.length + " bytes, " +
                 F.STATUS[r.status] + ", program " + r.prg + ", RU " +
                 F.getPath(r.game, "res_units") + ", " +
-                cDump(r.game).length + " values as the C reads them");
+                cDump(r.game).length + " values as the C reads them, " +
+                (r.worlds ? r.worlds.length : "no") + " worlds");
 });
+/* the Sol scenario's worlds (test_save.c scenario_sol: wl_key's keys) */
+(function () {
+    var w = F.parseSave(files.sol).worlds, sol = F.getPath(
+        F.parseSave(files.sol).game, "cur_star"), want = [[1, 1, 0x2D, 0],
+        [3, 3, 0x11, 0], [4, 1, 0x100, 0], [9, 1, 0, 1]];
+    if (!w || w.length !== 4 || w.some(function (x, i) {
+            return x.star !== sol || x.planet !== want[i][0] ||
+                x.orbit !== want[i][1] || x.m[0] !== want[i][2] ||
+                x.m[1] !== want[i][3] || x.m[2];
+        }))
+        fail("the Sol scenario's worlds read wrong: " + JSON.stringify(w));
+}());
 var ix = F.parseIndex(d.read("uqmsaves"));
 if (!ix.ok || !same(F.buildIndex(ix), files.index))
     fail("the slot list read or made again wrong");
@@ -134,17 +147,51 @@ if (recText(F.recordFromGame(g0, F.PRG_HYPER)) !== recText(ix.recs[0]))
          recText(ix.recs[0]));
 
 /* 3. random blocks and edits */
-function fileCheck(f, what) {
-    var p = path.join(tmp, "check.prg");
+function fileCheck(f, what, worlds) {
+    var p = path.join(tmp, "check.prg"), out = "", m;
     fs.writeFileSync(p, Buffer.from(f));
     try {
-        run(testSave, ["--check", p]);
+        out = String(run(testSave, ["--check", p]));
     } catch (e) {
         fail(what + ": test_save --check: " + (e.stdout || e.message));
     }
+    m = / (\d+) worlds/.exec(out);
+    if (worlds !== undefined && (!m || +m[1] !== worlds))
+        fail(what + ": test_save --check reads " + (m ? m[1] : "no") +
+             " worlds, not " + worlds + ": " + out);
 }
 
-var n3 = 0, flags = L.flags, k, g, i, fl, v, f, r, a, list, p;
+/* random worlds, at most room bytes (each world once; rnd's sequence
+ * repeats its worlds after a thousand or so: then no more) */
+function randWorlds(room) {
+    var w = [], seen = {}, b = 0, x, k, j, miss = 0;
+    room = rnd(room + 1);
+    for (;;) {
+        if (++miss > 10000)
+            return w;
+        x = {star: 1 + rnd(502), planet: 1 + rnd(16), orbit: 1 + rnd(8),
+             m: [0, 0, 0]};
+        for (j = 0; j < 3; j++)
+            if (!rnd(3))
+                x.m[j] = (rnd(0x7FFFFFFF) * 2 + 1 >>> 0) << rnd(32) >>> 0;
+        k = x.star + "/" + x.planet + "/" + x.orbit;
+        if (!F.wlSize(x) || seen[k] || F.wlSize(x) === 3)
+            continue;
+        if (b + F.wlSize(x) > room)
+            return w;
+        seen[k] = 1;
+        miss = 0;
+        b += F.wlSize(x);
+        w.push(x);
+    }
+}
+
+function sameWorlds(a, b) {
+    return JSON.stringify(a) === JSON.stringify(b);
+}
+
+var n3 = 0, nw = 0, flags = L.flags, k, g, i, fl, v, f, r, a, list, p,
+    worlds;
 for (k = 0; k < 40; k++) {
     g = new Uint8Array(F.GAME);
     if (k & 1)
@@ -180,12 +227,49 @@ for (k = 0; k < 40; k++) {
     if (F.getText(g, "ship_name") !== ["Vindicator", "aBcDeFgHiJkLmNo",
             "x", "Zz-9 Q"][k % 4])
         fail("the ship's name");
-    f = F.buildSave(g, F.RESUME[k % 4]);
+    worlds = randWorlds(F.FILE_MAX - (2 + 8 + F.LIST_HDR) -
+                        F.zpack(g).length);
+    f = F.buildSave(g, F.RESUME[k % 4], undefined, worlds);
     r = F.parseSave(f);
-    if (r.status || !same(r.game, g))
+    if (r.status || !same(r.game, g) || !sameWorlds(r.worlds, worlds))
         fail("random game " + k + ": " + F.STATUS[r.status]);
-    fileCheck(f, "random game " + k);
+    if (!same(F.wlEncode(F.wlDecode(F.wlEncode(worlds))),
+              F.wlEncode(worlds)))
+        fail("random game " + k + ": the worlds encoded again differ");
+    fileCheck(f, "random game " + k, worlds.length);
+    nw += worlds.length;
+    /* a byte of the list changed: refused, by both */
+    if (worlds.length) {
+        f[f.length - 1 - rnd(F.wlEncode(worlds).length)] ^= 1 << rnd(8);
+        if (!F.parseSave(f).status)
+            fail("random game " + k + ": a damaged list read");
+        try {
+            run(testSave, ["--check", (function () {
+                var p2 = path.join(tmp, "bad.prg");
+                fs.writeFileSync(p2, Buffer.from(f));
+                return p2;
+            }())]);
+            fail("random game " + k + ": test_save took a damaged list");
+        } catch (e) {
+            /* (refused: good) */
+        }
+    }
     n3++;
+}
+/* a list too long for the file: not built (every star's first planet
+ * and its moon, a mineral each: 7 bytes a world, 7028 in all) */
+try {
+    F.buildSave(g, F.PRG_HYPER, undefined, (function () {
+        var w = [], s, o;
+        for (s = 1; s <= 502; s++)
+            for (o = 1; o <= 2; o++)
+                w.push({star: s, planet: 1, orbit: o, m: [1, 0, 0]});
+        return w;
+    }()));
+    fail("a list over the file's room built");
+} catch (e) {
+    if (!/at most/.test(e.message))
+        throw e;
 }
 /* the packing's edges: all zero, none zero, runs of 255 and 256 */
 [0, 1, 255, 256].forEach(function (run) {
@@ -197,8 +281,9 @@ for (k = 0; k < 40; k++) {
     if (!same(F.zunpack(F.zpack(b)), b))
         fail("the packing of runs " + run);
 });
-console.log("saveditcheck: " + n3 + " edited games: the C reads the " +
-            "values written, test_save --check finds them good");
+console.log("saveditcheck: " + n3 + " edited games (" + nw + " worlds): " +
+            "the C reads the values written, test_save --check finds them " +
+            "good, and damaged lists bad");
 
 /* 4. writing on a disk */
 var disk = new D81(new Uint8Array(fs.readFileSync(disk2)));

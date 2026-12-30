@@ -311,13 +311,6 @@ typedef struct uqm_game
     ph_u8 comm_step;                /* a visit's part (COMM_STARBASE)  */
     ph_u8 comm_resume;              /* ORBIT's g_sys.resume, kept      */
 
-    /* the nodes the lander took (PutPlanetInfo's ScanRetrieveMask) on
-     * the world last landed on, its ids (cur_star: 0, none): one world
-     * only (C64FULLUQMPORT.md §10) */
-    ph_u16 taken_star;
-    ph_u8 taken_planet, taken_orbit;
-    ph_u32 taken[3];                /* NUM_SCAN_TYPES                  */
-
     /* GLOBAL_SIS (ShipName), (CommanderName), in the C library's
      * characters as the dialogue's text (cc65's PETSCII; the host's
      * ASCII: game/save64.c converts its saves); the ship's menu's

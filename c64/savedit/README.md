@@ -16,8 +16,11 @@ CSS, without libraries; nothing is uploaded anywhere.
   short explanation each: the captain, ship, crew and money; modules;
   escorts; the date and timed events; the position and star; the story
   flags (checkboxes for one-bit flags, with UQM's own comments); the
-  fleets; hyperspace encounters; and the internal bookkeeping. Changed
-  values are shown yellow, values out of range red.
+  fleets; hyperspace encounters; the worlds the lander took nodes on
+  (a table: star, planet, orbit and the minerals, energy and life
+  masks as hex; the newest last, those the game keeps in memory after
+  a load marked; add or remove worlds); and the internal bookkeeping.
+  Changed values are shown yellow, values out of range red.
 - **Write to the disk image** packs the game, makes its header and sum
   anew (so the game accepts it) and updates the slot list's record.
 

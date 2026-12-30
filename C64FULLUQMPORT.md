@@ -390,7 +390,8 @@ fixed. Everything else belongs to the mode program in RAM.
 |---|---|---|
 | $0002–$00FF | zero page of the program; a few fixed bytes for the loader | same |
 | $0200–$07FF | LOWBSS tables, C stack | same |
-| $0801–$B1FF | **the mode program** (code, data, BSS) | same |
+| $0801–$B1FF | **the mode program** (code, data, BSS); UQM64's end at $B17F (2026-12-30), MELEE64's at $B1FF | same |
+| $B180–$B1FF | UQM64: the recent worlds' list (`RES_WORLDS`, `game/worlds64.h`, §5.4) | same |
 | $B200–$BFFF | **resident block** (`game/res64.h`): loader, unpacker, mode switch at $B200–$B67F (UQM64's 1,152 bytes: all of it), its state at $B680, the UQM game state at $B6E0–$BFFF (2,311 bytes; the group pool 896 of them). Phase 3 moved it down a page from $B300 for the IP groups | same |
 | $C000–$CFFF | screens A/B, character set (as now) | screen matrix, text character set, sprite pointers |
 | $D000–$DFFF | ship sprites (RAM under I/O) | buffers: unpacked text bank, portrait cels |
@@ -400,6 +401,7 @@ The VIC stays in bank 3 ($C000–$FFFF) in every program.
 
 *Phase 5:* COMM is a text-mode program: code and data at $0801–$73FF; the
 script overlay at $7400–$B1DF (packed in place, unpacked to its start;
+both a page lower since 2026-12-30, $7380 and $B160, for `RES_WORLDS`;
 from Phase 6 the starbase's overlay `sb` uses the same slot);
 the screen at $C000 with the ROM's mixed-case characters copied to
 $C800; the disk's save area at $C400–$C6FF; the unpacked text bank at
@@ -489,7 +491,14 @@ the program build on the same disk.
   (`STAR_BUFSIZE`, up to 47 KB). On the C64 it becomes a sparse list,
   one record per planet visited: star (2 bytes), planet and moon
   (1 byte), three 32-bit masks. It is kept in the game state (≤ 1 KB,
-  oldest dropped first) and saved with the game.
+  oldest dropped first) and saved with the game. *As built
+  (2026-12-30, `game/worlds64.h`):* a list of 3 to 15 bytes per world
+  (the star, planet and orbit in 2 bytes, a byte saying which masks
+  follow, the masks that are not 0), the newest last. The RAM keeps the
+  newest that fit in 124 bytes (`RES_WORLDS`, $B180–$B1FF: about 8 to
+  17 worlds; the programs end at $B180 now); each save keeps the whole
+  list, up to the file's room (about 4.5 KB: 300 to 640 worlds),
+  §7.14.
 - The game state's layout is generated into one header used by every
   program, and the resident block's address is checked by each
   program's link (`chkasm`), so two programs can never disagree about it.
@@ -1331,6 +1340,28 @@ reductions and how it is checked.
     saveditcheck` (the JS against the C's reading and c1541),
     `saveditui` (the page in headless Chromium), `vice-savedit` (the
     disk that page made loaded by the game, the state byte for byte).
+  - **The worlds' list** (2026-12-30, version 4; `game/worlds64.h`):
+    UQM remembers the nodes taken on every world (`starinfo.dat`); the
+    C64 kept the last world landed on only. Now the RAM keeps the
+    newest worlds that fit in 124 bytes (`RES_WORLDS`: ORBIT's
+    `wl_get`, LANDER's `wl_put`, which moves a world landed on again
+    to the newest place and drops the oldest when full) and a save
+    keeps the whole list: after the packed block, its size and sum
+    (4 bytes), then the list. Saving reads the list of the save the
+    game came from (its slot and header sum kept in the RAM's list; if
+    that file has been written over since, the RAM's list alone),
+    merges the RAM's into it (`wl_merge`: a world in both gets both
+    masks ORed, and moves to the newest place) and drops the oldest
+    if the file would pass 5,104 bytes (21 blocks). Loading puts the
+    newest that fit back in the RAM. So the history lasts from save
+    to save; between saves, only the newest worlds are remembered, and
+    one landed on past those gets its nodes back. The menu overlay
+    keeps the list under the KERNAL ($E000 and up; `dsave_c64.s`
+    reads each byte with $01=$35). Checks: `test_save` (lists fuzzed,
+    damaged, too long), `test_sbui` (300 landings, saves, loads and
+    lost sources against a model), `vicesave` (on the C64: the load's
+    RAM list, the merge of a changed RAM list into the saved one),
+    the editor (`savedit`: the worlds as a table).
   - Not yet: autosave.
 
 ### 7.15 Intro, ending, game over, credits
@@ -1636,7 +1667,7 @@ Scripted tests and testers use it to reach late-game states.
 | Lander collisions by pixel masks | masks for the sprites; boxes for lava spots, creatures too big for a sprite (drawn halved) and the nodes | sprites |
 | The nodes in the element list | the mineral and energy nodes stay outside it (no random numbers are drawn for them, so the order is unchanged) | element budget |
 | UQM's element pool | at most 96 on the surface; a disaster that finds none is left out (as UQM's `AllocElement` failing) | RAM |
-| The nodes taken, kept for every world | kept for the world landed on last only: another world's nodes come back | RAM (Phase 8 may keep more with the save) |
+| The nodes taken, kept for every world | the newest worlds that fit in 124 bytes of RAM (about 8–17), every world in the saves (about 4.5 KB: 300 to 640 worlds): a world past those between two saves gets its nodes back | RAM, disk |
 | Back from the surface | ORBIT makes the world again (its encounter left out) and shows the report again | separate programs |
 | The lander's sounds; UQM's take-off key | none; RETURN takes off | — |
 

@@ -137,10 +137,12 @@ test_starbase: test_starbase.c $(SB_SRC) $(GSTATE_SRC) $(GAME_HDR)
 # the saved games (game/save64.c): the host's packing against cc65's
 # layout of uqm_game (svoff.s: tools/svoff.c's offsets, compiled by
 # cc65), round trips, the checks against damage
-test_save: test_save.c game/save64.c game/stars64.c $(GSTATE_SRC) \
+test_save: test_save.c game/save64.c game/worlds64.c game/wlplay64.c game/wlsave64.c \
+           game/stars64.c $(GSTATE_SRC) \
            $(GAME_HDR) game/save64.h game/save64f.h
 	$(CC) $(SANFLAGS) -pedantic-errors -Wall -Wextra -o $@ test_save.c \
-	    game/save64.c game/stars64.c $(GSTATE_SRC)
+	    game/save64.c game/worlds64.c game/wlplay64.c game/wlsave64.c \
+	    game/stars64.c $(GSTATE_SRC)
 # the devices in their story situations, the roster (game/ship64.c)
 test_ship: test_ship.c game/ship64.c game/sis64.c $(GSTATE_SRC) $(GAME_HDR) \
            game/ship64.h
@@ -150,7 +152,8 @@ svoff.s: tools/svoff.c game/save64f.h $(GAME_HDR)
 	cc65 -t c64 -I. -o $@ tools/svoff.c
 # the starbase's screens (game/sbovl64.c, SB_HOST): scripted keys
 # (and the ship's menu: game/menuovl64.c, its rules and saved games)
-MENU_SRC = game/menuovl64.c game/ship64.c game/save64.c game/ovlui64.c \
+MENU_SRC = game/menuovl64.c game/ship64.c game/save64.c game/worlds64.c \
+           game/wlplay64.c game/wlsave64.c game/ovlui64.c \
            game/campadd64.c
 MENU_HDR = game/ship64.h game/save64.h game/save64f.h
 test_sbui: test_sbui.c game/sbovl64.c $(MENU_SRC) $(SB_SRC) $(GSTATE_SRC) \
@@ -320,6 +323,9 @@ vice-test: melee64.prg
 #                   with each program's free RAM
 RES_BASE    = 0xB200
 PRG_FLAGS   = -t c64 -C prg.cfg -Ors -I.
+# UQM64's programs end below its worlds' list (game/res64.h RES_LOW)
+RES_LOW     = 0xB180
+UQM_PRG_FLAGS = $(PRG_FLAGS) -Wl -D,__HIMEM__=$(RES_LOW)
 # assembled and linked with ld65 alone (no C library), failing on a warning
 ASLINK      = sh tools/aslink.sh
 PRG_ASM     = game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
@@ -402,12 +408,14 @@ melee.prg: $(MELEE_SRC) $(GAME_HDR) prg.cfg
 # a way back to the title (UQM_MELEE), on disk 2 (uqm64s.d81) with
 # MELEE64's BATTLE, both packed for UQM64's resident block (lzb)
 melee_u.prg: $(MELEE_SRC) game/disk_c64.s $(GAME_HDR) prg.cfg
-	$(CL65) $(PRG_FLAGS) -DPRG_MELEE -DUQM_MELEE --asm-define NO_BATTLE \
+	$(CL65) $(UQM_PRG_FLAGS) -DPRG_MELEE -DUQM_MELEE --asm-define NO_BATTLE \
 	    --asm-define RESIDENT -m melee_u.map -Ln melee_u.lbl -o $@ \
 	    $(MELEE_SRC) game/disk_c64.s
-	@$(PYTHON) tools/prginfo.py $@ melee_u.map $(RES_BASE)
+	@$(PYTHON) tools/prginfo.py $@ melee_u.map $(RES_LOW)
+# (MELEE64's BATTLE as it is: it ends below RES_LOW too, as checked)
 battle_u.pk: battle.prg tools/pack.py tools/lzb.py
-	$(PYTHON) tools/pack.py --stream $(RES_BASE) --hi --ent --lzb $< $@
+	@$(PYTHON) tools/prginfo.py $< battle.map $(RES_LOW) >/dev/null
+	$(PYTHON) tools/pack.py --stream $(RES_LOW) --hi --ent --lzb $< $@
 
 battle.prg: $(BATTLE_SRC) $(GAME_HDR) prg.cfg
 	$(CL65) $(PRG_FLAGS) -DPRG_BATTLE --asm-define RESIDENT -m battle.map \
@@ -416,11 +424,11 @@ battle.prg: $(BATTLE_SRC) $(GAME_HDR) prg.cfg
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ battle.map $(RES_BASE)
 battlec.prg: $(BATTLEC_SRC) $(GAME_HDR) prg.cfg
-	$(CL65) $(PRG_FLAGS) -DPRG_BATTLE -DUQM_CAMP --asm-define RESIDENT \
+	$(CL65) $(UQM_PRG_FLAGS) -DPRG_BATTLE -DUQM_CAMP --asm-define RESIDENT \
 	    -m battlec.map -Ln battlec.lbl \
 	    -o $@ $(BATTLEC_SRC)
 	@rm -f game/*.o *.o
-	@$(PYTHON) tools/prginfo.py $@ battlec.map $(RES_BASE)
+	@$(PYTHON) tools/prginfo.py $@ battlec.map $(RES_LOW)
 
 # the switch test: PRG_AUTOTEST builds of both programs (no player: CPU
 # battles of 100 steps), their overlays and a disk of their own; VICE
@@ -452,12 +460,12 @@ vice-switch-kernal: melee64_switch.d64
 
 # a mode program packed for the resident block's switch: MELEE64's in the
 # bit format (res.bin), UQM64's in tools/lzb.py's byte format (resuqm.bin:
-# about 5 times faster to unpack)
+# about 5 times faster to unpack), to end at RES_LOW
 MELEE_PKS = melee.pk battle.pk melee_t.pk battle_t.pk
 $(MELEE_PKS): %.pk: %.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
 	$(PYTHON) tools/pack.py --stream $(RES_BASE) --hi --ent $< $@
 %.pk: %.prg tools/pack.py tools/lzb.py
-	$(PYTHON) tools/pack.py --stream $(RES_BASE) --hi --ent --spr --top --lzb $< $@
+	$(PYTHON) tools/pack.py --stream $(RES_LOW) --hi --ent --spr --top --lzb $< $@
 
 # --- UQM64 (C64FULLUQMPORT.md): the full game ----------------------------
 #
@@ -488,21 +496,21 @@ STARMAP_SRC = game/main_starmap.c game/starmap64.c game/stars64.c \
               game/bitmap64.c game/input_c64.c $(GSTATE_SRC) $(UQM_ASM)
 
 starmap.prg: $(STARMAP_SRC) $(GAME_HDR) $(UQM_DATA) prg.cfg
-	$(CL65) $(PRG_FLAGS) -DPRG_STARMAP --asm-define NO_BATTLE \
+	$(CL65) $(UQM_PRG_FLAGS) -DPRG_STARMAP --asm-define NO_BATTLE \
 	    -m starmap.map -Ln starmap.lbl -o $@ $(STARMAP_SRC)
 	@rm -f game/*.o *.o
-	@$(PYTHON) tools/prginfo.py $@ starmap.map $(RES_BASE)
+	@$(PYTHON) tools/prginfo.py $@ starmap.map $(RES_LOW)
 
 # the render check (SM_RCHK: game/smtest64.c instead of the player)
 starmap_t.prg: $(STARMAP_SRC) game/smtest64.c $(GAME_HDR) $(UQM_DATA) prg.cfg
-	$(CL65) $(PRG_FLAGS) -DPRG_STARMAP -DSM_RCHK --asm-define NO_BATTLE \
+	$(CL65) $(UQM_PRG_FLAGS) -DPRG_STARMAP -DSM_RCHK --asm-define NO_BATTLE \
 	    -m starmap_t.map -Ln starmap_t.lbl -o $@ $(STARMAP_SRC) \
 	    game/smtest64.c
 	@rm -f game/*.o *.o
 
 # ... with SM_PROF: the cycles of sm_draw's parts too (vice-starmap-prof)
 starmap_p.prg: $(STARMAP_SRC) game/smtest64.c $(GAME_HDR) $(UQM_DATA) prg.cfg
-	$(CL65) $(PRG_FLAGS) -DPRG_STARMAP -DSM_RCHK -DSM_PROF \
+	$(CL65) $(UQM_PRG_FLAGS) -DPRG_STARMAP -DSM_RCHK -DSM_PROF \
 	    --asm-define NO_BATTLE -m starmap_p.map -Ln starmap_p.lbl -o $@ \
 	    $(STARMAP_SRC) game/smtest64.c
 	@rm -f game/*.o *.o
@@ -576,10 +584,10 @@ GEV_DEP      = game/gameevr64.c game/gevovl_c64.s ssovl.cfg tools/mkgev.sh \
 # SOLARSYS's sources with the slot instead of the events
 GEV_SS_SRC   = $(filter-out game/gameevr64.c,$(SOLARSYS_SRC)) game/gev_c64.s
 solarsys.prg: $(GEV_SS_SRC) game/unlzb.inc $(GAME_HDR) $(SS_DATA) prg.cfg $(SS_MUSDEP)
-	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN $(SS_MUSFLAGS) $(SS_RAND) $(SS_IOFLAGS) \
+	$(CL65) $(UQM_PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN $(SS_MUSFLAGS) $(SS_RAND) $(SS_IOFLAGS) \
 	    $(GEV_SS_FLAGS) -m solarsys.map -Ln solarsys.lbl -o $@ $(GEV_SS_SRC) $(SS_MUS)
 	@rm -f game/*.o *.o
-	@$(PYTHON) tools/prginfo.py $@ solarsys.map $(RES_BASE)
+	@$(PYTHON) tools/prginfo.py $@ solarsys.map $(RES_LOW)
 # its overlays, linked against its labels
 ssovl/ssfl1: solarsys.prg $(SS_OVL_DEP)
 	sh tools/mkssovl.sh solarsys.lbl ssovl ssfl 0xC800 0x300 $(SS_FLAGS)
@@ -591,11 +599,11 @@ gev/gevs: solarsys.prg $(GEV_DEP)
 # are vice-ev's, and the program has no room for them)
 solarsys_t.prg: $(SOLARSYS_SRC) game/sstest64.c $(GAME_HDR) $(SS_DATA) \
                 prg.cfg
-	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN -DSS_RCHK -DSS_NO_EVENTS $(SS_XFLAGS) \
+	$(CL65) $(UQM_PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN -DSS_RCHK -DSS_NO_EVENTS $(SS_XFLAGS) \
 	    $(SS_ASFLAGS) $(SS_RAND) $(SS_IOFLAGS) -m solarsys_t.map -Ln solarsys_t.lbl -o $@ $(SOLARSYS_SRC) \
 	    game/sstest64.c game/gnew64.c
 	@rm -f game/*.o *.o
-	@$(PYTHON) tools/prginfo.py $@ solarsys_t.map $(RES_BASE)
+	@$(PYTHON) tools/prginfo.py $@ solarsys_t.map $(RES_LOW)
 # its entry code again for each system it visits (game/sstest64.c: the
 # flight's drawing takes its RAM): a PRG for disk_load
 solarsys_t.ent.prg: solarsys_t.prg
@@ -609,7 +617,7 @@ ssovl_t/ssfl1: solarsys_t.prg $(SS_OVL_DEP)
 # The whole generators: overlays orovl/ssgen1..6 in $C400-$CFFF
 OR_SRC      = game/orbit64.c game/orbr64.c game/side64.c game/ipdraw64.c game/ip64.c \
               $(SYS_SRC)
-ORBIT_SRC   = game/main_orbit.c $(OR_SRC) game/physics64.c game/bitmap64.c \
+ORBIT_SRC   = game/main_orbit.c game/worlds64.c game/wlplay64.c $(OR_SRC) game/physics64.c game/bitmap64.c \
               game/input_c64.c game/campcall64.c game/campsys64.c \
               $(filter-out game/gnew64.c,$(GSTATE_SRC)) \
               game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
@@ -631,11 +639,11 @@ OR_LDFLAGS  = -Wl --force-import,toslong,--force-import,tossubeax,--force-import
 OR_MUS      = game/music_c64.s game/orbmus_c64.s
 orbit.prg: $(ORBIT_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg $(OR_MUS) \
            game/music64.h uqmmusic/stamp
-	$(CL65) $(PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN $(SS_ASBASE) $(MUS_MODE) \
+	$(CL65) $(UQM_PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN $(SS_ASBASE) $(MUS_MODE) \
 	    --asm-define MUS_LITE $(SS_IOFLAGS) $(OR_ASFLAGS) \
 	    $(OR_LDFLAGS) -m orbit.map -Ln orbit.lbl -o $@ $(ORBIT_SRC) $(OR_MUS)
 	@rm -f game/*.o *.o
-	@$(PYTHON) tools/prginfo.py $@ orbit.map $(RES_BASE)
+	@$(PYTHON) tools/prginfo.py $@ orbit.map $(RES_LOW)
 orovl/ssgen1: orbit.prg $(SS_OVL_DEP)
 	sh tools/mkssovl.sh orbit.lbl orovl ssgen 0xC400 0xC00 $(OR_FLAGS)
 
@@ -682,11 +690,11 @@ orbit_tripovl/orbtopo: orbit_trip.prg $(ORB_OVL_DEP)
 
 # the orbit check (OR_RCHK: game/ortest64.c instead of the player)
 orbit_t.prg: $(ORBIT_SRC) game/ortest64.c $(GAME_HDR) $(SS_DATA) prg.cfg
-	$(CL65) $(PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN -DOR_RCHK $(SS_ASFLAGS) $(SS_IOFLAGS) $(OR_ASFLAGS) \
+	$(CL65) $(UQM_PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN -DOR_RCHK $(SS_ASFLAGS) $(SS_IOFLAGS) $(OR_ASFLAGS) \
 	    $(OR_LDFLAGS) -m orbit_t.map -Ln orbit_t.lbl -o $@ $(ORBIT_SRC) \
 	    game/ortest64.c game/gnew64.c
 	@rm -f game/*.o *.o
-	@$(PYTHON) tools/prginfo.py $@ orbit_t.map $(RES_BASE)
+	@$(PYTHON) tools/prginfo.py $@ orbit_t.map $(RES_LOW)
 orovl_t/ssgen1: orbit_t.prg $(SS_OVL_DEP)
 	sh tools/mkssovl.sh orbit_t.lbl orovl_t ssgen 0xC400 0xC00 $(OR_FLAGS)
 
@@ -695,7 +703,7 @@ orovl_t/ssgen1: orbit_t.prg $(SS_OVL_DEP)
 # ($E900, lndovl.cfg: run once at the start, its work below it); the
 # sprites the files lndsp1 (for $D000, under the I/O: loaded to $E000
 # and moved) and lndspr ($E000)
-LND_PRG_SRC = game/main_lander.c game/lander64.c game/lndpick64.c \
+LND_PRG_SRC = game/main_lander.c game/worlds64.c game/wlplay64.c game/lander64.c game/lndpick64.c \
               game/lnddraw64.c \
               game/physics64.c game/input_c64.c game/gstate64.c \
               game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
@@ -720,25 +728,25 @@ LND_MUS     = $(MUS_MODE) --asm-define MUS_LITE --asm-define MUS_SFX \
 lander.prg: NO_MUS =
 lander.prg: $(LND_PRG_SRC) $(LND_HDR) $(GAME_HDR) prg.cfg \
             game/music_c64.s game/lndmus_c64.s game/music64.h uqmmusic/stamp
-	$(CL65) $(PRG_FLAGS) $(LND_FLAGS) $(LND_MUS) -m lander.map \
+	$(CL65) $(UQM_PRG_FLAGS) $(LND_FLAGS) $(LND_MUS) -m lander.map \
 	    -Ln lander.lbl -o $@ $(LND_PRG_SRC) game/music_c64.s \
 	    game/lndmus_c64.s
 	@rm -f game/*.o *.o
-	@$(PYTHON) tools/prginfo.py $@ lander.map $(RES_BASE)
+	@$(PYTHON) tools/prginfo.py $@ lander.map $(RES_LOW)
 # the check (LND_RCHK: game/lndauto64.c plays the hand-over lndho)
 lander_t.prg: $(LND_PRG_SRC) game/lndauto64.c $(LND_HDR) $(GAME_HDR) prg.cfg
-	$(CL65) $(PRG_FLAGS) $(LND_FLAGS) -DLND_RCHK --asm-define LND_RCHK \
+	$(CL65) $(UQM_PRG_FLAGS) $(LND_FLAGS) -DLND_RCHK --asm-define LND_RCHK \
 	    $(LND_XFLAGS) -m lander_t.map \
 	    -Ln lander_t.lbl -o $@ $(LND_PRG_SRC) game/lndauto64.c
 	@rm -f game/*.o *.o
-	@$(PYTHON) tools/prginfo.py $@ lander_t.map $(RES_BASE)
+	@$(PYTHON) tools/prginfo.py $@ lander_t.map $(RES_LOW)
 # the trip's (LND_TRIP: game/lndauto64.c plays, then ORBIT; vice-trip)
 lander_trip.prg: $(LND_PRG_SRC) game/lndauto64.c $(LND_HDR) $(GAME_HDR) \
                  prg.cfg
-	$(CL65) $(PRG_FLAGS) $(LND_FLAGS) -DLND_TRIP -m lander_trip.map \
+	$(CL65) $(UQM_PRG_FLAGS) $(LND_FLAGS) -DLND_TRIP -m lander_trip.map \
 	    -Ln lander_trip.lbl -o $@ $(LND_PRG_SRC) game/lndauto64.c
 	@rm -f game/*.o *.o
-	@$(PYTHON) tools/prginfo.py $@ lander_trip.map $(RES_BASE)
+	@$(PYTHON) tools/prginfo.py $@ lander_trip.map $(RES_LOW)
 # the overlay, linked against a program's labels: $(1) the program
 define lnd_ovl
 	mkdir -p $(1)ovl
@@ -824,7 +832,7 @@ define hyper_link
 	    $(3) hyhi_*.o
 	@rm -f game/*.o *.o
 	mv hyhi.bin $(1)_hi.prg
-	@$(PYTHON) tools/prginfo.py $(1).prg $(1).map $(RES_BASE)
+	@$(PYTHON) tools/prginfo.py $(1).prg $(1).map $(RES_LOW)
 	@$(PYTHON) tools/prginfo.py --hi $(1)_hi.prg
 endef
 
@@ -910,20 +918,20 @@ uqm64_h.d81: uqmbootp.prg hyper_t.pk hyper_t_hi.prg \
 # flying to the Moon by itself, ORBIT (OR_TRIP) not waiting, out of Sol
 solarsys_trip.prg: $(GEV_SS_SRC) game/sstrip64.c $(GAME_HDR) $(SS_DATA) \
                    prg.cfg $(SS_MUSDEP)
-	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN -DSS_TRIP $(SS_MUSFLAGS) $(SS_RAND) $(SS_IOFLAGS) \
+	$(CL65) $(UQM_PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN -DSS_TRIP $(SS_MUSFLAGS) $(SS_RAND) $(SS_IOFLAGS) \
 	    $(GEV_SS_FLAGS) -m solarsys_trip.map -Ln solarsys_trip.lbl -o $@ \
 	    $(filter-out $(SS_CAMP),$(GEV_SS_SRC)) game/sstrip64.c $(SS_MUS)
 	@rm -f game/*.o *.o
-	@$(PYTHON) tools/prginfo.py $@ solarsys_trip.map $(RES_BASE)
+	@$(PYTHON) tools/prginfo.py $@ solarsys_trip.map $(RES_LOW)
 ssovl_trip/ssfl1: solarsys_trip.prg $(SS_OVL_DEP)
 	sh tools/mkssovl.sh solarsys_trip.lbl ssovl_trip ssfl 0xC800 0x300 $(SS_FLAGS)
 gev/gevs_trip: solarsys_trip.prg $(GEV_DEP)
 	sh tools/mkgev.sh solarsys_trip.lbl $@ $(GEV_SS_SIZE) $(SS_FLAGS) -DSS_TRIP
 orbit_trip.prg: $(ORBIT_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg
-	$(CL65) $(PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN -DOR_TRIP $(SS_ASFLAGS) $(SS_IOFLAGS) $(OR_ASFLAGS) \
+	$(CL65) $(UQM_PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN -DOR_TRIP $(SS_ASFLAGS) $(SS_IOFLAGS) $(OR_ASFLAGS) \
 	    $(OR_LDFLAGS) -m orbit_trip.map -Ln orbit_trip.lbl -o $@ $(ORBIT_SRC)
 	@rm -f game/*.o *.o
-	@$(PYTHON) tools/prginfo.py $@ orbit_trip.map $(RES_BASE)
+	@$(PYTHON) tools/prginfo.py $@ orbit_trip.map $(RES_LOW)
 orovl_trip/ssgen1: orbit_trip.prg $(SS_OVL_DEP)
 	sh tools/mkssovl.sh orbit_trip.lbl orovl_trip ssgen 0xC400 0xC00 $(OR_FLAGS)
 # (ORBIT's trip build lands: LANDER's plays)
@@ -956,12 +964,12 @@ vice-trip-kernal: uqm64_trip.d81
 # (tools/viceslice.py)
 solarsys_slice.prg: $(GEV_SS_SRC) game/sstrip64.c $(GAME_HDR) $(SS_DATA) \
                     prg.cfg $(SS_MUSDEP)
-	$(CL65) $(PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN -DSS_TRIP -DTRIP_SLICE \
+	$(CL65) $(UQM_PRG_FLAGS) $(SS_FLAGS) -DSS_OVL_MAIN -DSS_TRIP -DTRIP_SLICE \
 	    $(SS_MUSFLAGS) $(SS_RAND) $(SS_IOFLAGS) $(GEV_SS_FLAGS) \
 	    -m solarsys_slice.map -Ln solarsys_slice.lbl -o $@ \
 	    $(filter-out $(SS_CAMP),$(GEV_SS_SRC)) game/sstrip64.c $(SS_MUS)
 	@rm -f game/*.o *.o
-	@$(PYTHON) tools/prginfo.py $@ solarsys_slice.map $(RES_BASE)
+	@$(PYTHON) tools/prginfo.py $@ solarsys_slice.map $(RES_LOW)
 ssovl_slice/ssfl1: solarsys_slice.prg $(SS_OVL_DEP)
 	sh tools/mkssovl.sh solarsys_slice.lbl ssovl_slice ssfl 0xC800 0x300 $(SS_FLAGS)
 gev/gevs_slice: solarsys_slice.prg $(GEV_DEP)
@@ -1063,11 +1071,11 @@ vice-lander: uqm64_l.d81 test_lander
 lander_m.prg: NO_MUS =
 lander_m.prg: $(LND_PRG_SRC) $(LND_HDR) $(GAME_HDR) prg.cfg \
               game/music_c64.s game/lndmus_c64.s game/music64.h uqmmusic/stamp
-	$(CL65) $(PRG_FLAGS) $(LND_FLAGS) $(LND_MUS) -DLND_MUSCHK \
+	$(CL65) $(UQM_PRG_FLAGS) $(LND_FLAGS) $(LND_MUS) -DLND_MUSCHK \
 	    -m lander_m.map -Ln lander_m.lbl -o $@ $(LND_PRG_SRC) \
 	    game/music_c64.s game/lndmus_c64.s
 	@rm -f game/*.o *.o
-	@$(PYTHON) tools/prginfo.py $@ lander_m.map $(RES_BASE)
+	@$(PYTHON) tools/prginfo.py $@ lander_m.map $(RES_LOW)
 uqm64_lm.d81: uqmbldp.prg lander_m.pk lndtopo_m.lz lndsp1.lz lndspr.lz \
               lndho.prg tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmbldp.prg lander=lander_m.pk \
@@ -1116,10 +1124,12 @@ uqm64sv.d81:
 # saveditcheck: its code against the C's and c1541's; saveditui: its
 # page used in a headless Chromium; vice-savedit: the disk that page
 # made loaded by the game
-svlayout: tools/svlayout.c game/save64.c game/stars64.c $(GSTATE_SRC) \
+svlayout: tools/svlayout.c game/save64.c game/worlds64.c game/wlplay64.c game/wlsave64.c \
+           game/stars64.c $(GSTATE_SRC) \
           $(GAME_HDR) game/save64.h game/save64f.h
 	$(CC) $(SANFLAGS) -pedantic-errors -Wall -Wextra -o $@ \
-	    tools/svlayout.c game/save64.c game/stars64.c $(GSTATE_SRC)
+	    tools/svlayout.c game/save64.c game/worlds64.c game/wlplay64.c game/wlsave64.c \
+           game/stars64.c $(GSTATE_SRC)
 SAVEDIT_JS = savedit/d81.js savedit/savefmt.js savedit/app.js
 savedit/layout.js: svlayout test_save tools/mksvlayout.py data/state64.h \
                    $(UQM_DIR)/src/uqm/globdata.h data/fleet64.h \
@@ -1472,17 +1482,17 @@ comm.prg: $(COMM_PRG_SRC) $(COMM_HDR) $(GAME_HDR) $(UQM_DATA) prg.cfg \
           game/music64.h uqmmusic/stamp
 	$(CL65) $(PRG_FLAGS) $(COMM_FLAGS) $(MUS_MODE) --asm-define MUS_LITE \
 	    --asm-define MUS_HIGH --asm-define MUS_SFX --asm-define SFX_HIGH \
-	    -Wl -D,__HIMEM__=0x7400 \
+	    -Wl -D,__HIMEM__=0x7380 \
 	    -m comm.map -Ln comm.lbl -o $@ $(COMM_PRG_SRC) $(COMM_MUS)
 	@rm -f game/*.o *.o
-	@$(PYTHON) tools/prginfo.py $@ comm.map 0x7400
+	@$(PYTHON) tools/prginfo.py $@ comm.map 0x7380
 comm_t.prg: $(COMM_PRG_SRC) game/gnew64.c $(COMM_HDR) $(GAME_HDR) \
             $(UQM_DATA) prg.cfg drive81.bin data/commdict64.h
 	$(CL65) $(PRG_FLAGS) $(COMM_FLAGS) --asm-define NO_MUSIC -DCOMM_AUTO \
-	    -Wl -D,__HIMEM__=0x7400 \
+	    -Wl -D,__HIMEM__=0x7380 \
 	    -m comm_t.map -Ln comm_t.lbl -o $@ $(COMM_PRG_SRC) game/gnew64.c
 	@rm -f game/*.o *.o
-	@$(PYTHON) tools/prginfo.py $@ comm_t.map 0x7400
+	@$(PYTHON) tools/prginfo.py $@ comm_t.map 0x7380
 # the SLIDES program (game/main_slides.c): the intro and the ending's
 # slides, from the story disk (uqm64s.d81); the loader's save area
 # (DISK_SAVE) after its font
@@ -1495,10 +1505,10 @@ SLIDES_FLAGS = -DPRG_SLIDES --asm-include-dir game \
               --asm-define RESIDENT --asm-define DISK_SAVE=0xCC00
 slides.prg: $(SLIDES_SRC) game/res64.h game/input64.h data/slides64.h \
             game/music64.h uqmmusic/stamp prg.cfg
-	$(CL65) $(PRG_FLAGS) $(SLIDES_FLAGS) -m slides.map -Ln slides.lbl \
+	$(CL65) $(UQM_PRG_FLAGS) $(SLIDES_FLAGS) -m slides.map -Ln slides.lbl \
 	    -o $@ $(SLIDES_SRC)
 	@rm -f game/*.o *.o
-	@$(PYTHON) tools/prginfo.py $@ slides.map $(RES_BASE)
+	@$(PYTHON) tools/prginfo.py $@ slides.map $(RES_LOW)
 # UQM's music for the game's programs (tools/mkmusic.py, from ../uqm):
 # uqmmusic/<name>.bin; make sids: each as a PSID too, uqmmusic/<name>.sid
 # (VICE's vsid plays them)
@@ -1608,7 +1618,8 @@ commovl/sb: comm.prg $(SBOVL_SRC) game/sb64.h game/sis64.h uqmmusic/stamp \
 	$(PYTHON) tools/mkcomm.py --sb comm.lbl commovl $(SBOVL_SRC)
 # the ship's menu's (devices, cargo, roster, save and load, the title,
 # the game over): commovl/mn
-MNOVL_SRC = game/menuovl64.c game/ship64.c game/save64.c game/ovlui64.c
+MNOVL_SRC = game/menuovl64.c game/ship64.c game/save64.c game/worlds64.c \
+            game/wlsave64.c game/ovlui64.c
 commovl/mn: comm.prg $(MNOVL_SRC) $(MENU_HDR) game/sis64.h $(COMM_HDR) \
             tools/mkcomm.py commovl.cfg tools/mksyms.py
 	$(PYTHON) tools/mkcomm.py --mn comm.lbl commovl $(MNOVL_SRC)

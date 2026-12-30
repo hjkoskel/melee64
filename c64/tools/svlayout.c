@@ -19,6 +19,7 @@
 
 #include "game/save64.h"
 #include "game/save64f.h"
+#include "game/worlds64.h"
 #include "game/res64.h"
 #include "data/stars64.h"
 
@@ -292,6 +293,9 @@ int main (int argc, char **argv)
     if (argc == 3 && !strcmp (argv[1], "--dump"))
         return dump (argv[2]);
     printf ("{\n  \"size\": %u,\n", SV_GAME_SIZE);
+    printf ("  \"format\": {\"version\": %u, \"file_max\": %u, "
+            "\"list_hdr\": %u, \"wl_scans\": %u, \"wl_ram\": %u},\n",
+            SV_VERSION, SV_FILE_MAX, SV_LIST_HDR, WL_SCANS, WL_RAM);
     json_list ("game", f_game, n_game, SV_GAME_SIZE, 0);
     json_list ("ev", f_ev, n_ev, ev_size, 0);
     json_list ("fleet", f_fleet, n_fleet, fleet_size, 0);

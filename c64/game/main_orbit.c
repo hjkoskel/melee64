@@ -36,6 +36,7 @@
 #include "game/res64.h"
 #include "game/campcall64.h"
 #include "game/gstate64.h"
+#include "game/worlds64.h"
 #include "game/orbit64.h"
 #include "game/grp64.h"
 #include "game/orbr64.h"
@@ -509,12 +510,14 @@ main (void)
     }
     orb_at = g_uqm.in_orbit;
     world = orb_load ();
-    /* the nodes the lander took here (the one world's record:
-     * C64FULLUQMPORT.md §10) */
-    if (g_uqm.taken_star == g_uqm.cur_star
-            && g_uqm.taken_planet == g_uqm.ip_planet
-            && g_uqm.taken_orbit == orb_at)
-        memcpy (g_sys.retrieved, g_uqm.taken, sizeof g_sys.retrieved);
+    /* the nodes the lander took here (GetPlanetInfo: the worlds' list,
+     * game/worlds64.h) */
+    {
+        ph_u8 k[2];
+
+        wl_key (k, g_uqm.cur_star, g_uqm.ip_planet, orb_at);
+        wl_get (k, g_sys.retrieved);
+    }
     if (g_res.battle == RES_BATTLE_CAMP
             && (LOBYTE (g_uqm.activity) == IN_LAST_BATTLE
             || LOBYTE (g_uqm.activity) == WON_LAST_BATTLE))

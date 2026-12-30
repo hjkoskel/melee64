@@ -7,13 +7,17 @@
  */
 
 #include "gstate64.h"
+#include "worlds64.h"
 
 #ifndef __CC65__
 #include <stdio.h>
 #include <stdlib.h>
 
 uqm_game g_uqm;
+wl_state g_wl;                      /* (the C64's: at RES_WORLDS)      */
 #else
+/* the worlds' list fits below the resident block */
+typedef char wl_chk_size[1 / !(sizeof (wl_state) - (RES_BASE - RES_WORLDS))];
 /* the game state fits in the resident block, after res_state (a
  * division by zero if not) */
 typedef char gs_chk_end[1 / !!((RES_END - RES_GAME) / sizeof (uqm_game))];

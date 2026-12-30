@@ -12,8 +12,9 @@
 ;       cleared (the programs keep data there; the serial code waits
 ;       forever on stray RS-232 flags at $02A1, see disk_c64.s), its
 ;       vectors restored.
-;    3. LOAD the program's file (tools/pack.py --stream RES_BASE) to its
-;       own address: it must end exactly at RES_BASE.  An error, or a
+;    3. LOAD the program's file (tools/pack.py --stream RES_LOW) to its
+;       own address: it must end exactly at RES_LOW (RES_BASE; UQM64's
+;       programs below its worlds' list).  An error, or a
 ;       file that ends elsewhere, flashes the border until fire (either
 ;       joystick) or SPACE, then the load is tried again (another disk
 ;       may be in the drive meanwhile).
@@ -45,6 +46,11 @@ PRG_ID_COUNT = 9                    ; res64.h
 .ifndef RES_PRGS                    ; the programs named here: MELEE64's
 RES_PRGS = PRG_ID_COUNT             ; res.bin has its 2 (melee, battle),
 .endif                              ; UQM64's resuqm.bin all
+.if RES_PRGS = PRG_ID_COUNT         ; where the programs end: UQM64's at
+RES_LOW   = $B180                   ; its worlds' list (res64.h RES_LOW),
+.else                               ; MELEE64's at RES_BASE
+RES_LOW   = RES_BASE
+.endif
 
 src     = $FB                       ; packed data to read
 dst     = $FD                       ; program to write
@@ -178,16 +184,16 @@ load:   ldx #$FF                    ; (again after an error)
         lda #0                      ; load, not verify
         jsr LOAD
         bcs @fail
-        cpx #<RES_BASE              ; it must end at RES_BASE
+        cpx #<RES_LOW               ; it must end at RES_LOW
         bne @fail
-        cpy #>RES_BASE
+        cpy #>RES_LOW
         bne @fail
         stx fptr                    ; all of it is there
         sty fptr + 1
         inc feof
-        lda RES_BASE - 2            ; L, the start (tools/pack.py)
+        lda RES_LOW - 2             ; L, the start (tools/pack.py)
         sta fstart
-        lda RES_BASE - 1
+        lda RES_LOW - 1
         sta fstart + 1
 @unp:   sei
         ldy #0                      ; L: the entry, then the packed data

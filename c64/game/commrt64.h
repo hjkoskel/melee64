@@ -21,7 +21,7 @@
  *   COMM_SLOT ..     the script's overlay (c<id>: tools/mkcomm.py): its
  *                    header (comm_ovl), code and data, phrase index and
  *                    player part; packed, it loads to end at
- *                    COMM_SLOT_END + COMM_MARGIN (RES_BASE) and unpacks
+ *                    COMM_SLOT_END + COMM_MARGIN (RES_LOW) and unpacks
  *                    in place
  *   COMM_SCREEN      the text screen (VIC bank 3), COMM_CHARS its
  *                    characters (the ROM's lower case set, copied);
@@ -37,8 +37,8 @@
  *                    0-13 to COMM_PHRASE: main_comm.c portrait_show; it
  *                    comes in the script's overlay file)
  */
-#define COMM_SLOT 0x7400u
-#define COMM_SLOT_END 0xB1E0u
+#define COMM_SLOT 0x7380u
+#define COMM_SLOT_END 0xB160u
 #define COMM_SCREEN 0xC000u
 #define COMM_CHARS 0xC800u
 #define COMM_TEXT_BUF 0xE000u

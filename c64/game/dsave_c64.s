@@ -18,7 +18,8 @@
 ;  ph_u8 __fastcall__ disk_write (const char *name, const disk_part *p):
 ;    the file name (PETSCII; a PRG with secondary address 1), its bytes
 ;    the parts' (address, length; a length of 0 ends the list) one
-;    after the other.  Returns the drive's error number (0: OK), or
+;    after the other; a part may be in the RAM under the KERNAL (each
+;    byte is read with it out).  Returns the drive's error number (0: OK), or
 ;    $FF if the drive did not answer.
 ;  ph_u8 __fastcall__ disk_cmd (const char *cmd):
 ;    the command ("" none) on channel 15, then the drive's error number
@@ -125,7 +126,11 @@ _disk_write:
         ora dw_cnt
         beq @close
 @byte:  ldy #0
+        ldx #$35                    ; (the RAM under the KERNAL too:
+        stx $01                     ; interrupts are off, kin)
         lda (src),y
+        ldx #$36
+        stx $01
         jsr CHROUT
         inc src
         bne :+

@@ -260,9 +260,31 @@ input.narrow, select.narrow {
     width: 7em;
 }
 
-input.invalid, textarea.invalid {
+input.invalid, textarea.invalid, select.invalid {
     border-color: var(--bad);
     background: #fff1f0;
+}
+
+p.invalid {
+    color: var(--bad);
+    font-weight: 600;
+}
+
+.mask {
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+}
+
+.mask input {
+    width: 7.5em;
+    min-width: 7.5em;
+}
+
+.buttons {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
 }
 
 input.changed, select.changed, textarea.changed {

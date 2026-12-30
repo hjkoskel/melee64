@@ -11,6 +11,7 @@
 #include "save64.h"
 #include "save64f.h"
 #include "res64.h"
+#include "worlds64.h"
 
 #ifdef __CC65__
 #pragma static-locals (on)
@@ -133,6 +134,7 @@ ph_u8 sv_zunpack (const ph_u8 *in, ph_u16 n, ph_u8 *game)
 ph_u8 sv_load (const ph_u8 *h, ph_u8 *game)
 {
     ph_u16 n = (ph_u16) (h[SVH_SIZE] | h[SVH_SIZE + 1] << 8);
+    ph_u8 r;
 
     if (h[SVH_MAGIC0] != 0x55 || h[SVH_MAGIC1] != 0x53)
         return SV_BAD_MAGIC;
@@ -140,7 +142,34 @@ ph_u8 sv_load (const ph_u8 *h, ph_u8 *game)
         return SV_BAD_VERSION;
     if (!sv_zunpack (h + SV_HDR, n, game))
         return SV_BAD_SUM;
-    return sv_check (h, game);
+    r = sv_check (h, game);
+    if (r == SV_OK && !sv_list ((ph_u8 *) h, &n))
+        return SV_BAD_SUM;
+    return r;
+}
+
+ph_u8 *sv_list (ph_u8 *h, ph_u16 *n)
+{
+    ph_u16 s = (ph_u16) (h[SVH_SIZE] | h[SVH_SIZE + 1] << 8), m;
+    ph_u8 *t = h + SV_HDR + s, *l = t + SV_LIST_HDR;
+
+    m = (ph_u16) (t[0] | t[1] << 8);
+    if (s > SV_GAME_SIZE || m > SV_LIST_ROOM (s)
+            || sv_sum (l, m) != (ph_u16) (t[2] | t[3] << 8)
+            || !wl_check (l, m))
+        return 0;
+    *n = m;
+    return l;
+}
+
+void sv_list_header (ph_u8 *t, const ph_u8 *l, ph_u16 n)
+{
+    ph_u16 s = sv_sum (l, n);
+
+    t[0] = (ph_u8) n;
+    t[1] = (ph_u8) (n >> 8);
+    t[2] = (ph_u8) s;
+    t[3] = (ph_u8) (s >> 8);
 }
 
 void sv_record (ph_u8 *rec, ph_u8 prg)

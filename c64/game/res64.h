@@ -3,8 +3,8 @@
  *  switches from one mode program to another (C64FULLUQMPORT.md §5).
  *
  *  Each game mode (the SuperMelee menu, the battle, ...) is a program of
- *  its own, linked with prg.cfg to end below RES_BASE.  The resident
- *  block at RES_BASE..$BFFF holds:
+ *  its own, linked with prg.cfg to end below RES_BASE (UQM64's below
+ *  RES_LOW).  The resident block at RES_BASE..$BFFF holds:
  *
  *    RES_BASE    the resident code (game/res_c64.s): the mode switch, the
  *                loader and the unpacker; installed by the boot program
@@ -36,6 +36,12 @@
 #define RES_GAME   0xB6E0u          /* the UQM game state (gstate64.h):
                                      * res_state has 96 bytes          */
 #define RES_END    0xC000u
+/* UQM64: the worlds' list (game/worlds64.h, C64FULLUQMPORT.md §10), a
+ * part of the game that stays as the resident block does, below it:
+ * UQM64's programs end at RES_LOW (their files' streams, tools/pack.py
+ * --stream), MELEE64's at RES_BASE */
+#define RES_WORLDS 0xB180u
+#define RES_LOW    RES_WORLDS
 
 /* the resident code's entry points (a JMP table at RES_BASE) */
 #define RES_JMP_SWITCH (RES_BASE + 0u)

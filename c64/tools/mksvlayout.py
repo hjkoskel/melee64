@@ -123,12 +123,6 @@ HELP = {
                  "starbase, ship's menu, report, ending).",
     "game.comm_step": "Which part of a starbase visit.",
     "game.comm_resume": "Orbit view state kept over a conversation.",
-    "game.taken_star": "The world whose resource nodes were taken: "
-                       "its star (0: none).",
-    "game.taken_planet": "The world whose nodes were taken: planet.",
-    "game.taken_orbit": "The world whose nodes were taken: moon/orbit.",
-    "game.taken": "Bit masks of nodes taken on that world: minerals, "
-                  "energy, life.",
     "game.ship_name": "The flagship's name (15 letters at most).",
     "game.captain_name": "The captain's name (15 letters at most).",
     # ev64

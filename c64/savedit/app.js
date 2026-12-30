@@ -249,7 +249,8 @@
         if (!f || !f.save.game)
             return;
         startEdit(i, f.save.game, f.save.prg, f.save.load,
-                  Object.assign({}, st.index.recs[i]), false);
+                  Object.assign({}, st.index.recs[i]), false,
+                  f.save.worlds);
         status(f.save.status ? "Read with a problem: " +
                F.STATUS[f.save.status] + ". Writing makes the header and " +
                "the sum anew." : "Read: a good save (" + f.bytes.length +
@@ -263,15 +264,17 @@
                 (i + 1) + " has a game: replace it (when you write)?"))
             return;
         startEdit(i, s.game, s.prg, s.load, F.recordFromGame(s.game, s.prg),
-                  true);
+                  true, s.worlds);
         status("A new game from " + (TEMPLATES[name] || name) + ": not on " +
                "the disk until you write it.", "warn");
     }
 
-    function startEdit(i, game, prg, load, record, dirty) {
+    function startEdit(i, game, prg, load, record, dirty, worlds) {
         st.slot = i;
         st.game = game.slice();
         st.orig = game.slice();
+        st.worlds = copyWorlds(worlds || []);
+        st.origWorlds = copyWorlds(st.worlds);
         st.prg = prg;
         st.load = load;
         st.record = record;
@@ -304,8 +307,8 @@
         }
         if (st.autoRecord)
             st.record = F.recordFromGame(st.game, st.prg);
-        f = F.buildSave(st.game, st.prg, st.load);
         try {
+            f = F.buildSave(st.game, st.prg, st.load, st.worlds);
             st.disk.write(F.saveName(i), f);
             st.index.recs[i] = Object.assign({}, st.record);
             st.disk.write(F.INDEX_NAME, F.buildIndex(st.index));
@@ -315,6 +318,7 @@
         }
         st.diskDirty = true;
         st.orig = st.game.slice();
+        st.origWorlds = copyWorlds(st.worlds);
         st.dirty = false;
         refresh();
         build();
@@ -612,9 +616,13 @@
         body.appendChild(group("hyper", "Hyperspace bookkeeping", "Kept " +
             "while the ship's menu runs, so hyperspace goes on exactly as " +
             "it was.", fillHyper));
-        body.appendChild(group("lander", "Lander: nodes taken", "Only the " +
-            "world landed on last remembers which mineral, energy and " +
-            "life nodes are taken.", fillLander));
+        body.appendChild(group("worlds", "Worlds: lander nodes taken",
+            "Each world the lander took something from, with bit masks of " +
+            "the mineral, energy and life nodes taken there (they stay " +
+            "gone). The oldest first. A load puts the newest that fit in " +
+            F.WL_RAM + " bytes in memory, and only those are remembered " +
+            "while playing; a save writes them back with the older ones " +
+            "of the save the game came from.", fillWorlds));
         body.appendChild(group("groups", "Battle groups (internal)", "The " +
             "ship groups met in solar systems.", fillGroups));
         var rest = L.game.fields.filter(function (f) {
@@ -1025,14 +1033,160 @@
         }});
     }
 
-    function fillLander(c) {
-        var g = grid(c);
-        field(g, "taken_star", {input: function (p) {
-            return choice(p, starOptions());
-        }});
-        field(g, "taken_planet");
-        field(g, "taken_orbit");
-        field(g, "taken", {labels: ["minerals", "energy", "life"]});
+    /* --- the worlds' list (game/worlds64.h) ---------------------------- */
+
+    function copyWorlds(w) {
+        return w.map(function (x) {
+            return {star: x.star, planet: x.planet, orbit: x.orbit,
+                    m: x.m.slice()};
+        });
+    }
+
+    function worldKey(w) {
+        return w.star + "/" + w.planet + "/" + w.orbit;
+    }
+
+    function orbitText(o) {
+        return o === 1 ? "the planet" : "moon " + (o - 1);
+    }
+
+    function fillWorlds(c) {
+        var info = el("p", {class: "help"}), box = el("div"),
+            stars = starOptions().filter(function (o) {
+                return o[0] >= 1 && o[0] <= 502;
+            });
+
+        /* the list's size, the file's, what a load keeps in memory */
+        function summary() {
+            var b = F.wlEncode(st.worlds).length, file, ram =
+                F.wlInRam(st.worlds), z = F.zpack(st.game).length;
+            file = 2 + 8 + z + F.LIST_HDR + b;
+            info.textContent = st.worlds.length + " world(s), " + b +
+                " bytes; the save file " + file + " of " + F.FILE_MAX +
+                " bytes at most" + (file > F.FILE_MAX ? " — TOO BIG, " +
+                "remove the oldest" : "") + ". A load keeps the newest " +
+                ram + " in memory.";
+            info.classList.toggle("invalid", file > F.FILE_MAX);
+        }
+
+        function changedWorlds() {
+            changed();
+            summary();
+            table();
+        }
+
+        function hexInput(w, j) {
+            var o = st.origWorlds.filter(function (x) {
+                    return worldKey(x) === worldKey(w);
+                })[0], inp = el("input", {type: "text", class: "narrow",
+                    maxlength: 8, title: "bits of the nodes taken (hex)"});
+            inp.value = hex(w.m[j], 8);
+            inp.classList.toggle("changed", !o || o.m[j] !== w.m[j]);
+            inp.addEventListener("change", function () {
+                var v = inp.value.trim();
+                if (!/^[0-9a-fA-F]{1,8}$/.test(v)) {
+                    inp.classList.add("invalid");
+                    return;
+                }
+                w.m[j] = parseInt(v, 16) >>> 0;
+                changedWorlds();
+            });
+            return el("span", {class: "mask"}, [inp, el("span", {class:
+                "note", text: " " + w.m[j].toString(2).split("")
+                .filter(function (b) { return b === "1"; }).length})]);
+        }
+
+        function table() {
+            var t = el("table", {class: "grid-table small"}), ram =
+                st.worlds.length - F.wlInRam(st.worlds), seen = {};
+            t.appendChild(el("tr", {}, ["#", "star", "planet", "orbit",
+                "minerals", "energy", "life", "", ""].map(function (h) {
+                    return el("th", {text: h});
+                })));
+            st.worlds.forEach(function (w, i) {
+                var sel = el("select"), pl = el("input", {type: "number",
+                    min: 1, max: 16, class: "narrow"}), orb = el("select"),
+                    k, dup, j, none;
+                stars.forEach(function (o) {
+                    sel.appendChild(el("option", {value: o[0], text: o[1]}));
+                });
+                sel.value = w.star;
+                sel.addEventListener("change", function () {
+                    w.star = +sel.value;
+                    changedWorlds();
+                });
+                pl.value = w.planet;
+                pl.addEventListener("change", function () {
+                    var v = +pl.value;
+                    if (!Number.isInteger(v) || v < 1 || v > 16) {
+                        pl.classList.add("invalid");
+                        return;
+                    }
+                    w.planet = v;
+                    changedWorlds();
+                });
+                for (j = 1; j <= 8; j++)
+                    orb.appendChild(el("option", {value: j,
+                                                  text: orbitText(j)}));
+                orb.value = w.orbit;
+                orb.addEventListener("change", function () {
+                    w.orbit = +orb.value;
+                    changedWorlds();
+                });
+                k = worldKey(w);
+                dup = seen[k];
+                seen[k] = 1;
+                sel.classList.toggle("invalid", !!dup);
+                if (dup)
+                    sel.title = "this world is in the list already";
+                none = !w.m[0] && !w.m[1] && !w.m[2];
+                t.appendChild(el("tr", {}, [
+                    el("td", {text: String(i + 1)}),
+                    el("td", {}, [sel]), el("td", {}, [pl]),
+                    el("td", {}, [orb]),
+                    el("td", {}, [hexInput(w, 0)]),
+                    el("td", {}, [hexInput(w, 1)]),
+                    el("td", {}, [hexInput(w, 2)]),
+                    el("td", {class: "note", text: none ? "(no bit: not " +
+                        "written)" : i >= ram ? "in memory" : "on disk"}),
+                    el("td", {}, [el("button", {type: "button", text:
+                        "Remove", onclick: function () {
+                            st.worlds.splice(i, 1);
+                            changedWorlds();
+                        }})])]));
+            });
+            box.innerHTML = "";
+            box.appendChild(el("div", {class: "scroll"}, [t]));
+        }
+
+        c.appendChild(info);
+        c.appendChild(el("p", {class: "help", text: "A mask's bit n is " +
+            "the world's node n of that kind (the generator's order); the " +
+            "number after it counts the bits. Orbit: the planet itself or " +
+            "one of its moons (Earth's moon 1 is the starbase, moon 2 the " +
+            "Moon)."}));
+        c.appendChild(box);
+        c.appendChild(el("div", {class: "buttons"}, [
+            el("button", {type: "button", text: "Add a world (the newest)",
+                onclick: function () {
+                    var cur = F.getPath(st.game, "cur_star");
+                    st.worlds.push({star: cur >= 1 && cur <= 502 ? cur : 1,
+                        planet: Math.max(1, F.getPath(st.game,
+                                                       "ip_planet")),
+                        orbit: Math.max(1, F.getPath(st.game, "in_orbit")),
+                        m: [1, 0, 0]});
+                    changedWorlds();
+                }}),
+            el("button", {type: "button", text: "Remove all",
+                onclick: function () {
+                    if (st.worlds.length && confirm("Remove all " +
+                            st.worlds.length + " worlds?")) {
+                        st.worlds = [];
+                        changedWorlds();
+                    }
+                }})]));
+        summary();
+        table();
     }
 
     function fillGroups(c) {
@@ -1079,8 +1233,12 @@
         closeSlot();
     });
     $("export-prg").addEventListener("click", function () {
-        download(F.buildSave(st.game, st.prg, st.load), F.saveName(st.slot) +
-                 ".prg");
+        try {
+            download(F.buildSave(st.game, st.prg, st.load, st.worlds),
+                     F.saveName(st.slot) + ".prg");
+        } catch (e) {
+            status("Not exported: " + e.message, "bad");
+        }
     });
     $("import-prg").addEventListener("change", function () {
         readFile(this, function (b, name) {
@@ -1091,7 +1249,7 @@
                 return;
             }
             startEdit(st.slot, s.game, s.prg, s.load,
-                      F.recordFromGame(s.game, s.prg), true);
+                      F.recordFromGame(s.game, s.prg), true, s.worlds);
             status(name + " imported (" + F.STATUS[s.status] + "): not on " +
                    "the disk until you write it.", s.status ? "warn" : "good");
         });

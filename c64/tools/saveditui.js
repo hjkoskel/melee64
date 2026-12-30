@@ -65,6 +65,23 @@ function test() {
     function slotButtons(i) {
         return q("#slot-table tr")[i + 1];
     }
+    /* the worlds' table's rows (its inputs change on "change") */
+    function worldRows() {
+        var d = q("#editor-body details.group").filter(function (x) {
+            return /^Worlds/.test(x.querySelector("summary").textContent);
+        })[0];
+        return Array.prototype.slice.call(
+            d.querySelectorAll("table tr"), 1);
+    }
+    function setc(inp, v) {
+        inp.value = v;
+        inp.dispatchEvent(new Event("change", {bubbles: true}));
+    }
+    function worldButton(text) {
+        return q("#editor-body button").filter(function (b) {
+            return b.textContent.indexOf(text) === 0;
+        })[0];
+    }
     window.confirm = function () { return true; };
     window.alert = function (m) { out.push("alert: " + m); ok = false; };
     try {
@@ -119,6 +136,21 @@ function test() {
                    .indexOf("fwiffo") >= 0;
         }), "the search shows Fwiffo's flags only");
         setv(search, "");
+        /* the worlds: Sol's four; Mercury's minerals all taken, the
+         * Moon's removed, one added (refused as Mercury again, then
+         * Jupiter) */
+        check(worldRows().length === 4, "Sol's four worlds listed");
+        setc(worldRows()[0].querySelectorAll("input[type=text]")[0],
+             "FFFF");
+        worldRows()[1].querySelector("button").click();
+        worldButton("Add a world").click();
+        check(worldRows().length === 4 && worldRows()[3].querySelector(
+              "select").classList.contains("invalid"),
+              "Mercury twice refused");
+        document.getElementById("write-slot").click();
+        check(!st.disk.read("uqmsave.2"), "written with a world twice");
+        setc(worldRows()[3].querySelector("input[type=number]"), "5");
+        setc(worldRows()[3].querySelectorAll("input[type=text]")[2], "6");
         document.getElementById("write-slot").click();
 
         /* the disk holds what was typed */
@@ -143,6 +175,11 @@ function test() {
               F.getPath(g, "escort_crew[1]") === (30 | (16 & 8) << 4 |
               (16 & 16) << 2), "the Spathi escort");
         check(F.getPath(g, "fleet[6].allied_state") === 1, "Spathi allied");
+        check(JSON.stringify(s.worlds.map(function (w) {
+            return [w.planet, w.orbit].concat(w.m);
+        })) === JSON.stringify([[1, 1, 0xFFFF, 0, 0], [4, 1, 0x100, 0, 0],
+            [9, 1, 0, 1, 0], [5, 1, 1, 0, 6]]), "the worlds: " +
+            JSON.stringify(s.worlds));
         var ix = F.parseIndex(st.disk.read("uqmsaves"));
         check(ix.ok && ix.recs[2].used === 1 && ix.recs[2].ru === 77777 &&
               ix.recs[2].where === 2 && ix.recs[2].name === "Sol",

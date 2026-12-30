@@ -6,18 +6,24 @@
  *
  *  "uqmsave.N" (N = 0..5), a PRG file: the load address (2 bytes), the
  *  header (8: "US", the version, the program to go on in, the stored
- *  block's size, its Fletcher-16 sum), the game block (2329 bytes,
- *  cc65's layout: little-endian, no padding) packed: a zero run as 0
- *  and its length, other bytes as they are (or as it is, if that is
- *  not smaller).  "uqmsaves", the slot list: the load address, "UI",
- *  the version, 6 records of 32 bytes (used, the date, where, the RU,
- *  the star's name).
+ *  block's size, its Fletcher-16 sum), the game block (layout.js's
+ *  size, cc65's layout: little-endian, no padding) packed: a zero run
+ *  as 0 and its length, other bytes as they are (or as it is, if that
+ *  is not smaller); then the worlds' list (game/worlds64.h): its size
+ *  and its sum (2 words), the worlds the lander took nodes on, the
+ *  oldest first, each the star's, planet's and orbit's key (2 bytes),
+ *  which masks follow (1) and each mask (4).  The whole file at most
+ *  layout.js's format.file_max bytes.  "uqmsaves", the slot list: the
+ *  load address, "UI", the version, 6 records of 32 bytes (used, the
+ *  date, where, the RU, the star's name).
  */
 
 var SaveFmt = (function (L) {
     "use strict";
 
-    var SV_HDR = 8, SV_VERSION = 3, SV_SLOTS = 6, SV_REC = 32,
+    var SV_HDR = 8, SV_VERSION = L.format.version, SV_SLOTS = 6, SV_REC = 32,
+        LIST_HDR = L.format.list_hdr, FILE_MAX = L.format.file_max,
+        WL_SCANS = L.format.wl_scans, WL_RAM = L.format.wl_ram,
         SV_INDEX_HDR = 3, SV_NAME_LEN = 22, NAME_SIZE = 16,
         GAME = L.size, SV_INDEX = 2 + SV_INDEX_HDR + SV_SLOTS * SV_REC;
     var PRG_HYPER = 3, PRG_SOLARSYS = 4, PRG_ORBIT = 5, PRG_COMM = 6;
@@ -109,16 +115,95 @@ var SaveFmt = (function (L) {
         return 0;
     }
 
+    /* --- the worlds' list (game/worlds64.h) -------------------------- */
+
+    /* a world's key: star 1..511, planet 1..16, orbit 1..8 (1 the
+     * planet, 2.. its moons) */
+    function wlKey(w) {
+        return [w.star & 0xFF, w.star >> 8 & 1 | w.planet - 1 << 1 |
+                w.orbit - 1 << 5];
+    }
+
+    /* the list's bytes (wl_check: whole entries, byte 2 only its mask
+     * bits and not 0, no mask 0), as worlds [{star, planet, orbit, m:
+     * [minerals, energy, life]}], or null */
+    function wlDecode(p) {
+        var out = [], i = 0, j, b, w;
+        while (i < p.length) {
+            if (p.length - i < 3 || !p[i + 2] || p[i + 2] & ~7)
+                return null;
+            w = {star: p[i] | (p[i + 1] & 1) << 8,
+                 planet: (p[i + 1] >> 1 & 15) + 1, orbit: (p[i + 1] >> 5) + 1,
+                 m: [0, 0, 0]};
+            b = p[i + 2];
+            i += 3;
+            for (j = 0; j < WL_SCANS; j++)
+                if (b >> j & 1) {
+                    if (p.length - i < 4)
+                        return null;
+                    w.m[j] = (p[i] | p[i + 1] << 8 | p[i + 2] << 16 |
+                              p[i + 3] << 24) >>> 0;
+                    if (!w.m[j])
+                        return null;
+                    i += 4;
+                }
+            out.push(w);
+        }
+        return out;
+    }
+
+    /* worlds to the list's bytes (wl_make: a world with no mask has no
+     * entry) */
+    function wlEncode(worlds) {
+        var out = [];
+        worlds.forEach(function (w) {
+            var k = wlKey(w), b = 0, j, v;
+            for (j = 0; j < WL_SCANS; j++)
+                if (w.m[j])
+                    b |= 1 << j;
+            if (!b)
+                return;
+            out.push(k[0], k[1], b);
+            for (j = 0; j < WL_SCANS; j++)
+                if ((v = w.m[j] >>> 0) !== 0)
+                    out.push(v & 0xFF, v >>> 8 & 0xFF, v >>> 16 & 0xFF,
+                             v >>> 24);
+        });
+        return new Uint8Array(out);
+    }
+
+    function wlSize(w) {
+        return 3 + 4 * w.m.filter(function (v) { return v; }).length;
+    }
+
+    /* how many of the newest worlds a load puts in the RAM's list
+     * (wl_tail: WL_RAM bytes) */
+    function wlInRam(worlds) {
+        var n = 0, b = 0, i, s;
+        for (i = worlds.length - 1; i >= 0; i--) {
+            s = wlSize(worlds[i]);
+            if (s === 3)
+                continue;
+            if (b + s > WL_RAM)
+                break;
+            b += s;
+            n++;
+        }
+        return n;
+    }
+
     /* a "uqmsave.N" file read (sv_load): {load, version, prg, stored,
-     * sum, game (null if it does not unpack), status (0: good)} */
+     * sum, game (null if it does not unpack), worlds (null if its list
+     * does not read), status (0: good)} */
     function parseSave(f) {
-        var h = f.subarray(2, 2 + SV_HDR), n, r = {};
+        var h = f.subarray(2, 2 + SV_HDR), n, r = {}, t, ln, l;
         r.load = word(f, 0);
         r.version = h[2];
         r.prg = h[3];
         r.stored = n = word(h, 4);
         r.sum = word(h, 6);
         r.game = null;
+        r.worlds = null;
         if (f.length < 2 + SV_HDR || h[0] !== 0x55 || h[1] !== 0x53)
             r.status = 1;
         else if (h[2] !== SV_VERSION || n > GAME)
@@ -126,15 +211,35 @@ var SaveFmt = (function (L) {
         else if (f.length < 2 + SV_HDR + n ||
                  !(r.game = zunpack(f.subarray(2 + SV_HDR, 2 + SV_HDR + n))))
             r.status = 3;
-        else
-            r.status = check(h, r.game);
+        else if ((r.status = check(h, r.game)) === 0) {
+            /* sv_list: its size within the room, its sum, its entries */
+            t = 2 + SV_HDR + n;
+            ln = f.length >= t + LIST_HDR ? word(f, t) : -1;
+            l = f.subarray(t + LIST_HDR, t + LIST_HDR + ln);
+            if (ln < 0 || ln > FILE_MAX - (2 + SV_HDR + LIST_HDR) - n ||
+                    l.length !== ln || sum(l) !== word(f, t + 2) ||
+                    !(r.worlds = wlDecode(l)))
+                r.status = 3;
+        }
         return r;
     }
 
-    /* the file of a block, to go on in prg (sv_header after sv_zpack) */
-    function buildSave(game, prg, load) {
-        var p = zpack(game), f = new Uint8Array(2 + SV_HDR + p.length),
-            s = sum(game);
+    /* the file of a block and its worlds, to go on in prg (sv_header
+     * after sv_zpack, sv_list_header); an Error if it would be over
+     * FILE_MAX bytes */
+    function buildSave(game, prg, load, worlds) {
+        var p = zpack(game), l = wlEncode(worlds || []),
+            f = new Uint8Array(2 + SV_HDR + p.length + LIST_HDR + l.length),
+            s = sum(game), ls = sum(l), t = 2 + SV_HDR + p.length;
+        if (f.length > FILE_MAX)
+            throw new Error("the worlds' list is " + l.length + " bytes: " +
+                            "the file would be " + f.length + " bytes, " +
+                            FILE_MAX + " at most");
+        f[t] = l.length & 0xFF;
+        f[t + 1] = l.length >> 8;
+        f[t + 2] = ls & 0xFF;
+        f[t + 3] = ls >> 8;
+        f.set(l, t + LIST_HDR);
         load = load === undefined ? 0xE000 : load;
         f[0] = load & 0xFF;
         f[1] = load >> 8;
@@ -406,6 +511,9 @@ var SaveFmt = (function (L) {
         getPath: getPath, setPath: setPath, getText: getText,
         setText: setText, getFlag: getFlag, setFlag: setFlag, flag: flag,
         elemSize: elemSize, STRUCT: STRUCT, dump: dump,
+        wlKey: wlKey, wlDecode: wlDecode, wlEncode: wlEncode,
+        wlSize: wlSize, wlInRam: wlInRam, FILE_MAX: FILE_MAX,
+        WL_RAM: WL_RAM, LIST_HDR: LIST_HDR,
         saveName: function (slot) { return "uqmsave." + slot; },
         INDEX_NAME: "uqmsaves"
     };

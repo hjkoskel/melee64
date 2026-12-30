@@ -30,6 +30,7 @@
 #include <string.h>
 
 #include "game/save64.h"
+#include "game/worlds64.h"
 #include "game/res64.h"
 #include "game/hyper64.h"
 #include "data/fleet64.h"
@@ -56,8 +57,32 @@ static void fail (const char *what, long i)
 
 static uqm_game g1, g2;
 static ph_u8 a[SV_GAME_SIZE], b[SV_GAME_SIZE], h[SV_HDR];
-static ph_u8 file[2 + SV_FILE];
-static ph_u16 packed_max;
+static ph_u8 file[2 + SV_FILE_MAX + WL_GROW];
+static ph_u16 packed_max, lists;
+
+/* a worlds' list of random entries (game/worlds64.h), at most room
+ * bytes */
+static ph_u16 rand_list (ph_u8 *l, ph_u16 room)
+{
+    ph_u16 n = 0, want = (ph_u16) (rnd () % (room + 1u));
+    ph_u8 k[2], e[WL_ENTRY], s;
+    ph_u32 m[WL_SCANS];
+    int j;
+
+    for (;;)
+    {
+        wl_key (k, (ph_u16) (1 + rnd () % 502), (ph_u8) (1 + rnd () % 16),
+                (ph_u8) (1 + rnd () % 8));
+        for (j = 0; j < WL_SCANS; ++j)
+            m[j] = rnd () % 3 ? 0 : (rnd () | 1) << (rnd () % 32);
+        if ((s = wl_make (e, k, m)) == 0)
+            continue;
+        if (n + s > want)
+            return n;
+        memcpy (l + n, e, s);
+        n = (ph_u16) (n + s);
+    }
+}
 
 /* the block packed and unpacked: the same; the file read (sv_load) the
  * same; its stored size */
@@ -71,9 +96,40 @@ static ph_u16 pack_trip (const ph_u8 *blk, ph_u8 prg, long i)
     if (!sv_zunpack (file + SV_HDR, n, c) || memcmp (blk, c, SV_GAME_SIZE))
         fail ("packed and unpacked: other bytes", i);
     sv_header (file, prg, blk, n);
-    memset (c, 0xA5, sizeof c);
-    if (sv_load (file, c) != SV_OK || memcmp (blk, c, SV_GAME_SIZE))
-        fail ("sv_load: not the game", i);
+    /* the worlds' list after it: none, or random ones */
+    {
+        static ph_u8 l[SV_FILE_MAX];
+        ph_u8 *t = file + SV_HDR + n, *got;
+        ph_u16 ln = rnd () % 4 ? rand_list (l, SV_LIST_ROOM (n)) : 0, k;
+
+        memcpy (t + SV_LIST_HDR, l, ln);
+        sv_list_header (t, l, ln);
+        if (!wl_check (l, ln))
+            fail ("wl_check: a good list refused", i);
+        memset (c, 0xA5, sizeof c);
+        if (sv_load (file, c) != SV_OK || memcmp (blk, c, SV_GAME_SIZE))
+            fail ("sv_load: not the game", i);
+        got = sv_list (file, &k);
+        if (!got || k != ln || memcmp (got, l, ln))
+            fail ("sv_list: not the list", i);
+        lists += ln != 0;
+        if (ln)
+        {
+            /* a byte of the list changed: refused */
+            k = (ph_u16) (rnd () % ln);
+            t[SV_LIST_HDR + k] ^= (ph_u8) (1 << (rnd () & 7));
+            if (sv_load (file, c) == SV_OK)
+                fail ("a damaged list taken", i);
+            memcpy (t + SV_LIST_HDR, l, ln);
+        }
+        /* its size over the room */
+        k = (ph_u16) (SV_LIST_ROOM (n) + 1);
+        t[0] = (ph_u8) k;
+        t[1] = (ph_u8) (k >> 8);
+        if (sv_load (file, c) == SV_OK)
+            fail ("a list over the room taken", i);
+        sv_list_header (t, l, ln);
+    }
     if (n < SV_GAME_SIZE && n > 0)
     {
         /* one stored byte changed: refused */
@@ -141,6 +197,33 @@ static void pack_edges (void)
     }
     if (sv_zunpack (file + SV_HDR, 40, blk))
         fail ("runs past the block taken", -8);
+}
+
+/* lists not well formed: refused (wl_check) */
+static void list_edges (void)
+{
+    static const ph_u8 good[] = { 1, 0, 1, 1, 0, 0, 0,
+                                  2, 0x22, 6, 0, 1, 0, 0, 0, 0, 0, 8 };
+    ph_u8 l[sizeof good];
+    ph_u16 n;
+
+    if (!wl_check (good, sizeof good) || !wl_check (good, 0))
+        fail ("wl_check: a good list refused", -10);
+    for (n = 1; n < sizeof good; ++n)
+        if (n != 7 && wl_check (good, n))
+            fail ("wl_check: a cut list taken", -11);
+    memcpy (l, good, sizeof l);
+    l[2] = 0;                       /* no mask */
+    if (wl_check (l, 3) || wl_check (l, sizeof l))
+        fail ("wl_check: an entry with no mask taken", -12);
+    memcpy (l, good, sizeof l);
+    l[2] = 0x09;                    /* another bit */
+    if (wl_check (l, sizeof l))
+        fail ("wl_check: byte 2's other bits taken", -13);
+    memcpy (l, good, sizeof l);
+    l[3] = 0;                       /* a mask of 0 */
+    if (wl_check (l, sizeof l))
+        fail ("wl_check: a mask of 0 taken", -14);
 }
 
 /* g1 to the format and back: the same; its header checked */
@@ -221,9 +304,12 @@ static int fuzz (long n)
             fail ("the record's star", n + i);
     }
     pack_edges ();
+    list_edges ();
     printf ("test_save: %ld fuzzed games, 40 real ones (packed: at most %u"
-            " bytes, %u blocks), %d failures\n", n, (unsigned) packed_max,
-            (unsigned) ((2 + SV_HDR + packed_max + 253) / 254), bad);
+            " bytes, %u blocks), %u with worlds; %d failures\n", n,
+            (unsigned) packed_max,
+            (unsigned) ((2 + SV_HDR + SV_LIST_HDR + packed_max + 253) / 254),
+            (unsigned) lists, bad);
     return bad != 0;
 }
 
@@ -307,6 +393,36 @@ static void scenario_hyper (void)
     }
 }
 
+/* the scenario's worlds' list (game/worlds64.h), the oldest first */
+static ph_u8 sc_list[SV_FILE_MAX];
+static ph_u16 sc_n;
+
+/* the lander's nodes taken on a world: one more in the list */
+static void land (ph_u16 star, ph_u8 planet, ph_u8 orbit, ph_u32 minerals,
+        ph_u32 energy, ph_u32 life)
+{
+    ph_u8 k[2];
+    ph_u32 m[WL_SCANS];
+
+    m[0] = minerals;
+    m[1] = energy;
+    m[2] = life;
+    wl_key (k, star, planet, orbit);
+    sc_n = (ph_u16) (sc_n + wl_make (sc_list + sc_n, k, m));
+}
+
+/* twenty worlds landed on, more than the RAM's list keeps (a load puts
+ * the newest in it: tools/vicesave.py) */
+static void hyper_worlds (void)
+{
+    ph_u16 i;
+
+    for (i = 0; i < 20; ++i)
+        land ((ph_u16) (1 + i * 25), (ph_u8) (1 + i % 7), (ph_u8) (1 + i % 3),
+                (ph_u32) 0x11 << (i % 8), i % 5 ? 0 : 1uL << i,
+                i % 3 ? 0 : 3uL << (31 - i));
+}
+
 /* the Sa-Matra's system (tools/vicesam.py), the Chmmr's bomb aboard:
  * its fifth planet, whose moon it is (sysspec64.c sam_moons) */
 static void scenario_samatra (void)
@@ -338,6 +454,12 @@ static void scenario_sol (void)
     g_uqm.activity = IN_INTERPLANETARY;
     g_uqm.ip_planet = 0;
     g_uqm.in_orbit = 0;
+    /* worlds landed on: Mercury's minerals, the Moon's (Earth's second
+     * moon, after the starbase), Mars's, Pluto's energy node */
+    land (g_uqm.cur_star, 1, 1, 0x0000002DuL, 0, 0);
+    land (g_uqm.cur_star, 3, 3, 0x00000011uL, 0, 0);
+    land (g_uqm.cur_star, 4, 1, 0x00000100uL, 0, 0);
+    land (g_uqm.cur_star, 9, 1, 0, 1, 0);
 }
 
 static int write_scenario (const char *what, const char *save,
@@ -358,7 +480,10 @@ static int write_scenario (const char *what, const char *save,
         prg = PRG_ID_SOLARSYS;
     }
     else if (!strcmp (what, "hyper"))
+    {
         scenario_hyper ();
+        hyper_worlds ();
+    }
     else
     {
         fprintf (stderr, "test_save: no scenario %s\n", what);
@@ -369,6 +494,10 @@ static int write_scenario (const char *what, const char *save,
     sv_pack (&g_uqm, a);
     n = sv_zpack (a, file + 2 + SV_HDR);
     sv_header (file + 2, prg, a, n);
+    /* the worlds */
+    memcpy (file + 2 + SV_HDR + n + SV_LIST_HDR, sc_list, sc_n);
+    sv_list_header (file + 2 + SV_HDR + n, sc_list, sc_n);
+    n = (ph_u16) (n + SV_LIST_HDR + sc_n);
     put_file (save, file, (size_t) (2 + SV_HDR + n));
     memset (ix, 0, sizeof ix);
     ix[0] = 0x00;
@@ -388,6 +517,8 @@ static int check_file (const char *path)
     FILE *f = fopen (path, "rb");
     size_t n;
     ph_u8 r;
+    ph_u16 s, ln, worlds = 0, k;
+    const ph_u8 *l;
 
     if (!f)
     {
@@ -396,9 +527,13 @@ static int check_file (const char *path)
     }
     n = fread (file, 1, sizeof file, f);
     fclose (f);
-    if (n > SV_FILE || n < 2 + SV_HDR
-            || n != 2u + SV_HDR + (file[2 + SVH_SIZE]
-                | file[2 + SVH_SIZE + 1] << 8))
+    s = (ph_u16) (file[2 + SVH_SIZE] | file[2 + SVH_SIZE + 1] << 8);
+    ln = 0;
+    if (n >= 2u + SV_HDR + SV_LIST_HDR + s && s <= SV_GAME_SIZE)
+        ln = (ph_u16) (file[2 + SV_HDR + s] | file[3 + SV_HDR + s] << 8);
+    if (n > SV_FILE_MAX || n < 2u + SV_HDR + SV_LIST_HDR + s
+            || s > SV_GAME_SIZE
+            || n != 2u + SV_HDR + SV_LIST_HDR + s + ln)
     {
         printf ("test_save: %s: %lu bytes, not its header's\n", path,
                 (unsigned long) n);
@@ -406,11 +541,15 @@ static int check_file (const char *path)
     }
     r = sv_load (file + 2, a);
     sv_unpack (&g_uqm, a);
+    if (r == SV_OK && (l = sv_list (file + 2, &ln)) != 0)
+        for (k = 0; k < ln; k = (ph_u16) (k + wl_size (l + k)))
+            ++worlds;
     printf ("test_save: %s: %s; %u.%u.%u, program %u, RU %lu, fuel %lu, "
-            "crew %u\n", path, r == SV_OK ? "good" : "BAD",
+            "crew %u, %u worlds\n", path, r == SV_OK ? "good" : "BAD",
             g_uqm.day_index, g_uqm.month_index, g_uqm.year_index,
             file[2 + SVH_PRG], (unsigned long) g_uqm.res_units,
-            (unsigned long) g_uqm.fuel, g_uqm.crew_enlisted);
+            (unsigned long) g_uqm.fuel, g_uqm.crew_enlisted,
+            (unsigned) worlds);
     return r != SV_OK;
 }
 

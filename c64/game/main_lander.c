@@ -35,6 +35,7 @@
 
 #include "game/res64.h"
 #include "game/gstate64.h"
+#include "game/worlds64.h"
 #include "game/lander64.h"
 #include "game/lnddraw64.h"
 #include "game/topo64.h"
@@ -417,22 +418,17 @@ to_orbit (void)
     res_switch ();
 }
 
-/* the nodes taken into g_uqm's record (a new world's: its own) */
+/* the nodes taken, the ones before with them, into the worlds' list
+ * (PutPlanetInfo: game/worlds64.h) */
 static void
 keep_taken (void)
 {
-    ph_u8 i;
+    ph_u8 i, k[2];
 
-    if (g_uqm.taken_star != ho_star || g_uqm.taken_planet != ho_planet
-            || g_uqm.taken_orbit != ho_orbit)
-    {
-        g_uqm.taken_star = ho_star;
-        g_uqm.taken_planet = ho_planet;
-        g_uqm.taken_orbit = ho_orbit;
-        memset (g_uqm.taken, 0, sizeof g_uqm.taken);
-    }
     for (i = 0; i < NUM_SCAN_TYPES; ++i)
-        g_uqm.taken[i] |= ho_taken[i] | lnd.taken[i];
+        ho_taken[i] |= lnd.taken[i];
+    wl_key (k, ho_star, ho_planet, ho_orbit);
+    wl_put (k, ho_taken);
 }
 
 int
@@ -458,6 +454,7 @@ main (void)
     while (disk_load (nm_ho, 0) != 0)
         ;
     memset (&g_uqm, 0, sizeof g_uqm);
+    WL_CLEAR ();
     memcpy (&g_uqm.seed, h + 1, 4);
     memcpy (&g_uqm.crew_enlisted, (const ph_u8 *) (h + 1) + 4, 2);
     g_uqm.landers = 1;

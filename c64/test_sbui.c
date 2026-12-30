@@ -19,6 +19,7 @@
 #include "game/sb64.h"
 #include "game/ship64.h"
 #include "game/save64.h"
+#include "game/worlds64.h"
 #include "game/res64.h"
 #include "game/input64.h"
 #include "data/plan64.h"
@@ -47,14 +48,14 @@ static ph_u8 answer;
 typedef struct
 {
     char name[17];
-    ph_u8 data[SV_FILE];
+    ph_u8 data[SV_FILE_MAX];
     ph_u16 len;
 } host_file;
 static host_file disks[2][FILES];
 static host_file *disk = disks[0];
 static host_file *const sv = disks[1];
 static int wrong, inserts;
-ph_u8 sb_host_buf[SV_FILE];
+ph_u8 sb_host_buf[SV_FILE_MAX + WL_GROW];
 
 static int find_on (const host_file *d, const char *name)
 {
@@ -75,6 +76,14 @@ static int find (const char *name)
 static int sfind (const char *name)
 {
     return find_on (sv, name);
+}
+
+static const char *save_name_of (int slot)
+{
+    static char s[] = "uqmsave.0";
+
+    s[8] = (char) ('0' + slot);
+    return s;
 }
 
 /* (which: 0 the game's disk, 1 the save disk, 2 disk 2: the drive left
@@ -118,7 +127,7 @@ ph_u8 sb_host_write (const char *name, const ph_u8 *p, ph_u16 n)
         return 63;                  /* file exists */
     for (i = 0; i < FILES && disk[i].len; ++i)
         ;
-    if (i == FILES || n > SV_FILE)
+    if (i == FILES || n > SV_FILE_MAX)
         return 72;                  /* disk full */
     strcpy (disk[i].name, name);
     memcpy (disk[i].data, p, n);
@@ -201,7 +210,7 @@ ph_u8 comm_keys (void)
 
     if (++calls > 200000L)
     {
-        printf ("test_sbui: the screen never left\n");
+        printf ("test_sbui: the screen never left\n%s\n", getenv ("SBUI_TRACE") ? printed : "");
         exit (1);
     }
     up = !up;
@@ -257,6 +266,8 @@ static void check (int ok, const char *what)
 
 static void run (ph_u8 what, const char *keys)
 {
+    if (getenv ("SBUI_TRACE"))
+        printf ("run %u %s\n", (unsigned) what, keys);
     script = keys;
     calls = 0;
     memset (sb_host_text, 0, sizeof sb_host_text);
@@ -264,6 +275,8 @@ static void run (ph_u8 what, const char *keys)
     n_printed = 0;
     printed[0] = 0;
     answer = what >= SB_RUN_MENU ? menu_run (what) : sb_run (what);
+    if (getenv ("SBUI_TRACE"))
+        printf ("  -> %u: %s\n", (unsigned) answer, printed);
     check (*script == 0, "the script not used up");
 }
 
@@ -339,7 +352,7 @@ static void ship_menu_checks (void)
     flight_game ();
     run (SB_RUN_MENU, "DDDFFDFFFB");
     check (sfind ("uqmsave.1") >= 0 && sv[sfind ("uqmsave.1")].len < SV_FILE
-            && sv[sfind ("uqmsave.1")].len > 2 + SV_HDR,
+            && sv[sfind ("uqmsave.1")].len > 2 + SV_HDR + SV_LIST_HDR,
             "no saved game on the save disk (packed: smaller)");
     check (sfind ("uqmsaves") >= 0, "no slot list");
     check (find_on (disks[0], "uqmsave.1") < 0, "saved on the game's disk");
@@ -445,6 +458,288 @@ static void ship_menu_checks (void)
            "a long name not cut at 15");
 }
 
+/* --- the worlds' list (game/worlds64.h) ---------------------------------
+
+ * Random landings, saves and loads against a model of its own: a list
+ * is worlds (key, masks) in order, the oldest first; the RAM's keeps
+ * the newest that fit in WL_RAM bytes, a save writes the list of the
+ * save the game came from (if the disk has it: that slot, that sum)
+ * without the RAM's worlds, then the RAM's with the saved masks ORed
+ * in, the oldest dropped to fit; a load puts its newest in the RAM. */
+
+typedef struct { ph_u8 k[2]; ph_u32 m[WL_SCANS]; } tw_world;
+#define TW_MAX 1200
+typedef struct { int n; tw_world w[TW_MAX]; } tw_list;
+static tw_list tw_ram, tw_slot[SV_SLOTS], tw_tmp;
+static int tw_src, tw_used[SV_SLOTS], tw_dropped;
+static ph_u32 tw_seed = 1;
+
+static ph_u32 tw_rnd (void)
+{
+    tw_seed = tw_seed * 1103515245u + 12345u;
+    return (tw_seed >> 8) & 0xFFFFFF;
+}
+
+static int tw_size (const tw_world *w)
+{
+    int i, s = 3;
+
+    for (i = 0; i < WL_SCANS; ++i)
+        s += w->m[i] ? 4 : 0;
+    return s;
+}
+
+static int tw_bytes (const tw_list *l, int from)
+{
+    int s = 0;
+
+    for (; from < l->n; ++from)
+        s += tw_size (&l->w[from]);
+    return s;
+}
+
+static int tw_find (const tw_list *l, const ph_u8 *k)
+{
+    int i;
+
+    for (i = 0; i < l->n; ++i)
+        if (l->w[i].k[0] == k[0] && l->w[i].k[1] == k[1])
+            return i;
+    return -1;
+}
+
+static void tw_remove (tw_list *l, int i)
+{
+    memmove (&l->w[i], &l->w[i + 1], (size_t) (l->n - i - 1) * sizeof *l->w);
+    --l->n;
+}
+
+/* the newest that fit in room bytes */
+static void tw_fit (tw_list *l, int room)
+{
+    while (tw_bytes (l, 0) > room)
+        tw_remove (l, 0);
+}
+
+static void tw_bytes_of (const tw_list *l, ph_u8 *out, ph_u16 *n)
+{
+    int i, j;
+    ph_u8 *p = out;
+
+    for (i = 0; i < l->n; ++i)
+    {
+        *p++ = l->w[i].k[0];
+        *p++ = l->w[i].k[1];
+        *p = 0;
+        for (j = 0; j < WL_SCANS; ++j)
+            if (l->w[i].m[j])
+                *p |= (ph_u8) (1 << j);
+        ++p;
+        for (j = 0; j < WL_SCANS; ++j)
+            if (l->w[i].m[j])
+            {
+                p[0] = (ph_u8) l->w[i].m[j];
+                p[1] = (ph_u8) (l->w[i].m[j] >> 8);
+                p[2] = (ph_u8) (l->w[i].m[j] >> 16);
+                p[3] = (ph_u8) (l->w[i].m[j] >> 24);
+                p += 4;
+            }
+    }
+    *n = (ph_u16) (p - out);
+}
+
+/* the RAM's list as the model's */
+static void tw_check_ram (const char *what)
+{
+    static ph_u8 b[TW_MAX * WL_ENTRY];
+    ph_u16 n;
+
+    tw_bytes_of (&tw_ram, b, &n);
+    if (n != g_wl.used || memcmp (b, g_wl.list, n))
+    {
+        printf ("worlds: the RAM's list (%u bytes, the model's %u): %s\n",
+                (unsigned) g_wl.used, (unsigned) n, what);
+        check (0, what);
+    }
+}
+
+/* a landing: the world's masks from the list (ORBIT), some nodes more
+ * (LANDER), as main_lander.c keep_taken does */
+static void tw_land (ph_u16 star, ph_u8 planet, ph_u8 orbit)
+{
+    ph_u8 k[2];
+    ph_u32 m[WL_SCANS];
+    int i, j;
+    tw_world w;
+
+    wl_key (k, star, planet, orbit);
+    wl_get (k, m);
+    i = tw_find (&tw_ram, k);
+    for (j = 0; j < WL_SCANS; ++j)
+    {
+        check (m[j] == (i < 0 ? 0 : tw_ram.w[i].m[j]), "wl_get");
+        if (tw_rnd () % 3 == 0)
+            m[j] |= (ph_u32) 1 << (tw_rnd () % 32);
+    }
+    wl_put (k, m);
+    memcpy (w.k, k, 2);
+    memcpy (w.m, m, sizeof m);
+    if (tw_size (&w) == 3)
+        return;                     /* (nothing taken: no entry) */
+    if (i >= 0)
+        tw_remove (&tw_ram, i);
+    tw_ram.w[tw_ram.n++] = w;
+    tw_fit (&tw_ram, WL_RAM);
+}
+
+static void tw_keys (char *s, const char *a, int downs, const char *b)
+{
+    strcpy (s, a);
+    while (downs-- > 0)
+        strcat (s, "D");
+    strcat (s, b);
+}
+
+static void tw_save (int slot)
+{
+    char keys[40];
+    int i, j, f;
+    ph_u8 *l;
+    ph_u16 n, packed;
+    static ph_u8 b[TW_MAX * WL_ENTRY];
+    host_file *h;
+
+    /* the model: the source's list (none if it is not on the disk) */
+    if (tw_src >= 0)
+        tw_tmp = tw_slot[tw_src];
+    else
+        tw_tmp.n = 0;
+    for (i = 0; i < tw_ram.n; ++i)
+        if ((f = tw_find (&tw_tmp, tw_ram.w[i].k)) >= 0)
+            tw_remove (&tw_tmp, f);
+    for (i = 0; i < tw_ram.n; ++i)
+    {
+        tw_world w = tw_ram.w[i];
+
+        if (tw_src >= 0 && (f = tw_find (&tw_slot[tw_src], w.k)) >= 0)
+            for (j = 0; j < WL_SCANS; ++j)
+                w.m[j] |= tw_slot[tw_src].w[f].m[j];
+        tw_tmp.w[tw_tmp.n++] = w;
+    }
+    tw_keys (keys, "DDDFF", slot, "FFFB");
+    run (SB_RUN_MENU, keys);
+    check (strstr (printed, "Game saved|") != 0, "worlds: not saved");
+    h = &sv[sfind (save_name_of (slot))];
+    packed = (ph_u16) (h->data[2 + SVH_SIZE] | h->data[2 + SVH_SIZE + 1] << 8);
+    i = tw_tmp.n;
+    tw_fit (&tw_tmp, SV_LIST_ROOM (packed));
+    tw_dropped += i - tw_tmp.n;
+    tw_slot[slot] = tw_tmp;
+    tw_used[slot] = 1;
+    tw_src = slot;
+    l = sv_list (h->data + 2, &n);
+    tw_bytes_of (&tw_tmp, b, &n);
+    check (l != 0 && h->len == 2 + SV_HDR + packed + SV_LIST_HDR + n
+            && h->len <= SV_FILE_MAX, "worlds: the saved list's size");
+    check (l && !memcmp (l, b, n), "worlds: the saved list");
+    check (g_wl.src == slot && g_wl.src_sum == (ph_u16) (h->data[2 + SVH_SUM]
+            | h->data[2 + SVH_SUM + 1] << 8), "worlds: the source");
+    tw_check_ram ("worlds: the RAM's list after a save");
+}
+
+static void tw_load (int slot)
+{
+    char keys[40];
+    int first;
+
+    for (first = 0; !tw_used[first]; ++first)
+        ;
+    tw_keys (keys, "DDDDFF", slot - first, "FF");
+    run (SB_RUN_MENU, keys);
+    check (answer == SBR_LOADED, "worlds: not loaded");
+    tw_ram = tw_slot[slot];
+    tw_fit (&tw_ram, WL_RAM);
+    tw_src = slot;
+    tw_check_ram ("worlds: the RAM's list after a load");
+}
+
+static void worlds_checks (void)
+{
+    int round, i, s, saves = 0, loads = 0, lost = 0, most = 0;
+    ph_u16 star;
+
+    fresh_disks ();
+    flight_game ();
+    check (g_wl.used == 0 && g_wl.src == WL_NO_SRC, "worlds: a new game's");
+    tw_ram.n = 0;
+    tw_src = -1;
+    memset (tw_used, 0, sizeof tw_used);
+    for (round = 0; round < 300; ++round)
+    {
+        /* landings: new worlds, some old ones again */
+        for (i = (int) (tw_rnd () % 30); i > 0; --i)
+        {
+            const tw_world *w = 0;
+
+            s = (int) (tw_rnd () % 4);
+            if (s == 0 && tw_ram.n)
+                w = &tw_ram.w[tw_rnd () % (ph_u32) tw_ram.n];
+            else if (s == 1 && tw_src >= 0 && tw_slot[tw_src].n)
+                w = &tw_slot[tw_src].w[tw_rnd ()
+                        % (ph_u32) tw_slot[tw_src].n];
+            if (w)
+                tw_land ((ph_u16) (w->k[0] | (w->k[1] & 1) << 8),
+                        (ph_u8) (((w->k[1] >> 1) & 15) + 1),
+                        (ph_u8) ((w->k[1] >> 5) + 1));
+            else
+            {
+                star = (ph_u16) (1 + tw_rnd () % 502);
+                tw_land (star, (ph_u8) (1 + tw_rnd () % 16),
+                        (ph_u8) (1 + tw_rnd () % 5));
+            }
+        }
+        tw_check_ram ("worlds: the RAM's list after landings");
+        if (tw_rnd () % 60 == 0 && tw_src >= 0)
+        {
+            /* the save disk another one: its source not found */
+            g_wl.src_sum ^= 1;
+            tw_src = -1;
+            ++lost;
+        }
+        s = (int) (tw_rnd () % 3);
+        tw_save (s);
+        ++saves;
+        if (tw_slot[s].n > most)
+            most = tw_slot[s].n;
+        if (tw_rnd () % 4 == 0)
+        {
+            for (s = (int) (tw_rnd () % SV_SLOTS); !tw_used[s];
+                    s = (s + 1) % SV_SLOTS)
+                ;
+            tw_load (s);
+            ++loads;
+        }
+    }
+    printf ("worlds: %d saves, %d loads, %d sources lost; %d worlds in a "
+            "save at most, %d dropped (full)\n", saves, loads, lost, most,
+            tw_dropped);
+    check (most > 300 && tw_dropped > 0, "worlds: the saves never filled up");
+
+    /* a damaged list refused */
+    for (s = 0; !tw_used[s]; ++s)
+        ;
+    {
+        host_file *h = &sv[sfind (save_name_of (s))];
+
+        h->data[h->len - 1] ^= 0x10;
+        g_uqm.res_units = 1;
+        run (SB_RUN_MENU, "DDDDFFFFFB");
+        check (answer == SBR_BACK && g_uqm.res_units == 1
+                && strstr (printed, "The saved game is damaged|") != 0,
+                "worlds: a damaged list loaded");
+    }
+}
+
 int main (void)
 {
     setvbuf (stdout, 0, _IONBF, 0);
@@ -529,6 +824,7 @@ int main (void)
             "not the text screen after the menu");
 
     ship_menu_checks ();
+    worlds_checks ();
 
     printf ("test_sbui: %s\n", bad ? "FAILED" : "all screens behaved");
     return bad ? 1 : 0;

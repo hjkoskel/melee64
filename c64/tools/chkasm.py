@@ -146,6 +146,7 @@ TABLE = {
     "TAIL_OFF": "RACE_TAIL_OFFSET",
     # the resident block (res64.h): res_c64.s and boot_c64.s
     "RES_BASE": "RES_BASE", "RES_STATE": "RES_STATE", "RES_END": "RES_END",
+    "RES_LOW": "RES_LOW",              # (UQM64's; MELEE64's is RES_BASE)
     "RS_DEVICE": "offsetof (res_state, device)",
     "RS_NEXT": "offsetof (res_state, next)",
     "RS_PREV": "offsetof (res_state, prev)",

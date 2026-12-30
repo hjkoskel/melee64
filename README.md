@@ -83,7 +83,9 @@ which is the same as
   D81 works too (VICE can create one in its attach dialog); the game
   disk is refused. Rebuilding the game disks leaves the save disk alone,
   so saved games survive a new build (a newer build may refuse a save
-  from an older version).
+  from an older version). A save remembers the nodes the lander took
+  on every world; between saves the game remembers the newest worlds
+  only (about 8 to 17), so save now and then on a long trip.
 - **The save disk editor** (`c64/savedit/index.html`, open it in a
   browser) reads and writes save disks: every value of a saved game,
   the story flags as checkboxes, with short explanations. It is a

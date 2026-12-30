@@ -26,6 +26,13 @@ key M (its kb_scan patched to answer it).
      header checked by test_save --check), the slot list has it; the
      game's disk has no saved game.
 
+The worlds' list (game/worlds64.h): slot 0 has twenty worlds; the load
+puts the newest that fit in the RAM's list (RES_WORLDS), slot 0 its
+source; before the save the RAM's list is changed as landings would
+(a world taken again, with fewer bits than the save has; a new one), so
+uqmsave.1's list must be slot 0's merged with it (a model of
+wl_merge's here), and the RAM's source slot 1 after it.
+
 usage: tools/vicesave.py GAME_D81 COMM_LBL HYPER_LBL [SHOT.png]
 (run from c64/)
 """
@@ -40,7 +47,20 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vicecamp as vc                # noqa: E402  (its monitor helpers)
 
 RES_STATE, RES_GAME, RES_SWITCH = vc.RES_STATE, vc.RES_GAME, vc.RES_SWITCH
-SV_HDR, SV_GAME = 8, 2329
+
+
+def cdefine(path, name):
+    for line in open(path):
+        p = line.split()
+        if len(p) >= 3 and p[0] == "#define" and p[1] == name:
+            return int(p[2].rstrip("u"), 0)
+    sys.exit("vicesave: no %s in %s" % (name, path))
+
+
+SV_HDR, SV_GAME = 8, cdefine("game/save64.h", "SV_GAME_SIZE")
+SV_LIST_HDR = cdefine("game/save64.h", "SV_LIST_HDR")
+RES_WORLDS = cdefine("game/res64.h", "RES_WORLDS")
+WL_RAM = cdefine("game/worlds64.h", "WL_RAM")
 IN_UP, IN_DOWN, IN_FIRE, IN_BACK = 0x01, 0x02, 0x10, 0x20
 K_M = 36
 PORTAL_COUNTER = 526                # data/state64.h (3 bits)
@@ -69,6 +89,69 @@ def unpack(f):
             out += [0] * b[i + 1]
             i += 2
     return out
+
+
+# --- the worlds' list (game/worlds64.h): [(key, [masks])], the oldest
+# first -------------------------------------------------------------------
+
+def wl_size(w):
+    return 3 + 4 * sum(1 for m in w[1] if m)
+
+
+def wl_decode(b):
+    out, i = [], 0
+    while i < len(b):
+        k, f, i = (b[i], b[i + 1]), b[i + 2], i + 3
+        m = [0, 0, 0]
+        for j in range(3):
+            if f >> j & 1:
+                m[j] = int.from_bytes(bytes(b[i:i + 4]), "little")
+                i += 4
+        out.append((k, m))
+    return out
+
+
+def wl_encode(ws):
+    out = []
+    for k, m in ws:
+        out += [k[0], k[1], sum(1 << j for j in range(3) if m[j])]
+        for v in m:
+            if v:
+                out += list(v.to_bytes(4, "little"))
+    return out
+
+
+def wl_tail(ws, room):
+    """the newest that fit in room bytes"""
+    while sum(wl_size(w) for w in ws) > room:
+        ws = ws[1:]
+    return ws
+
+
+def wl_merge(saved, ram):
+    keys = [k for k, m in ram]
+    out = [w for w in saved if w[0] not in keys]
+    old = dict(saved)
+    for k, m in ram:
+        o = old.get(k, [0, 0, 0])
+        out.append((k, [m[j] | o[j] for j in range(3)]))
+    return out
+
+
+def file_list(f):
+    """a saved game's (its file's bytes) worlds and header sum"""
+    n = f[2 + 4] | f[2 + 5] << 8
+    t = 2 + SV_HDR + n
+    ln = f[t] | f[t + 1] << 8
+    return (wl_decode(list(f[t + SV_LIST_HDR:t + SV_LIST_HDR + ln])),
+            f[2 + 6] | f[2 + 7] << 8)
+
+
+def ram_list(s):
+    """the RAM's: its worlds, the source's slot and sum"""
+    vc.cmd(s, "bank ram")
+    b = vc.mem(s, RES_WORLDS, 4 + WL_RAM)
+    return wl_decode(b[4:4 + b[0]]), b[1], b[2] | b[3] << 8
 
 
 def check(ok, what):
@@ -239,6 +322,7 @@ def main():
                    stdout=subprocess.DEVNULL)
     saves = save_disk(tmp, [(s0, "uqmsave.0"), (ix, "uqmsaves")])
     file0 = unpack(open(s0, "rb").read())
+    list0, sum0 = file_list(open(s0, "rb").read())
 
     vice = subprocess.Popen(
         ["x64sc", "-pal", "-default", "-warp", "+sound", "-drive8type",
@@ -261,11 +345,33 @@ def main():
         check(g == file0, "the loaded game is not the file's")
         check(r[vc.RS_GAME_OK] == 1 and r[vc.RS_PREV] == 6,
               "not a game, from COMM")
+        ram, src, ssum = ram_list(s)
+        print("vicesave: the worlds: %d in the save, the newest %d in the "
+              "RAM (%d bytes), source slot %d sum %04x"
+              % (len(list0), len(ram), len(wl_encode(ram)), src, ssum))
+        check(ram == wl_tail(list0, WL_RAM) and src == 0 and ssum == sum0,
+              "the RAM's worlds after the load")
         vc.cmd(s, "x")
 
-        # 2. the ship's menu: Save Game, slot 1, back
+        # 2. the ship's menu: Save Game, slot 1, back; the RAM's worlds
+        # changed first: its oldest taken again with fewer bits than the
+        # save has (its first mask's lowest bit gone), a new world
         s, r, g1 = menu_from_hyper(hlbl)
         check(g1[vc.UG_COMM] == 0xFD, "not to the ship's menu")
+        ram, src, ssum = ram_list(s)
+        k0, m0 = ram[0]
+        m0 = list(m0)
+        j = min(j for j in range(3) if m0[j])
+        m0[j] &= m0[j] - 1
+        new = ((7, 0x2B), [0, 0x80000001, 0])
+        ram2 = wl_tail(ram[1:] + [(k0, m0), new], WL_RAM)
+        enc = wl_encode(ram2)
+        vc.cmd(s, "bank ram")
+        for i in range(0, len(enc), 32):    # (the monitor's line)
+            vc.poke(s, RES_WORLDS + 4 + i, enc[i:i + 32])
+        vc.poke(s, RES_WORLDS, [len(enc)])
+        check(ram_list(s) == (ram2, src, ssum), "the RAM's worlds poked")
+        want1 = wl_merge(list0, ram2)
         vc.cmd(s, "x")
         s, rows = wait_screen("Flagship")
         print("vicesave: the ship's menu:%s" % "".join(
@@ -286,6 +392,10 @@ def main():
               % (time.time() - t1, r[RS_FAST], diff(g2, g1)))
         check(g2 == g1, "the menu changed the game")
         check(r[RS_FAST] == 1, "the fast loader off after the writes")
+        ram, src1, ssum1 = ram_list(s)
+        check(ram == ram2 and src1 == 1, "the RAM's worlds after the "
+              "save: source slot %d, %d worlds (%d poked)"
+              % (src1, len(ram), len(ram2)))
         vc.cmd(s, "x")
 
         # 2b. Settings: the captain renamed (the old name deleted: 7 BS),
@@ -389,6 +499,13 @@ def main():
                          universal_newlines=True)
     print("vicesave: %s" % out.stdout.strip())
     check(out.returncode == 0, "uqmsave.1's header")
+    list1, sum1 = file_list(raw1)
+    print("vicesave: uqmsave.1's worlds: %d (slot 0's %d, the RAM's %d "
+          "merged in): %s" % (len(list1), len(list0), len(ram2),
+                              "as wl_merge's" if list1 == want1 else
+                              "NOT as wl_merge's"))
+    check(list1 == want1, "uqmsave.1's worlds")
+    check(sum1 == ssum1, "the RAM's source sum is not uqmsave.1's")
     x = open(ix1, "rb").read()
     rec = x[2 + 3 + 32:2 + 3 + 64]
     print("vicesave: slot 1's record: used %d, %d.%d.%d, at %d, %r"
