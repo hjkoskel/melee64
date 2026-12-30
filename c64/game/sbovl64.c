@@ -38,6 +38,7 @@
 #define FLEET64_NAMES
 #undef FLEET64_DATA_H
 #include "data/fleet64.h"
+#include "data/outfit64.h"            /* (tools/mkoutfit.py) */
 
 #ifdef __CC65__
 #pragma static-locals (on)
@@ -80,56 +81,18 @@ static const char *const piece_name[EMPTY_SLOT] =
     "Tracking System", "Point Defense", "Bomb Part", "Bomb Part",
     "Bomb Part", "Bomb Part", "Bomb Part", "Bomb Part"
 };
-static const char piece_abbr[EMPTY_SLOT * 2 + 1] =
-    "LATHJTCPSBFTHFDYSFIBFBHCTSPDBMBMBMBMBMBM";
 static const ph_u8 piece_color[EMPTY_SLOT] =
 {
     C_LTGREEN, C_LTGREY, C_LTGREY, C_GREEN, C_ORANGE, C_RED, C_LTRED,
     C_YELLOW, C_ORANGE, C_LTRED, C_LTRED, C_LTRED, C_CYAN, C_LTBLUE,
     C_PURPLE, C_PURPLE, C_PURPLE, C_PURPLE, C_PURPLE, C_PURPLE
 };
-static const char *const row_name[SB_ROWS] =
-{
-    "Drives", "Jets", "Modules", "Landers"
-};
-static const ph_u8 row_y[SB_ROWS] = { 8, 10, 6, 12 };
-
-#define INFO_Y 15
-#define MSG_Y  16
-
 static char buf[16];
 
 /* --- the screen ---------------------------------------------------- */
 
 void sb_frames (ph_u8 n);
-void sb_num (ph_u8 x, ph_u8 y, ph_u32 v, ph_u8 col);
-void sb_message (const char *s);
-void sb_help (const char *a, const char *b);
-void sb_screen (const char *t);
 ph_u8 sb_key (void);
-extern ph_u8 sb_msg_y;
-
-/* the 10 columns before x */
-static void clear_span (ph_u8 x, ph_u8 y)
-{
-    ph_u8 i;
-
-    for (i = 0; i < 10; ++i)
-        comm_put ((ph_u8) (x - 10 + i), y, ' ', C_BLACK);
-}
-
-/* "a/b" right-aligned, its last character at x - 1 */
-static void ratio (ph_u8 x, ph_u8 y, ph_u32 a, ph_u32 b, ph_u8 col)
-{
-    char *p;
-
-    ultoa (a, buf, 10);
-    p = buf + strlen (buf);
-    *p++ = '/';
-    ultoa (b, p, 10);
-    clear_span (x, y);
-    comm_print ((ph_u8) (x - strlen (buf)), y, buf, col);
-}
 
 static const char *const refusal[] =
 {
@@ -137,240 +100,6 @@ static const char *const refusal[] =
     "The tank holds fuel", "The bay holds cargo", "Nothing there",
     "Part of the bomb"
 };
-
-static void refused (ph_u8 r)
-{
-    SB_SFX (SFX_NO);
-    sb_message (refusal[r]);
-}
-
-/* --- outfit --------------------------------------------------------- */
-
-static void outfit_stats (void)
-{
-    comm_print (1, 2, "RU", C_GREY);
-    clear_span (14, 2);
-    sb_num (4, 2, g_uqm.res_units, C_WHITE);
-    comm_print (20, 2, "Fuel", C_GREY);
-    ratio (39, 2, g_uqm.fuel / FUEL_TANK_SCALE,
-            sis_fuel_cap () / FUEL_TANK_SCALE, C_WHITE);
-    comm_print (1, 3, "Crew", C_GREY);
-    ratio (16, 3, g_uqm.crew_enlisted, sis_crew_cap (), C_WHITE);
-    comm_print (20, 3, "Cargo", C_GREY);
-    ratio (39, 3, g_uqm.element_mass, sis_bay_cap (), C_WHITE);
-}
-
-static void cell (ph_u8 row, ph_u8 slot)
-{
-    ph_u8 p = sb_piece (row, slot), x = (ph_u8) (8 + 2 * slot),
-            y = row_y[row];
-
-    if (p < EMPTY_SLOT)
-    {
-        /* reversed: the screen code's bit 7 */
-        comm_put (x, y, (ph_u8) piece_abbr[2 * p], piece_color[p]);
-        comm_put ((ph_u8) (x + 1), y, (ph_u8) piece_abbr[2 * p + 1],
-                piece_color[p]);
-        SCR[(ph_u16) y * 40 + x] |= 0x80;
-        SCR[(ph_u16) y * 40 + x + 1] |= 0x80;
-    }
-    else
-    {
-        comm_put (x, y, '.', C_GREY);
-        comm_put ((ph_u8) (x + 1), y, '.', C_GREY);
-    }
-}
-
-static void blueprint (void)
-{
-    ph_u8 r, s;
-
-    for (r = 0; r < SB_ROWS; ++r)
-    {
-        comm_print (0, row_y[r], row_name[r], C_LTGREY);
-        for (s = 0; s < sb_slots (r); ++s)
-            cell (r, s);
-    }
-}
-
-static void cursor (ph_u8 row, ph_u8 slot, ph_u8 on)
-{
-    ph_u8 x = (ph_u8) (8 + 2 * slot), y = (ph_u8) (row_y[row] + 1);
-
-    comm_put (x, y, on ? '^' : ' ', C_WHITE);
-    comm_put ((ph_u8) (x + 1), y, on ? '^' : ' ', C_WHITE);
-}
-
-static void info_piece (ph_u8 p, const char *what)
-{
-    comm_clear (INFO_Y, INFO_Y);
-    if (p >= EMPTY_SLOT)
-    {
-        comm_print (1, INFO_Y, "Empty", C_GREY);
-        return;
-    }
-    comm_print (1, INFO_Y, piece_name[p], piece_color[p]);
-    if (p < NUM_PURCHASE_MODULES)
-    {
-        comm_print (22, INFO_Y, what, C_GREY);
-        sb_num ((ph_u8) (23 + strlen (what)), INFO_Y, sb_cost (p), C_WHITE);
-    }
-}
-
-static void outfit_screen (void)
-{
-    sb_screen ("Outfit Starship");
-    outfit_stats ();
-    comm_rule (4);
-    blueprint ();
-    comm_rule (14);
-}
-
-static void fuel_mode (void)
-{
-    ph_u8 j, r;
-
-    sb_help ("Up: buy fuel   Down: sell fuel", "Fire: done");
-    comm_clear (INFO_Y, INFO_Y);
-    comm_print (1, INFO_Y, "Fuel costs", C_GREY);
-    sb_num (12, INFO_Y, g_uqm.fuel_cost, C_WHITE);
-    comm_print (16, INFO_Y, "RU a unit", C_GREY);
-    for (;;)
-    {
-        j = sb_key ();
-        if (j & (IN_FIRE | IN_BACK))
-            break;
-        r = SB_OK;
-        if (j & IN_UP)
-            r = sb_fuel (1);
-        else if (j & IN_DOWN)
-            r = sb_fuel (-1);
-        if (r != SB_OK)
-            refused (r);
-        else
-            sb_message (0);
-        outfit_stats ();
-    }
-    comm_clear (INFO_Y, INFO_Y);
-    sb_message (0);
-}
-
-/* the piece to buy for an empty slot: fire buys, back gives up */
-static void pick (ph_u8 row, ph_u8 slot)
-{
-    ph_u8 p = sb_first (row), j, r;
-
-    sb_help ("Left/Right: choose   Fire: buy", "RUN/STOP: back");
-    for (;;)
-    {
-        info_piece (p, "costs");
-        j = sb_key ();
-        if (j & IN_BACK)
-            break;
-        if (j & IN_FIRE)
-        {
-            r = sb_install (row, slot, p);
-            if (r == SB_OK)
-            {
-                sb_message (0);
-                break;
-            }
-            refused (r);
-        }
-        else if (row == SB_MODULE && (j & (IN_LEFT | IN_RIGHT)))
-            p = sb_next (slot, p, (ph_s8) (j & IN_LEFT ? -1 : 1));
-    }
-}
-
-static void modules_mode (void)
-{
-    ph_u8 bomb = sb_locked (SB_MODULE, 0), row = SB_MODULE, slot, j, r,
-            first;
-
-    slot = first = (ph_u8) (bomb ? NUM_BOMB_MODULES : 0);
-    for (;;)
-    {
-        sb_help ("Arrows: choose a slot   Fire: sell/buy", "RUN/STOP: done");
-        cursor (row, slot, 1);
-        info_piece (sb_piece (row, slot), "sells for");
-        j = sb_key ();
-        cursor (row, slot, 0);
-        if (j & IN_BACK)
-            break;
-        if (j & IN_FIRE)
-        {
-            if (sb_piece (row, slot) < EMPTY_SLOT)
-            {
-                r = sb_remove (row, slot);
-                if (r != SB_OK)
-                    refused (r);
-                else
-                    sb_message (0);
-            }
-            else
-            {
-                cursor (row, slot, 1);
-                pick (row, slot);
-                cursor (row, slot, 0);
-            }
-            cell (row, slot);
-            if (row == SB_LANDER)
-                for (j = 0; j < MAX_LANDERS; ++j)
-                    cell (SB_LANDER, j);
-            outfit_stats ();
-        }
-        else if (j & (IN_UP | IN_DOWN))
-        {
-            /* the rows in UQM's order: drives, jets, modules, landers */
-            do
-                row = (ph_u8) ((row + (j & IN_UP ? SB_ROWS - 1 : 1))
-                        % SB_ROWS);
-            while (bomb && row == SB_LANDER);
-            slot = first = (ph_u8) (bomb && row == SB_MODULE
-                    ? NUM_BOMB_MODULES : 0);
-        }
-        else if (j & IN_LEFT)
-            slot = (ph_u8) (slot == first ? sb_slots (row) - 1 : slot - 1);
-        else if (j & IN_RIGHT)
-            slot = (ph_u8) (slot + 1 == sb_slots (row) ? first : slot + 1);
-    }
-    comm_clear (INFO_Y, INFO_Y);
-    sb_message (0);
-}
-
-static void outfit (void)
-{
-    static const char *const item[3] = { "Fuel", "Modules", "Exit" };
-    static const ph_u8 item_x[3] = { 9, 17, 28 };
-    ph_u8 m = 0, i, j;
-
-    sb_fuel_round ();
-    outfit_screen ();
-    VIC[0x11] = 0x1B;
-    for (;;)
-    {
-        for (i = 0; i < 3; ++i)
-            comm_print (item_x[i], 18, item[i], i == m ? C_YELLOW : C_GREY);
-        sb_help ("Arrows: choose   Fire: select", "RUN/STOP: leave");
-        j = sb_key ();
-        if (j & IN_BACK)
-            break;
-        if (j & IN_FIRE)
-        {
-            if (m == 2)
-                break;
-            if (m == 0)
-                fuel_mode ();
-            else
-                modules_mode ();
-        }
-        else if (j & (IN_LEFT | IN_UP))
-            m = (ph_u8) (m ? m - 1 : 2);
-        else if (j & (IN_RIGHT | IN_DOWN))
-            m = (ph_u8) (m == 2 ? 0 : m + 1);
-    }
-    comm_wait_release ();
-}
 
 /* their tunes (C64FULLUQMPORT.md section 7.16; the host's test,
  * SB_HOST, has no sound) */
@@ -417,6 +146,8 @@ extern ph_u8 sb_scr;                /* main_comm.c: the screen shown, for
 #define SCR_YARD  3
 
 static ph_u8 bm_bg;                 /* the text's background colour */
+static ph_u8 said;                  /* a refusal on row 23 (bm_refused):
+                                     * kept there until the next key */
 
 /* the letters, by their code's low 6 bits (ASCII's; cc65's PETSCII
  * strings give the same for either case), as their cell's bytes 1..5: 3 x 5 multicolour pixels, a
@@ -536,7 +267,10 @@ static void bm_cell (ph_u8 x, ph_u8 y, char c, ph_u8 fg)
 
 static void bm_center (ph_u8 y, const char *s, ph_u8 fg)
 {
-    bm_print ((ph_u8) ((40 - strlen (s)) / 2), y, s, fg);
+    static ph_u8 n;
+
+    n = (ph_u8) strlen (s);
+    bm_print ((ph_u8) (n < 40 ? (40 - n) >> 1 : 0), y, s, fg);
 }
 
 static void bm_num (ph_u8 x, ph_u8 y, ph_u32 v, ph_u8 fg)
@@ -625,6 +359,7 @@ static void bm_refused (ph_u8 r)
 {
     SB_SFX (SFX_NO);
     bm_say (refusal[r]);
+    said = 1;
 }
 
 /* --- the shipyard (shipyard.c DoShipyard, DoModifyShips) ------------- */
@@ -643,7 +378,12 @@ static void bm_refused (ph_u8 r)
 static const ph_u8 yard_col[6] = { 1, 7, 13, 22, 29, 35 };
 static const ph_u8 yard_row[2] = { 3, 15 };
 static const ph_u8 yard_label[2] = { 8, 13 };
+#if OD_MAX_SIZE > 160               /* (a ship's icon 160 bytes; the
+                                     * outfit's pieces OD_MAX_SIZE) */
+static ph_u8 icon_buf[OD_MAX_SIZE];
+#else
 static ph_u8 icon_buf[160];
+#endif
 
 /* bay which's icon: icon k */
 static void yard_icon (ph_u8 which, ph_u8 k)
@@ -932,6 +672,319 @@ static void shipyard (void)
     comm_wait_release ();
 }
 
+/* --- outfit (outfit.c DoOutfit, DoInstallModule) --------------------- */
+
+/* UQM's blueprint (ui/outfit-000.png: the file odpic) with the pieces in
+ * their slots: each piece's cells (tools/mkoutfit.py: data/outfit64.h,
+ * the file odicon, under the I/O at $D000, COMM's text banks' buffer)
+ * copied over the slot's; the chosen slot's piece white.  The RU on top,
+ * the fuel, crew and cargo, the menu or the piece, the keys below. */
+#define OD_STATS 22
+
+/* n bytes from the RAM under the I/O at src */
+static void io_copy (ph_u8 *dst, ph_u16 src, ph_u8 n)
+{
+#ifndef SB_HOST
+    __asm__ ("sei");
+    *(volatile ph_u8 *) 1 = 0x34;
+    memcpy (dst, (const void *) src, n);
+    *(volatile ph_u8 *) 1 = 0x35;
+    __asm__ ("cli");
+#else
+    memset (dst, (ph_u8) src, n);
+#endif
+}
+
+/* the piece p (EMPTY_SLOT and over: none) in the row's slot; lit: white */
+static void od_piece (ph_u8 row, ph_u8 slot, ph_u8 p, ph_u8 lit)
+{
+    static const ph_u8 *rs, *b;
+    static ph_u8 nr, x, n, size;
+    static ph_u16 at, o;
+
+    x = (ph_u8) (slot * OD_PITCH);
+    if (row == SB_MODULE)
+    {
+        rs = od_mod_runs;
+        nr = OD_MOD_RUNS;
+        size = OD_MOD_SIZE;
+        at = od_mod[(p >= 3 && p < EMPTY_SLOT ? p : EMPTY_SLOT) - 3];
+    }
+    else if (row == SB_DRIVE)
+    {
+        rs = od_drive_runs;
+        nr = OD_DRIVE_RUNS;
+        size = OD_DRIVE_SIZE;
+        at = p < EMPTY_SLOT ? OD_DRIVE_ON : OD_DRIVE_OFF;
+    }
+    else if (row == SB_JET)
+    {
+        rs = od_jet_runs;
+        nr = OD_JET_RUNS;
+        size = OD_JET_SIZE;
+        at = p < EMPTY_SLOT ? OD_JET_ON : OD_JET_OFF;
+    }
+    else
+    {
+        x = (ph_u8) ((slot >> 1) * OD_LANDER_PITCH);
+        if (slot & 1)
+        {
+            rs = od_lander1_runs;
+            nr = OD_LANDER1_RUNS;
+            size = OD_LANDER1_SIZE;
+            at = p < EMPTY_SLOT ? OD_LANDER1_ON : OD_LANDER1_OFF;
+        }
+        else
+        {
+            rs = od_lander0_runs;
+            nr = OD_LANDER0_RUNS;
+            size = OD_LANDER0_SIZE;
+            at = p < EMPTY_SLOT ? OD_LANDER0_ON : OD_LANDER0_OFF;
+        }
+    }
+    io_copy (icon_buf, at, size);
+    b = icon_buf;
+    for (; nr; --nr, rs += 3)
+    {
+        n = rs[2];
+        o = (ph_u16) rs[0] * 40 + rs[1] + x;
+        memcpy (PIC_BM + (o << 3), b, n << 3);
+        b += n << 3;
+        if (lit)
+        {
+            memset (SCR + o, (C_WHITE << 4) | C_WHITE, n);
+            memset (PIC_COL + o, C_WHITE, n);
+        }
+        else
+        {
+            memcpy (SCR + o, b, n);
+            memcpy (PIC_COL + o, b + n, n);
+        }
+        b += n << 1;
+    }
+}
+
+static void od_slot (ph_u8 row, ph_u8 slot, ph_u8 lit)
+{
+    od_piece (row, slot, sb_piece (row, slot), lit);
+}
+
+/* "a/b" at x, y */
+static void ratio (ph_u8 x, ph_u8 y, ph_u32 a, ph_u32 b)
+{
+    static char *p;
+
+    ultoa (a, buf, 10);
+    p = buf + strlen (buf);
+    *p++ = '/';
+    ultoa (b, p, 10);
+    bm_print (x, y, buf, C_WHITE);
+}
+
+static void outfit_stats (void)
+{
+    bm_bg = C_BLACK;
+    bm_blank (24, 0, 16);
+    bm_print (26, 0, "RU", C_GREY);
+    bm_num (29, 0, g_uqm.res_units, C_WHITE);
+    bm_blank (0, OD_STATS, 40);
+    bm_print (1, OD_STATS, "FUEL", C_GREY);
+    ratio (6, OD_STATS, g_uqm.fuel / FUEL_TANK_SCALE,
+            sis_fuel_cap () / FUEL_TANK_SCALE);
+    bm_print (14, OD_STATS, "CREW", C_GREY);
+    ratio (19, OD_STATS, g_uqm.crew_enlisted, sis_crew_cap ());
+    bm_print (26, OD_STATS, "CARGO", C_GREY);
+    ratio (32, OD_STATS, g_uqm.element_mass, sis_bay_cap ());
+}
+
+/* row 23: the piece p (none: "empty"), what it costs or sells for */
+static void info_piece (ph_u8 p, const char *what)
+{
+    bm_bg = C_BLACK;
+    bm_blank (0, BM_INFO, 40);
+    if (p >= EMPTY_SLOT)
+    {
+        bm_print (1, BM_INFO, "EMPTY", C_GREY);
+        return;
+    }
+    bm_print (1, BM_INFO, piece_name[p], piece_color[p]);
+    if (p < NUM_PURCHASE_MODULES)
+    {
+        bm_print (21, BM_INFO, what, C_GREY);
+        bm_num ((ph_u8) (22 + strlen (what)), BM_INFO, sb_cost (p),
+                C_WHITE);
+    }
+}
+
+static void outfit_screen (void)
+{
+    static ph_u8 r, s;
+#ifndef SB_HOST
+    static const ph_u16 *w;
+
+    VIC[0x11] = 0x0B;
+    while (disk_load ("odicon", 0) != 0)
+        ;
+    w = (const ph_u16 *) (PIC_END - 2);
+    comm_unpack_io ((void *) 0xD000, (const void *) *w);
+#endif
+    pic_load ("odpic");
+    bm_bg = C_BLACK;
+    bm_blank (0, 0, 24);
+    bm_print (1, 0, "OUTFIT STARSHIP", C_YELLOW);
+    outfit_stats ();
+    for (r = 0; r < SB_ROWS; ++r)
+        for (s = 0; s < sb_slots (r); ++s)
+            if (sb_piece (r, s) < EMPTY_SLOT)
+                od_slot (r, s, 0);
+    bm_on (SCR_OUTFIT);
+}
+
+static void fuel_mode (void)
+{
+    ph_u8 j, r;
+
+    bm_help ("UP: BUY FUEL  DOWN: SELL  FIRE: DONE");
+    for (;;)
+    {
+        if (!said)
+        {
+            bm_bg = C_BLACK;
+            bm_blank (0, BM_INFO, 40);
+            bm_print (1, BM_INFO, "FUEL COSTS", C_GREY);
+            bm_num (12, BM_INFO, g_uqm.fuel_cost, C_WHITE);
+            bm_print (16, BM_INFO, "RU A UNIT", C_GREY);
+        }
+        said = 0;
+        j = sb_key ();
+        if (j & (IN_FIRE | IN_BACK))
+            break;
+        r = SB_OK;
+        if (j & IN_UP)
+            r = sb_fuel (1);
+        else if (j & IN_DOWN)
+            r = sb_fuel (-1);
+        if (r != SB_OK)
+            bm_refused (r);
+        outfit_stats ();
+    }
+}
+
+/* the piece to buy for an empty slot, shown in it: fire buys, back gives
+ * up */
+static void pick (ph_u8 row, ph_u8 slot)
+{
+    ph_u8 p = sb_first (row), j, r;
+
+    bm_help ("LEFT/RIGHT:CHOOSE  FIRE:BUY  STOP:BACK");
+    for (;;)
+    {
+        od_piece (row, slot, p, 0);
+        if (!said)
+            info_piece (p, "COSTS");
+        said = 0;
+        j = sb_key ();
+        if (j & IN_BACK)
+            break;
+        if (j & IN_FIRE)
+        {
+            r = sb_install (row, slot, p);
+            if (r == SB_OK)
+                break;
+            bm_refused (r);
+        }
+        else if (row == SB_MODULE && (j & (IN_LEFT | IN_RIGHT)))
+            p = sb_next (slot, p, (ph_s8) (j & IN_LEFT ? -1 : 1));
+    }
+}
+
+static void modules_mode (void)
+{
+    ph_u8 bomb = sb_locked (SB_MODULE, 0), row = SB_MODULE, slot, j, r,
+            first;
+
+    slot = first = (ph_u8) (bomb ? NUM_BOMB_MODULES : 0);
+    for (;;)
+    {
+        bm_help ("ARROWS:CHOOSE  FIRE:SELL/BUY  STOP:DONE");
+        od_slot (row, slot, 1);
+        if (!said)
+            info_piece (sb_piece (row, slot), "SELLS FOR");
+        said = 0;
+        j = sb_key ();
+        od_slot (row, slot, 0);
+        if (j & IN_BACK)
+            break;
+        if (j & IN_FIRE)
+        {
+            if (sb_piece (row, slot) < EMPTY_SLOT)
+            {
+                r = sb_remove (row, slot);
+                if (r != SB_OK)
+                    bm_refused (r);
+            }
+            else
+                pick (row, slot);
+            if (row == SB_LANDER)
+                for (j = 0; j < MAX_LANDERS; ++j)
+                    od_slot (SB_LANDER, j, 0);
+            outfit_stats ();
+        }
+        else if (j & (IN_UP | IN_DOWN))
+        {
+            /* the rows in UQM's order: drives, jets, modules, landers */
+            do
+                row = (ph_u8) ((row + (j & IN_UP ? SB_ROWS - 1 : 1))
+                        % SB_ROWS);
+            while (bomb && row == SB_LANDER);
+            slot = first = (ph_u8) (bomb && row == SB_MODULE
+                    ? NUM_BOMB_MODULES : 0);
+        }
+        else if (j & IN_LEFT)
+            slot = (ph_u8) (slot == first ? sb_slots (row) - 1 : slot - 1);
+        else if (j & IN_RIGHT)
+            slot = (ph_u8) (slot + 1 == sb_slots (row) ? first : slot + 1);
+    }
+}
+
+static void outfit (void)
+{
+    static const char *const item[3] = { "FUEL", "MODULES", "EXIT" };
+    static const ph_u8 item_x[3] = { 9, 17, 28 };
+    ph_u8 m = 0, i, j;
+
+    sb_fuel_round ();
+    outfit_screen ();
+    for (;;)
+    {
+        said = 0;
+        bm_bg = C_BLACK;
+        bm_blank (0, BM_INFO, 40);
+        for (i = 0; i < 3; ++i)
+            bm_print (item_x[i], BM_INFO, item[i], i == m ? C_YELLOW
+                    : C_GREY);
+        bm_help ("ARROWS:CHOOSE  FIRE:SELECT  STOP:LEAVE");
+        j = sb_key ();
+        if (j & IN_BACK)
+            break;
+        if (j & IN_FIRE)
+        {
+            if (m == 2)
+                break;
+            if (m == 0)
+                fuel_mode ();
+            else
+                modules_mode ();
+        }
+        else if (j & (IN_LEFT | IN_UP))
+            m = (ph_u8) (m ? m - 1 : 2);
+        else if (j & (IN_RIGHT | IN_DOWN))
+            m = (ph_u8) (m == 2 ? 0 : m + 1);
+    }
+    base_off ();
+    comm_wait_release ();
+}
+
 /* --- the starbase's menu (starbase.c DoStarBase) ---------------------- */
 
 /* UQM's picture (ui/starbase-000.png: the file sbpic), the menu as grey
@@ -1038,7 +1091,6 @@ ph_u8 sb_run (ph_u8 what)
 {
     ph_u16 crc;
 
-    sb_msg_y = MSG_Y;
     comm_wait_release ();
     if (what == SB_RUN_BASE)
         return base_menu ();
@@ -1063,8 +1115,8 @@ ph_u8 sb_run (ph_u8 what)
         g_res.u.camp.name[2] = (ph_u8) crc;
         g_res.u.camp.name[3] = (ph_u8) (crc >> 8);
         outfit_screen ();
-        VIC[0x11] = 0x1B;
         sb_frames (100);
+        base_off ();
         yard_screen (SB_SIS);
         sb_frames (100);
         yard_off ();

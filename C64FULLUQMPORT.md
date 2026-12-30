@@ -1004,6 +1004,38 @@ reductions and how it is checked.
       ROM.
     - `sb` is 13.6 KB of 15.8 KB, leaving 2.2 KB for the outfit's
       picture screen. The game disk has 31 blocks free.
+  - **The outfit as UQM draws it (later):** UQM's blueprint
+    (`ui/outfit-000.png`) on rows 1–21, both views of the flagship,
+    each fitted piece in its slot as UQM draws it (`starbase.c`
+    DrawShipPiece, `outfit.c` DisplayLanders): modules in both views,
+    drives as red pads, jets as green lights, landers in their boxes.
+    The title and RU are on row 0. Row 22 has the fuel, crew and cargo.
+    Row 23 has the menu (Fuel, Modules, Exit), the chosen piece and its
+    price, or a refusal, which stays until the next key. Row 24 has the
+    keys. The chosen slot's piece is drawn white (the cursor). Buying
+    shows each offered piece in the slot. The keys are the text
+    version's.
+    - `tools/mkoutfit.py` (`make portraits`): the picture padded 1
+      pixel on the left and cut to 240 across, so a 12-pixel slot is 2
+      cells. An element (16 modules, 11 drives, 8 jets, 10 landers)
+      owns the cells its pieces' pixels fall in. The tool checks that
+      each row's slots are alike (moved by 2 cells; the landers' 15
+      pixels alternate 2 and 3 cells, 5 for two) and that no two share
+      a cell. The jets' and landers' one-line spills into the drives'
+      rows are given up.
+    - Each piece's cells come from the blueprint converted with every
+      slot of its row holding that piece, at a middle slot. mc64convert
+      weighs a tile against its left and upper neighbours, so a piece
+      changes cells beyond its own; only its own are kept. An empty
+      slot's cells come from the picture itself.
+    - Data: `data/portraits/outfit.raw` (the file `odpic`, 6 blocks),
+      `data/portraits/outfitpieces.bin` (3,740 bytes: 17 modules and
+      empty, drive, jet and the landers' two phases, each on and off),
+      put at $D000 by the file `odicon` (10 blocks; `mkydicon.py
+      --plain`), and `data/outfit64.h` (each row's cells as runs and
+      the pieces' addresses). A piece is copied from under the I/O
+      (`io_copy`, $01 = $34) and its runs written.
+    - `sb` is 13.8 KB of 15.8 KB; the game disk has 16 blocks free.
 
 ### 7.11 Encounters and campaign battles
 

@@ -458,8 +458,11 @@ int main (void)
     check (g_uqm.module_slots[1] == EMPTY_SLOT + 2, "the tank not sold");
     check (g_uqm.res_units == 5000 - 750 + 500, "the outfit's RU");
     check (g_uqm.fuel == 10 * FUEL_TANK_SCALE, "the fuel");
-    check (on_screen ("Outfit Starship"), "no outfit title");
-    check (on_screen ("SB"), "no bay on the blueprint");
+    check (on_screen ("OUTFIT STARSHIP"), "no outfit title");
+    check (strstr (printed, "Storage Bay|") != 0, "no bay shown");
+    check (on_screen ("STOP:LEAVE"), "no keys line (row 24)");
+    check (sb_scr == 0 && sb_host_vic[0x18] == 0x02,
+            "not the text screen after the outfit");
     check (strstr (printed, "No room|") != 0, "no refusal shown");
 
     /* drives: up to the jets' row, up to the drives', slot 0 bought;
@@ -518,7 +521,7 @@ int main (void)
     sb_sel = 0;
     run (SB_RUN_BASE, "DFBDDDF");
     check (answer == SBR_BACK && sb_sel == 4, "not away after the outfit");
-    check (strstr (printed, "Outfit Starship") != 0 || on_screen ("Outfit"),
+    check (strstr (printed, "OUTFIT STARSHIP|") != 0,
             "the outfit not shown");
     check (sb_host_col[20 * 40 + 1] == 1 && sb_host_col[14 * 40 + 1] == 0,
             "Depart not lit");

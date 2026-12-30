@@ -9,7 +9,11 @@ that it ends at END ($FF40, COMM_TLOAD_END; before the picture comes
 there), its last word the stream's start: comm_unpack_io puts the slots
 at $D000, and an icon is unpacked from its slot when it is drawn.
 
-usage: mkydicon.py ICONS.raw OUT
+With --plain (the outfit's pieces, the file odicon: tools/mkoutfit.py)
+the input is put at $D000 as it is, packed as one stream; the overlay
+copies a piece's bytes from there when it draws it.
+
+usage: mkydicon.py [--plain] ICONS OUT
 """
 import os
 import sys
@@ -23,14 +27,20 @@ IO_AT, END = 0xD000, 0xFF40
 
 
 def main():
+    plain = "--plain" in sys.argv
+    if plain:
+        sys.argv.remove("--plain")
     if len(sys.argv) != 3:
         sys.exit(__doc__)
     raw = open(sys.argv[1], "rb").read()
-    if len(raw) != N * RAW:
+    if plain:
+        slots = raw
+    elif len(raw) != N * RAW:
         sys.exit("mkydicon: %s: %d bytes, not %d" % (sys.argv[1], len(raw),
                                                       N * RAW))
-    slots = b""
-    for i in range(N):
+    else:
+        slots = b""
+    for i in range(0 if plain else N):
         d = raw[i * RAW:i * RAW + 160]
         f = pk.encode(d, pk.parse(d))
         if len(f) > SLOT:
