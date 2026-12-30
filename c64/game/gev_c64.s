@@ -49,6 +49,23 @@ _gev_unpack:
         sta dst+1
         jmp unpack
 
+.ifdef PN_SIZE
+; void pn_unpack (void): SOLARSYS's panel file (game/sspanel64.c,
+; tools/mkspnl.sh), packed as the events' to end at PN_SIZE bytes after
+; the slot's start, into the slot's start
+        .export _pn_unpack
+_pn_unpack:
+        lda _gev_slot + PN_SIZE - 2
+        sta src
+        lda _gev_slot + PN_SIZE - 1
+        sta src+1
+        lda #<_gev_slot
+        sta dst
+        lda #>_gev_slot
+        sta dst+1
+        jmp unpack
+.endif
+
         .include "unlzb.inc"
         rts                         ; (unp_done)
 

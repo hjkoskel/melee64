@@ -84,12 +84,23 @@ bm_off (void)
 #endif
 }
 
+/* BM_KEEP_PANEL (the game's SOLARSYS, SS_PANEL: ipdraw64.h): bm_clear
+ * leaves the panel's cells (31..39) as they are, its picture drawn once
+ * (game/sspanel64.c) */
+#if defined (PRG_SOLARSYS) && defined (SS_PANEL)
+#define BM_KEEP_PANEL
+#endif
+
 void
 bm_clear (ph_u8 fg, ph_u8 bg)
 {
+#ifdef BM_KEEP_PANEL
+    bm_clear_cells (0, 0, 31, BM_ROWS, fg, bg);
+#else
     memset (BM_BITMAP, 0, 8000);
     memset (BM_SCREEN, (ph_u8) (fg << 4 | bg), 1000);
     memset (bm_prio, 0, sizeof bm_prio);
+#endif
 }
 
 void

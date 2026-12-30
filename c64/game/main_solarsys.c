@@ -27,6 +27,7 @@
 #include "game/campcall64.h"
 #include "game/ssr64.h"
 #include "game/bitmap64.h"
+#include "game/ipdraw64.h"
 #include "game/input64.h"
 #ifdef SS_RCHK
 #include "game/sstest64.h"
@@ -62,6 +63,24 @@ gev_load (void)
     VIC_BORDER = 0;
     gev_unpack ();
     gev_in = 1;
+}
+#endif
+
+#ifdef SS_PANEL
+void pn_unpack (void);
+
+/* the panel's picture (game/sspanel64.c, the file spnl): loaded into the
+ * bitmap's RAM where the events' file goes (GEV_SLOT, below the
+ * picture), drawn there once; as the program starts (its entry code
+ * done) and after the events' file took the bitmap */
+static void
+pn_load (void)
+{
+    while (disk_load ("spnl", 0) != 0)
+        VIC_BORDER = 2;
+    VIC_BORDER = 0;
+    pn_unpack ();
+    ((void (*) (void)) 0xE300) ();
 }
 #endif
 
@@ -295,6 +314,9 @@ main (void)
 #ifdef SS_TRIP
     back |= ss_trip_init ();        /* (ENTCODE: before ssr_init) */
 #endif
+#ifdef SS_PANEL
+    pn_load ();                     /* (over the entry code: after it) */
+#endif
     ssr_init ();
 #ifdef MUS_MODE
     mus_start (ss_tune);            /* solarsys.c SpaceMusic: as the
@@ -365,9 +387,17 @@ main (void)
         }
 #ifdef GEV_LOAD
         if (gev_in)                 /* the rare events' file took the */
-            ssr_invalidate ();      /* bitmap: the view anew */
+        {                           /* bitmap: the view anew */
+            ssr_invalidate ();
+#ifdef SS_PANEL
+            pn_load ();
+#endif
+        }
 #endif
         ssr_frame ();               /* (main's one call: vicecamp.py) */
+#ifdef SS_PANEL
+        ip_date ();
+#endif
 #ifdef GEV_LOAD
         if (gev_in)
         {

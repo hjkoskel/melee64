@@ -52,4 +52,18 @@ ph_u8 ip_world_frame (const sys_desc *world);
  * "Planet n" when planet (1..) is not 0 */
 void ip_panel (ph_u8 planet);
 
+/* SS_PANEL (the game's SOLARSYS): the panel as UQM's status panel.
+ * ip_panel draws its rows above PN_CY (the place, the captain, the
+ * ship's name); the file spnl (game/sspanel64.c pn_draw) its picture
+ * from row PN_CY on, kept by the view's redraws (bitmap64.c
+ * BM_KEEP_PANEL); ip_date the date in row PN_DATE when it changed (or
+ * after ip_panel) */
+#define PN_CY   9
+#define PN_DATE 22
+#define PN_X    256                 /* its boxes: cells 32..39 (31: the
+                                     * margin) */
+#ifdef SS_PANEL
+void ip_date (void);
+#endif
+
 #endif

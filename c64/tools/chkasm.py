@@ -184,6 +184,23 @@ TABLE = {
     "SX_R": "XOFFS / NUM_RADAR_SCREENS", "SY_R": "YOFFS / NUM_RADAR_SCREENS",
     "hy_c64.s:P_COL": "=hyrender64.c:P_COL",
     "hy_c64.s:P_X": "=hyrender64.c:P_X", "hy_c64.s:P_Y": "=hyrender64.c:P_Y",
+    # SOLARSYS's panel picture (the file spnl)
+    "sspanel_c64.s:PN_CY": "PN_CY", "sspanel_c64.s:PANEL_X": "SSR_PANEL_X",
+    "UG_DRIVE": "offsetof (uqm_game, drive_slots)",
+    "UG_JET": "offsetof (uqm_game, jet_slots)",
+    "UG_MODULE": "offsetof (uqm_game, module_slots)",
+    "UG_NESC": "offsetof (uqm_game, n_escorts)",
+    "UG_ESCRACE": "offsetof (uqm_game, escort_race)",
+    "UG_FUEL": "offsetof (uqm_game, fuel)",
+    "UG_CREW": "offsetof (uqm_game, crew_enlisted)",
+    "sspanel_c64.s:N_DRIVE": "NUM_DRIVE_SLOTS",
+    "sspanel_c64.s:N_JET": "NUM_JET_SLOTS",
+    "sspanel_c64.s:N_MODULE": "NUM_MODULE_SLOTS",
+    "sspanel_c64.s:P_THRUSTER": "FUSION_THRUSTER",
+    "sspanel_c64.s:P_JETS": "TURNING_JETS",
+    "sspanel_c64.s:P_EMPTY": "EMPTY_SLOT",
+    "sspanel_c64.s:MAX_ESC": "MAX_BUILT_SHIPS",
+    "sspanel_c64.s:C_DGREY_BG": "C_WHITE << 4 | C_DGREY",
     "UG_LOG_X": "offsetof (uqm_game, log_x)",
     "UG_LOG_Y": "offsetof (uqm_game, log_y)",
     # the lander's screen (lnddraw64.h): lnd_c64.s
@@ -279,7 +296,7 @@ PANEL_LINE LINE_TEXT LINE_BOTTOM D018_BMP D018_TEXT
 LEFT0 LEFT1 CA CB CHALF CNEXT CSPAN F_X0 F_X1L F_X1H F_G0 F_R0 F_Q0 F_G1
 F_R1 F_Q1 F_FL NFLD FL81 rptr rcnt ffix fbuf lit CMAX CHLO CHHI CTRK CSEC
 HSEED TOP_END OV_R2 OV_XL OV_XH OV_SA OV_SB OV_A1 OV_B1 OV_T OV_RX OV_SM
-OV_C OV_N OV_Q OV_RA OV_RB OV_SIZE""".split())
+OV_C OV_N OV_Q OV_RA OV_RB OV_SIZE BMP SCR""".split())
 # (topo_c64.s's fault and crater layouts are topo64.c's own: fault_put,
 # its struct crater; checked by make vice-lander's map)
 

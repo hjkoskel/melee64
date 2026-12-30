@@ -68,22 +68,27 @@ const ph_u8 *hr_sprmem;
 /* x * 56 / 756 = x * 2 / 27 */
 #define RADAR_X(v) ((ph_i16) ((ph_u16) ((v) << 1) / 27))
 
-/* the panel's rows */
+/* the panel's rows, in UQM's status panel's order (the place; the
+ * captain and the flagship's name; FUEL, CREW; the date) */
 #define P_COL     30
-#define P_TITLE   1
-#define P_X       3
-#define P_Y       4
+#define P_TITLE   0
+#define P_X       1
+#define P_Y       2
+#define P_CAPT    3                 /* "CAPTAIN", the name, the ship's */
 #define P_FUEL    6
-#define P_CREW    9                 /* the flagship's crew */
-#define P_ESC     10                /* how many escorts */
-#define P_DATE    12
-#define P_AUTO    13
+#define P_CREW    8                 /* the flagship's crew */
+#define P_ESC     9                 /* how many escorts */
+#define P_DATE    10
+#define P_AUTO    12
 #define P_MSG     14
 
 #define INK_TEXT  (8 | 1)           /* multicolour, white */
 #define INK_KEEP  0xFF              /* text_at: the colours as they are */
 #define INK_LABEL (8 | 7)           /* multicolour, yellow */
 #define INK_AUTO  (8 | 3)           /* multicolour, cyan */
+#define INK_CAPT  (8 | 3)           /* UQM's: the captain's box, cyan */
+                                    /*   (FUEL: its red unreadable here) */
+#define INK_CREW  (8 | 5)           /*   CREW and the date, green */
 
 static ph_u16 row40[HR_ROWS];
 ph_u8 glyph[96];                    /* ASCII 32..127: its character
@@ -360,7 +365,7 @@ static void draw_date (void)
     fmt_u (b, g_uqm.day_index, 2, 1);
     fmt_u (b + 3, g_uqm.month_index, 2, 1);
     fmt_u (b + 6, g_uqm.year_index, 4, 1);
-    text_at (P_COL, P_DATE, b, 10, INK_TEXT);
+    text_at (P_COL, P_DATE, b, 10, INK_CREW);
 }
 
 #ifdef __CC65__
@@ -368,16 +373,32 @@ static void draw_date (void)
 #endif
 /* (draw_panel, hr_message, grid_tables: the C64's code under the KERNAL,
  * hyhi: loaded before the first) */
+/* a name the player may edit (COMM's menu): PETSCII on the C64, its
+ * capitals as ASCII (text_at makes the rest capitals) */
+static void name_at (ph_u8 row, const char *s, ph_u8 ink)
+{
+    char b[11];
+    ph_u8 i, c;
+
+    for (i = 0; i < 10 && (c = (ph_u8) s[i]) != 0; ++i)
+        b[i] = (char) (c >= 0xC1 && c <= 0xDA ? c - 0x80 : c);
+    b[i] = 0;
+    text_at (P_COL, row, b, 10, ink);
+}
+
 static void draw_panel (void)
 {
     char b[5];
 
     text_at (P_COL, P_TITLE, last_side >= 2 ? "QUASISPACE" : "HYPERSPACE",
             10, INK_LABEL);
+    text_at (P_COL, P_CAPT, "CAPTAIN", 10, INK_CAPT);
+    name_at (P_CAPT + 1, g_uqm.captain_name, INK_TEXT);
+    name_at (P_CAPT + 2, g_uqm.ship_name, INK_LABEL);
     text_at (P_COL, P_FUEL, "FUEL", 10, INK_LABEL);
     /* the crew and the escorts: as they are until a switch (an
      * encounter's battle, the starbase) */
-    text_at (P_COL, P_CREW, "CREW", 5, INK_LABEL);
+    text_at (P_COL, P_CREW, "CREW", 5, INK_CREW);
     text_at (P_COL + 5, P_CREW, fmt_u (b, g_uqm.crew_enlisted, 5, 0), 5,
             INK_TEXT);
     text_at (P_COL, P_ESC, "ESCORTS", 7, INK_LABEL);

@@ -578,7 +578,19 @@ HY_MUSDEP    = game/hymusovl_c64.s game/music_c64.s ssovl.cfg \
                tools/mkhymus.sh tools/gevpack.py tools/lzb.py uqmmusic/stamp
 GEV_SS_SIZE  = 0x1C40
 GEV_SS_FLAGS = -DGEV_LOAD --asm-define GEV_SLOT=0xE300 \
-               --asm-define GEV_SIZE=$(GEV_SS_SIZE) --asm-include-dir game
+               --asm-define GEV_SIZE=$(GEV_SS_SIZE) --asm-include-dir game \
+               $(PN_FLAGS)
+# the game's SOLARSYS's panel as UQM's status panel (ipdraw64.h
+# SS_PANEL): its picture the file spnl (game/sspanel_c64.s,
+# tools/mkspnl.sh, data/panel64.inc from tools/mkpanel.py), in the
+# events' slot's first PN_SIZE bytes (below the picture's first panel
+# byte, $EC40: ipdraw64.h PN_CY 9, PN_X)
+PN_SIZE      = 0x0938
+PN_FLAGS     = -DSS_PANEL --asm-define PN_SIZE=$(PN_SIZE)
+PN_DEP       = game/sspanel_c64.s game/pnovl_c64.s data/panel64.inc ssovl.cfg \
+               tools/mkspnl.sh tools/mksyms.py tools/gevpack.py tools/lzb.py
+data/panel64.inc: tools/mkpanel.py
+	$(PYTHON) tools/mkpanel.py $(UQM_DIR)/content/base $@
 GEV_DEP      = game/gameevr64.c game/gevovl_c64.s ssovl.cfg tools/mkgev.sh \
                tools/mksyms.py tools/gevpack.py tools/lzb.py
 # SOLARSYS's sources with the slot instead of the events
@@ -593,6 +605,8 @@ ssovl/ssfl1: solarsys.prg $(SS_OVL_DEP)
 	sh tools/mkssovl.sh solarsys.lbl ssovl ssfl 0xC800 0x300 $(SS_FLAGS)
 gev/gevs: solarsys.prg $(GEV_DEP)
 	sh tools/mkgev.sh solarsys.lbl $@ $(GEV_SS_SIZE) $(SS_FLAGS)
+gev/spnl: solarsys.prg $(PN_DEP)
+	sh tools/mkspnl.sh solarsys.lbl $@ $(PN_SIZE)
 
 # the flight check (SS_RCHK: game/sstest64.c instead of the player;
 # SS_NO_EVENTS: the game's events do nothing, as test_solarsys's: they
@@ -917,6 +931,7 @@ SS_OVLS  = $(foreach g,1 2 3 4 5 6,ssfl$(g)=ssovl/ssfl$(g))
 OR_OVLS  = $(foreach g,1 2 3 4 5 6,ssgen$(g)=orovl/ssgen$(g))
 UQM_PRGS = hyper=hyper.pk hyhi=hyper_hi.prg \
            gevh=gev/gevh hymus=gev/hymus qumus=gev/qumus gevs=gev/gevs \
+           spnl=gev/spnl \
            starmap=starmap.pk solarsys=solarsys.pk orbit=orbit.pk \
            $(SS_OVLS) $(OR_OVLS) orbtopo=orbitovl/orbtopo \
            orbsph=orbitovl/orbsph $(if $(ORB_GEV),gevo=orbitovl/gevo) \
@@ -927,7 +942,7 @@ UQM_PRGS = hyper=hyper.pk hyhi=hyper_hi.prg \
 # dialogue, with its scripts' overlays, commovl/, and its text, commtext/)
 # (the game boots COMM: its title, a new game or a saved one; the
 # checks' copy, uqm64_v.d81, boots HYPER: a new game at once)
-UQM_DISK_DEP = hyper.pk hyper_hi.prg gev/gevh gev/gevs gev/hymus gev/qumus starmap.pk \
+UQM_DISK_DEP = hyper.pk hyper_hi.prg gev/gevh gev/gevs gev/spnl gev/hymus gev/qumus starmap.pk \
            solarsys.pk ssovl/ssfl1 orbit.pk orovl/ssgen1 orbitovl/orbtopo \
            battlec.pk ovlc \
            comm.pk commovl/stamp commovl/sb commovl/mn commtext/stamp sbpic ydpic ydicon ydtune odpic odicon \
@@ -966,6 +981,8 @@ ssovl_trip/ssfl1: solarsys_trip.prg $(SS_OVL_DEP)
 	sh tools/mkssovl.sh solarsys_trip.lbl ssovl_trip ssfl 0xC800 0x300 $(SS_FLAGS)
 gev/gevs_trip: solarsys_trip.prg $(GEV_DEP)
 	sh tools/mkgev.sh solarsys_trip.lbl $@ $(GEV_SS_SIZE) $(SS_FLAGS) -DSS_TRIP
+gev/spnl_trip: solarsys_trip.prg $(PN_DEP)
+	sh tools/mkspnl.sh solarsys_trip.lbl $@ $(PN_SIZE)
 orbit_trip.prg: $(ORBIT_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg
 	$(CL65) $(UQM_PRG_FLAGS) $(OR_FLAGS) $(ORB_GEV) -DSS_OVL_MAIN -DOR_TRIP $(SS_ASFLAGS) $(SS_IOFLAGS) $(OR_ASFLAGS) \
 	    $(OR_LDFLAGS) -m orbit_trip.map -Ln orbit_trip.lbl -o $@ $(ORBIT_GSRC)
@@ -978,11 +995,12 @@ LND_TRIP_FILES = lander_trip.pk lndtopo_trip.lz lndsp1.lz lndspr.lz
 LND_TRIP_DISK = lander=lander_trip.pk lndtopo=lndtopo_trip.lz \
                 lndsp1=lndsp1.lz lndspr=lndspr.lz
 uqm64_trip.d81: uqmbootp.prg hyper.pk hyper_hi.prg gev/gevh gev/hymus gev/qumus \
-                solarsys_trip.pk ssovl_trip/ssfl1 gev/gevs_trip orbit_trip.pk \
+                solarsys_trip.pk ssovl_trip/ssfl1 gev/gevs_trip gev/spnl_trip orbit_trip.pk \
                 orovl_trip/ssgen1 orbit_tripovl/orbtopo $(LND_TRIP_FILES) \
                 tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmbootp.prg hyper=hyper.pk \
 	    hyhi=hyper_hi.prg gevh=gev/gevh hymus=gev/hymus qumus=gev/qumus gevs=gev/gevs_trip \
+	    spnl=gev/spnl_trip \
 	    solarsys=solarsys_trip.pk orbit=orbit_trip.pk \
 	    $(subst ssovl/,ssovl_trip/,$(SS_OVLS)) \
 	    $(subst orovl/,orovl_trip/,$(OR_OVLS)) \
@@ -991,6 +1009,10 @@ uqm64_trip.d81: uqmbootp.prg hyper.pk hyper_hi.prg gev/gevh gev/hymus gev/qumus 
 	    $(LND_TRIP_DISK)
 vice-trip: uqm64_trip.d81
 	sh tools/vicetrip.sh uqm64_trip.d81
+# SOLARSYS's panel picture (the file spnl) on the C64 against
+# tools/pncheck.py's model of it, in the trip's flight
+vice-panel: uqm64_trip.d81 data/panel64.inc tools/pncheck.py
+	$(PYTHON) tools/pncheck.py uqm64_trip.d81 solarsys_trip.lbl
 # the same with the KERNAL's LOAD (VICE's virtual drive: no fast loader,
 # as with an SD2IEC or another drive): the fallback must work too
 vice-trip-kernal: uqm64_trip.d81
@@ -1015,14 +1037,17 @@ ssovl_slice/ssfl1: solarsys_slice.prg $(SS_OVL_DEP)
 gev/gevs_slice: solarsys_slice.prg $(GEV_DEP)
 	sh tools/mkgev.sh solarsys_slice.lbl $@ $(GEV_SS_SIZE) $(SS_FLAGS) \
 	    -DSS_TRIP -DTRIP_SLICE
+gev/spnl_slice: solarsys_slice.prg $(PN_DEP)
+	sh tools/mkspnl.sh solarsys_slice.lbl $@ $(PN_SIZE)
 uqm64_slice.d81: uqmbootp.prg hyper.pk hyper_hi.prg gev/gevh gev/hymus gev/qumus \
-                 starmap.pk solarsys_slice.pk ssovl_slice/ssfl1 gev/gevs_slice \
+                 starmap.pk solarsys_slice.pk ssovl_slice/ssfl1 gev/gevs_slice gev/spnl_slice \
                  orbit_trip.pk orovl_trip/ssgen1 battlec.pk ovlc comm.pk \
                  commovl/stamp commovl/sb commovl/mn commtext/stamp sbpic ydpic ydicon ydtune odpic odicon $(LND_TRIP_FILES) \
                  lrep/stamp tools/mkd81.sh
 	BATTLE_OVL=ovlc sh tools/mkd81.sh $@ uqmbootp.prg hyper=hyper.pk \
 	    hyhi=hyper_hi.prg starmap=starmap.pk \
 	    gevh=gev/gevh hymus=gev/hymus qumus=gev/qumus gevs=gev/gevs_slice \
+	    spnl=gev/spnl_slice \
 	    solarsys=solarsys_slice.pk orbit=orbit_trip.pk \
 	    $(subst ssovl/,ssovl_slice/,$(SS_OVLS)) \
 	    $(subst orovl/,orovl_trip/,$(OR_OVLS)) \

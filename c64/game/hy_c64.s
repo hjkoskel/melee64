@@ -482,8 +482,8 @@ _hy_dec:
 
 SCREEN  = $C000
 P_COL   = 30
-P_X     = 3
-P_Y     = 4
+P_X     = 1
+P_Y     = 2
 
         .bss
 _hc_u:      .res 2

@@ -116,19 +116,22 @@ ip_world_frame (const sys_desc *world)
 }
 #endif
 
+#ifndef SS_PANEL
 static void
 panel_line (ph_u8 y, const char *s, ph_u8 fg)
 {
     bm_text (SSR_PANEL_X + 2, y, s, fg, 0);
 }
+#endif
 
 /* SHIP_LINES: SOLARSYS's panel shows the ship's fuel, crew and escorts
- * (its test build, SS_RCHK, has no room) */
-#if defined (PRG_SOLARSYS) && !defined (SS_RCHK)
+ * (its test build, SS_RCHK, has no room); SS_PANEL (the game's): as
+ * UQM's status panel instead (ipdraw64.h) */
+#if defined (PRG_SOLARSYS) && !defined (SS_RCHK) && !defined (SS_PANEL)
 #define SHIP_LINES
 #endif
 
-#ifdef SHIP_LINES
+#if defined (SHIP_LINES) || defined (SS_PANEL)
 /* v in decimal at p (frac 1: tenths, as the stars' coordinates, its last
  * digit after a point); its end */
 static char *
@@ -224,6 +227,109 @@ ship_lines (void)
 }
 #endif
 
+#ifdef SS_PANEL
+/* the panel's rows above its picture (UQM: the SIS title's coordinates,
+ * the captain's box, the flagship's name): s centred in cell row cy */
+static void
+panel_mid (ph_u8 cy, const char *s, ph_u8 fg)
+{
+    ph_i16 w = bm_text_width (s);
+
+    /* (wider than the boxes: from their left, the rest clipped) */
+    bm_text ((ph_i16) (PN_X + (w < BM_WIDTH - PN_X
+            ? (BM_WIDTH - PN_X - w) >> 1 : 1)), (ph_i16) (cy << 3),
+            s, fg, 0);
+}
+
+/* a name the player may edit (COMM's menu): PETSCII, the font ASCII */
+static void
+panel_name (ph_u8 cy, const char *s, ph_u8 fg)
+{
+    char b[SIS_NAME_SIZE];
+    ph_u8 i, c;
+
+    for (i = 0; i < SIS_NAME_SIZE - 1 && (c = (ph_u8) s[i]) != 0; ++i)
+        b[i] = (char) (c >= 0xC1 && c <= 0xDA ? c - 0x80
+                : c >= 0x41 && c <= 0x5A ? c + 0x20 : c);
+    b[i] = 0;
+    panel_mid (cy, b, fg);
+}
+
+static ph_u8 shown_day = 0xFF;      /* the date's day shown ($FF: none) */
+
+void
+ip_date (void)
+{
+    char buf[12];
+    ph_i16 x0, x1;
+
+    if (shown_day == g_uqm.day_index)
+        return;
+    shown_day = g_uqm.day_index;
+    /* (the panel's clip; the view's, as it was, after: the main loop's
+     * call comes between the view's draws) */
+    x0 = bm_x0;
+    x1 = bm_x1;
+    bm_x0 = PN_X;
+    bm_x1 = BM_WIDTH;
+    /* (UQM: the status message's box; HYPER's order, day.month.year) */
+    bm_clear_cells (PN_X >> 3, PN_DATE, (BM_WIDTH - PN_X) >> 3, 1,
+            C_LTGREEN, C_GREEN);
+    buf[0] = (char) ('0' + g_uqm.day_index / 10);
+    buf[1] = (char) ('0' + g_uqm.day_index % 10);
+    buf[2] = '.';
+    buf[3] = (char) ('0' + g_uqm.month_index / 10);
+    buf[4] = (char) ('0' + g_uqm.month_index % 10);
+    buf[5] = '.';
+    put_dec (buf + 6, g_uqm.year_index, 0);
+    panel_mid (PN_DATE, buf, C_LTGREEN);
+    bm_x0 = x0;
+    bm_x1 = x1;
+}
+
+void
+ip_panel (ph_u8 planet)
+{
+    char buf[16];
+    const star64 *s = &g_uqm.star;
+    char *p;
+
+    /* (the margin, cell column 31: what the view's ovals drew there
+     * gone, they clip at x 256, bitmap64.h) */
+    bm_clear_cells (SSR_PANEL_X >> 3, 0, 1, BM_HEIGHT >> 3, C_WHITE,
+            C_DGREY);
+    bm_clear_cells (PN_X >> 3, 0, (BM_WIDTH - PN_X) >> 3, PN_CY, C_WHITE,
+            C_DGREY);
+    bm_clear_cells (PN_X >> 3, 5, (BM_WIDTH - PN_X) >> 3, 2, C_CYAN,
+            C_BLUE);
+    bm_clear_cells (PN_X >> 3, 7, (BM_WIDTH - PN_X) >> 3, 1, C_YELLOW,
+            C_BLACK);
+    bm_clip (SSR_PANEL_X, 0, BM_WIDTH, BM_HEIGHT);
+    /* (g_uqm.star_name: uqm_set_star's) */
+    if (g_uqm.star_pre[0])
+    {
+        panel_mid (0, g_uqm.star_pre, C_YELLOW);
+        panel_mid (1, g_uqm.star_name, C_YELLOW);
+    }
+    else
+        panel_mid (0, g_uqm.star_name, C_YELLOW);
+    p = put_tenths (buf, s->x);
+    *p++ = ':';
+    put_tenths (p, s->y);
+    panel_mid (2, buf, C_WHITE);
+    if (planet)
+    {
+        strcpy (buf, "Planet ");
+        put_dec (buf + 7, planet, 0);
+        panel_mid (3, buf, C_LTGREEN);
+    }
+    panel_mid (5, "CAPTAIN", C_CYAN);
+    panel_name (6, g_uqm.captain_name, C_WHITE);
+    panel_name (7, g_uqm.ship_name, C_YELLOW);
+    shown_day = 0xFF;               /* (the date: ip_date, drawn anew) */
+    ip_date ();
+}
+#else
 void
 ip_panel (ph_u8 planet)
 {
@@ -267,3 +373,4 @@ ip_panel (ph_u8 planet)
     ship_lines ();
 #endif
 }
+#endif /* SS_PANEL */

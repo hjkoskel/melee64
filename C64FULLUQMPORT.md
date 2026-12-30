@@ -724,6 +724,38 @@ reductions and how it is checked.
   Totals only, no line per ship (the choice made: the layout kept). The
   room came from the rare game events, now a file each program loads
   when one falls due (§7.13, and §7.16 "HYPER and SOLARSYS").
+- **As built (2026-12-30): UQM's status panel.** The panel now looks
+  like UQM's (`status.c`, `flagship.c` DrawFlagshipStats; the user
+  chose the solar system first, and UQM's ship icons).
+  - **SOLARSYS** (`SS_PANEL`): cells 32..39 (cell 31: a grey margin,
+    as the view's ovals clip at x 256). `ip_panel` draws the star's
+    name, the position and the planet (rows 0..3), the captain's box
+    (CAPTAIN, the captain's name, the ship's name: rows 5..7) and the
+    date's green bar (row 22, `ip_date`, called from the main loop as
+    the day changes, with its own clip). Rows 9..20 are the picture:
+    `tools/mkpanel.py` makes `data/panel64.inc` from UQM's
+    `flagshipstatus` art, its module, thruster and jet frames, and the
+    23 races' 16x16 `*-icons-000` icons (one colour each). It is drawn
+    by `game/sspanel_c64.s`, the file `spnl` (7 blocks, packed as the
+    rare events' files; `tools/mkspnl.sh`), loaded into the bitmap's
+    RAM at `$E300` as SOLARSYS starts and after a rare event, before
+    the view is drawn: the hull, the modules in their slots (UQM's
+    frames at slot k, 3 pixels a slot), FUEL (whole units, as UQM) and
+    CREW, and each escort's icon in UQM's grid order (rows 2,3,1,4,0,5,
+    left and right in turn). `bm_clear` leaves cells 32..39 as they
+    are. Cost: about 0.7 s more for each SOLARSYS start; the user kept
+    the RAM rather than 0.4 s of it (the picture's code in the start's
+    code and its icons resident: about 900 bytes). Checked by `make
+    vice-panel` (`tools/pncheck.py`: the C64's panel against a model
+    of it, every pixel and colour but the numbers' cells; then another
+    day and the date drawn). The game disk: 14 blocks free (22 before;
+    `spnl` 7, HYPER's `hyhi` 1 more).
+  - **HYPER**: text only, in UQM's order and colours (its charset is
+    full: a picture would need a split screen and a second charset,
+    about 1.2 KB). HYPERSPACE, X, Y; CAPTAIN (cyan), the captain's and
+    the ship's names; FUEL; CREW (green), ESCORTS; the date (green);
+    AUTOPILOT. FUEL stays yellow: red on the grey paper is unreadable
+    in multicolour text.
 
 ### 7.3 Hyperspace
 

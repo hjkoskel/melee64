@@ -198,8 +198,9 @@ The intro tells the story so far, with pictures, subtitles and music.
 
 Hyperspace is how you travel between stars. The red field is
 hyperspace, the white dots are stars, and your flagship is in the
-middle. The panel on the right shows:
+middle. The panel on the right shows, in the original game's order:
 - your position (X, Y);
+- the captain's name and the flagship's name;
 - the fuel;
 - the flagship's crew and how many escort ships fly with it;
 - the date;
@@ -253,7 +254,14 @@ aids from the port's development.
 ![Sol's system](img/solarsys.png)
 
 Inside a star's system, the planets circle the sun along their orbits.
-The panel shows the star's name, the fuel, the crew and the escorts.
+The panel on the right is the original game's status panel:
+- the star's name, your position and the nearest planet;
+- the captain's name and the flagship's name;
+- a picture of the flagship with its fitted modules, its fuel (FUEL)
+  and its crew (CREW);
+- your escort ships, each as its race's icon, in the grids on either
+  side of the flagship;
+- the date, in the green bar.
 
 | Control | What it does |
 |---|---|
