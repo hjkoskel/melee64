@@ -2121,6 +2121,33 @@ entered and left):**
     `obj_step`, `rand_mod` on 103,296 remainders, `lnd_at`.
   - **Memory:** the colour cells' buffers and the new tables in LOWBSS
     ($0200-$057F); LANDER has 1,497 bytes free.
+  - **Second round** (2026-12-30; exact the same way, and `test_lander
+    -v`'s 23,425 step checksums unchanged): the check now draws 21.3 Hz
+    (was 15.0); without its own cycles **26.2 Hz** (was 18.0), so the
+    game's lander draws at 25 Hz, a frame every other one.  A draw
+    12,100 cycles (was 19,400), a step 8,500 of the game's (was 10,500).
+    A profile (`viceprof.py`) showed where:
+    - `sprites` in assembler (`lnd_c64.s`): the elements' frames,
+      colours, anchors and places, the same skip turn when over seven;
+      2,400 cycles a draw on average, was about 9,100.
+    - `ld_copy`'s addresses: the stores' high bytes flipped between the
+      buffers ($C0.. and $C4..) instead of worked out every view, the
+      sources' set unrolled when the whole view is on the map (9,400
+      cycles a view, was 10,400).
+    - `lc_scan`: `lander_collide`'s walk of the elements (kind, gone,
+      `bm_near`, `obj_box`'s box, `bm_meets`), only the rare meetings
+      left to C.
+    - `mm_rows`: `masks_meet`'s rows in bytes (a window of five bytes,
+      then 0-7 bit shifts) instead of 32-bit shifts per row.
+    - The elements' and the lava's x wrap by subtraction instead of
+      cc65's `% LND_W` division.
+    - `lndcheck` tests the new routines too: `sprites` on 6,000 cases,
+      `lc_scan` on 4,000 element lists, `mm_rows` on 46,248 places (a
+      changed constant gives tens to thousands of differences).
+    - Memory: LANDER 3,583 bytes free (108 bytes used).
+  - **Left:** `build_object_list` (about 5,000 cycles a step: the
+    elements' steps, animation, lightning) and `shot_collide`, if the
+    steps should go faster still.
 - **ORBIT's turning planet** (2026-12-26; a new picture, so not exact
   to UQM, but the C64 is the host's model):
   - **What it is:** a 35 x 33 sphere of fat pixels (70 x 66 screen

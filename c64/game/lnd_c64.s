@@ -32,9 +32,13 @@
         .export _lnd_at, _lnd_at_init, _bm_meets, _bm_set, _bm_near
         .export _lnd_rel_x, _bm_dx, _bm_dy
         .export _node_scan, _ns_lo, _ns_cnt, _ns_node, _obj_step
-        .export _rand_mod
+        .export _rand_mod, _sprites, _ld_rot, _lc_scan
+        .export _mm_rows, _mm_dx, _mm_dy
         .export _bm_x, _bm_y, _bm_l0, _bm_l1, _bm_l2, _bm_l3
         .import _ld_map, _ld_lev, _lnd_obj_pool, _lnd, _lnd_w, _TFB_Random
+        .import _lnd_head, _lnd_spr_col, _lnd_life_col, _lnd_life_x2
+        .import _lnd_life_anchor, _lnd_spr_box, _lnd_life_box, _lnd_lava_box
+        .import _mask_a, _mask_b
         .import popax, popa
         .importzp ptr1, ptr2, tmp1, tmp2, tmp3, tmp4, sreg
 
@@ -68,6 +72,54 @@ VELOCITY_SCALE = 32
 BIOLOGICAL_SCAN = 2
 ROWS       = 38                     ; LD_ROWS
 VIEW_ROWS  = 21
+; sprites (main_lander.c's screen; data/lander64.h's frames)
+L_Y        = 4                      ; offsetof (lnd_state, y)
+L_OFFSET   = 6                      ; ... offset
+L_FACING   = 8                      ; ... facing
+L_CREW     = 26                     ; ... crew
+L_SHIELD   = 27                     ; ... shield_hit
+L_DAMAGE   = 28                     ; ... damage
+O_KIND     = 0                      ; offsetof (lnd_obj, kind)
+O_FLAGS    = 1
+O_NEXT     = 2
+O_HP       = 27                     ; ... hit_points
+O_FACING   = 29
+O_FRAME    = 30
+O_FLASH    = 31
+O_TYPE     = 33
+LND_NONE   = $FF
+LF_GONE    = 2
+LK_LIFE    = 1
+LK_SHOT    = 2
+LK_QUAKE   = 3
+LK_LAVA    = 4
+LK_LIGHTNING = 5
+LK_EXPLOSION = 6
+LND_EXPL_FRAME = 46
+LS_LANDER  = 0
+LS_LANDER_AX = 11
+LS_LANDER_AY = 10
+LS_SHOT    = 16
+LS_SHOT_AX = 11
+LS_SHOT_AY = 10
+LS_EXPL    = 32
+LS_EXPL_AX = 10
+LS_EXPL_AY = 7
+LS_QUAKE   = 42
+LS_QUAKE_AX = 11
+LS_QUAKE_AY = 10
+LS_LIGHT   = 65
+LS_LIGHT_AX = -3
+LS_LIGHT_AY = 23
+LS_CAN     = 75
+LS_CAN_AX  = 11
+LS_CAN_AY  = 10
+LS_COUNT   = 79
+SPR_PTR    = 64                     ; main_lander.c's
+LANDER_SX  = 160
+LANDER_LINE = 135
+SP_TOP     = 55                     ; main_lander.c's TOP_LINE
+SP_LAST    = 215                    ; ... LAST_LINE
 
         .bss
 _ld_frames: .res 1
@@ -103,7 +155,37 @@ t_lo:       .res 1                  ; ... the stores' address
 t_hi:       .res 1
 off_lo:     .res 1                  ; ... the sources' offset
 off_hi:     .res 1
+db_ok:      .res 1                  ; ... 1: the stores' addresses set,
+db_buf:     .res 1                  ; for this buffer
 mv:         .res 4                  ; rand_mod: the random number
+sp_back:    .res 1                  ; sprites: the buffer
+sp_s:       .res 1                  ; ... the next sprite
+sp_skip:    .res 1                  ; ... the elements passed over
+_ld_rot:    .res 1                  ; ... their turn (too many)
+sp_g:       .res 1                  ; ... a sprite's frame,
+sp_col:     .res 1                  ; ... colour,
+sp_big:     .res 1                  ; ... doubled,
+sp_ax:      .res 1                  ; ... anchor,
+sp_ay:      .res 1
+sp_xl:      .res 1                  ; ... place (x: the screen's
+sp_xh:      .res 1                  ; pixels, y: the raster line)
+sp_yl:      .res 1
+sp_yh:      .res 1
+lc_i:       .res 1                  ; lc_scan: the element
+bx_lo:      .res 1                  ; ... its box's index
+bx_hi:      .res 1
+_mm_dx:     .res 1                  ; mm_rows: mask b's place relative
+_mm_dy:     .res 1                  ; to a's (signed)
+mm_n:       .res 1                  ; ... the rows left
+mm_ia:      .res 1                  ; ... a's row's offset
+mm_ib:      .res 1                  ; ... b's
+mm_k:       .res 1                  ; ... the window's offset
+mm_s:       .res 1                  ; ... the bits to shift
+mm_left:    .res 1                  ; ... 1: left (dx < 0)
+mm_w:       .res 7                  ; ... 0, 0, b's row, 0, 0
+mm_v0:      .res 1                  ; ... b's row shifted
+mm_v1:      .res 1
+mm_v2:      .res 1
 
 ; (not zeroed: the IRQ reads the first _ld_cl_n; lnd_at's table, made
 ; by lnd_at_init)
@@ -659,8 +741,24 @@ _bm_meets:
 ; at _ld_cc; past the map's edge (wrap = COLS - _ld_cc < 40) the loads'
 ; set again for the columns wrap..39, from the rows' starts
 _ld_copy:
+        tay                         ; (the buffer)
+        lda db_ok
+        bne :+
+        jmp @full
+:       cpy db_buf
+        bne :+
+        jmp @dsame
+:       sty db_buf                  ; the other buffer: the stores' high
+        .repeat VIEW_ROWS, I        ; bytes 4 pages over ($C0.. <-> $C4..)
+        lda @blk + 5 + 6 * I
+        eor #$04
+        sta @blk + 5 + 6 * I
+        .endrepeat
+        jmp @dsame
+@full:  sty db_buf                  ; the first: the stores' addresses
+        inc db_ok
         ldx #$C0
-        cmp #0
+        tya
         beq :+
         ldx #$C4
 :       stx t_hi
@@ -682,7 +780,7 @@ _ld_copy:
         tax
         cpx #VIEW_ROWS * 6
         bne @dst
-        lda #COLS
+@dsame: lda #COLS
         sec
         sbc _ld_cc
         sta wrap                    ; the columns before the map wraps
@@ -733,7 +831,21 @@ _ld_copy:
 ; the loads' addresses: row r's the map's row _ld_cr + r (signed) +
 ; off_hi:off_lo, or zero40 off the map
 @src:   lda _ld_cr
-        sta row
+        cmp #ROWS - VIEW_ROWS + 1   ; all on the map (negative: >= $80)
+        bcc :+
+        jmp @slow
+:       tay
+        .repeat VIEW_ROWS, I
+        lda rows_lo + I,y
+        clc
+        adc off_lo
+        sta @blk + 1 + 6 * I
+        lda rows_hi + I,y
+        adc off_hi
+        sta @blk + 2 + 6 * I
+        .endrepeat
+        rts
+@slow:  sta row
         ldx #0
 @s:     lda row
         cmp #ROWS                   ; (negative: >= $80, off too)
@@ -932,7 +1044,594 @@ _lnd_under_io:
         plp
         rts
 
+;
+; void __fastcall__ sprites (ph_u8 back): the sprites of buffer back
+; (main_lander.c's draw; tools/lndcheck.py has its C as a model): the
+; registers _ld_sx.._ld_syx, the pointers at the buffer's $3F8 on.
+; Sprite 0 the lander (if its crew is left), then the elements in the
+; list's order but the lava spots and the gone, from 1 while any is
+; left: more than 7 of them take turns (the first rot++ % n passed
+; over).  An element's sprite (obj): its frame, colour, anchor (doubled
+; with the sprite), at x = lnd_rel_x (o->x) + LANDER_SX - ax, y = o->y -
+; lnd.y + LANDER_LINE - ay; none for other kinds or off the screen (x <=
+; -48, x >= 344, y <= SP_TOP - 42, y >= SP_LAST).
+_sprites:
+        sta sp_back
+        lda #0
+        sta _ld_sxh
+        sta _ld_sen
+        sta _ld_sxx
+        sta _ld_syx
+        sta sp_big
+        sta sp_s
+        lda _lnd + L_CREW
+        beq @elems
+        ; the lander
+        lda _lnd + L_FACING
+        clc
+        adc #LS_LANDER
+        sta sp_g
+        lda #<(LANDER_SX - LS_LANDER_AX)
+        sta sp_xl
+        lda #>(LANDER_SX - LS_LANDER_AX)
+        sta sp_xh
+        lda _lnd + L_OFFSET
+        clc
+        adc #<(LANDER_LINE - LS_LANDER_AY)
+        sta sp_yl
+        lda _lnd + L_DAMAGE
+        lsr a
+        bcc @lcol
+        lda #2
+        ldx _lnd + L_SHIELD
+        beq :+
+        lda #7
+:       sta sp_col
+        jmp @lput
+@lcol:  ldx sp_g
+        lda _lnd_spr_col,x
+        sta sp_col
+@lput:  jsr put
+@elems: lda #1
+        sta sp_s
+        ; n: the elements not lava, not gone
+        ldx #0
+        ldy _lnd_head
+@cnt:   cpy #LND_NONE
+        beq @counted
+        lda at_lo,y
+        sta ptr1
+        lda at_hi,y
+        sta ptr1 + 1
+        ldy #O_KIND
+        lda (ptr1),y
+        cmp #LK_LAVA
+        beq @cn
+        iny                         ; O_FLAGS
+        lda (ptr1),y
+        and #LF_GONE
+        bne @cn
+        inx
+@cn:    ldy #O_NEXT
+        lda (ptr1),y
+        tay
+        jmp @cnt
+@counted:
+        lda #0
+        sta sp_skip
+        cpx #8
+        bcc @list
+        stx tmp1                    ; rot++ % n (n >= 8)
+        lda _ld_rot
+        inc _ld_rot
+@mod:   cmp tmp1
+        bcc :+
+        sbc tmp1
+        jmp @mod
+:       sta sp_skip
+@list:  ldy _lnd_head
+@el:    cpy #LND_NONE
+        beq @done
+        lda sp_s
+        cmp #8
+        bcs @done
+        lda at_lo,y
+        sta ptr1
+        lda at_hi,y
+        sta ptr1 + 1
+        ldy #O_KIND
+        lda (ptr1),y
+        cmp #LK_LAVA
+        beq @next
+        iny                         ; O_FLAGS
+        lda (ptr1),y
+        and #LF_GONE
+        bne @next
+        lda sp_skip
+        beq :+
+        dec sp_skip
+        jmp @next
+:       jsr obj
+        clc
+        adc sp_s
+        sta sp_s
+@next:  ldy #O_NEXT
+        lda (ptr1),y
+        tay
+        jmp @el
+@done:  rts
+
+; the element at ptr1's sprite sp_s: A 1, or 0 (none)
+obj:    lda #0
+        sta sp_big
+        ldy #O_KIND
+        lda (ptr1),y
+        cmp #LK_LIFE
+        bne @shot
+        ldy #O_HP
+        lda (ptr1),y
+        beq @can
+        ldy #O_TYPE
+        lda (ptr1),y
+        tax
+        asl a
+        asl a
+        sta tmp1
+        ldy #O_FRAME
+        lda (ptr1),y
+        and #3
+        clc
+        adc tmp1
+        clc
+        adc #LS_COUNT
+        sta sp_g
+        lda _lnd_life_col,x
+        sta sp_col
+        lda _lnd_life_x2,x
+        sta sp_big
+        txa
+        asl a
+        tax
+        lda _lnd_life_anchor,x
+        sta sp_ax
+        lda _lnd_life_anchor + 1,x
+        sta sp_ay
+        ldy #O_FLASH
+        lda (ptr1),y
+        lsr a
+        bcc @place
+        lda #1                      ; (stunned: the flash)
+        sta sp_col
+        jmp @place
+@can:   ldy #O_FRAME
+        lda (ptr1),y
+        and #3
+        clc
+        adc #LS_CAN
+        ldx #LS_CAN_AX
+        ldy #LS_CAN_AY
+        jmp @col
+@shot:  cmp #LK_SHOT
+        bne @quake
+        ldy #O_FACING
+        lda (ptr1),y
+        clc
+        adc #LS_SHOT
+        ldx #LS_SHOT_AX
+        ldy #LS_SHOT_AY
+        jmp @col
+@quake: cmp #LK_QUAKE
+        bne @light
+        ldy #O_FRAME
+        lda (ptr1),y
+        clc
+        adc #LS_QUAKE
+        ldx #LS_QUAKE_AX
+        ldy #LS_QUAKE_AY
+        jmp @col
+@light: cmp #LK_LIGHTNING
+        bne @expl
+        inc sp_big
+        ldy #O_FRAME
+        lda (ptr1),y
+        clc
+        adc #LS_LIGHT
+        ldx #<LS_LIGHT_AX
+        ldy #LS_LIGHT_AY
+        jmp @col
+@expl:  cmp #LK_EXPLOSION
+        beq :+
+        lda #0                      ; (no sprite)
+        rts
+:       ldy #O_FRAME
+        lda (ptr1),y
+        clc
+        adc #<(LS_EXPL - LND_EXPL_FRAME)
+        ldx #LS_EXPL_AX
+        ldy #LS_EXPL_AY
+@col:   sta sp_g
+        stx sp_ax
+        sty sp_ay
+        tax
+        lda _lnd_spr_col,x
+        sta sp_col
+@place: lda sp_big
+        beq :+
+        asl sp_ax
+        asl sp_ay
+        ; x = lnd_rel_x (o->x) + LANDER_SX - ax
+:       ldy #O_X
+        lda (ptr1),y
+        pha
+        iny
+        lda (ptr1),y
+        tax
+        pla
+        jsr _lnd_rel_x
+        clc
+        adc #<LANDER_SX
+        sta sp_xl
+        txa
+        adc #>LANDER_SX
+        sta sp_xh
+        ldx #0
+        lda sp_ax
+        bpl :+
+        dex
+:       stx tmp1
+        lda sp_xl
+        sec
+        sbc sp_ax
+        sta sp_xl
+        lda sp_xh
+        sbc tmp1
+        sta sp_xh
+        ; y = o->y - lnd.y + LANDER_LINE - ay
+        ldx #0
+        lda sp_ay
+        bpl :+
+        dex
+:       stx tmp1
+        ldy #O_Y
+        lda (ptr1),y
+        sec
+        sbc _lnd + L_Y
+        sta sp_yl
+        iny
+        lda (ptr1),y
+        sbc _lnd + L_Y + 1
+        sta sp_yh
+        lda sp_yl
+        clc
+        adc #<LANDER_LINE
+        sta sp_yl
+        lda sp_yh
+        adc #>LANDER_LINE
+        sta sp_yh
+        lda sp_yl
+        sec
+        sbc sp_ay
+        sta sp_yl
+        lda sp_yh
+        sbc tmp1
+        sta sp_yh
+        ; on the screen (|x|, |y| < $4000: no overflow below)
+        lda sp_xl
+        clc
+        adc #47
+        lda sp_xh
+        adc #0
+        bmi @off                    ; x <= -48
+        lda sp_xl
+        cmp #<344
+        lda sp_xh
+        sbc #>344
+        bpl @off                    ; x >= 344
+        lda sp_yl
+        cmp #SP_TOP - 41
+        lda sp_yh
+        sbc #0
+        bmi @off                    ; y <= SP_TOP - 42
+        lda sp_yl
+        cmp #SP_LAST
+        lda sp_yh
+        sbc #0
+        bpl @off                    ; y >= SP_LAST
+        jsr put
+        lda #1
+        rts
+@off:   lda #0
+        rts
+
+; sprite sp_s: frame sp_g, its top left at sp_x (+ 24: the register's),
+; line sp_yl, colour sp_col, doubled if sp_big
+put:    ldx sp_s
+        lda sp_xl
+        clc
+        adc #24
+        sta _ld_sx,x
+        lda sp_xh
+        adc #0
+        lsr a                       ; (x & $100)
+        bcc :+
+        lda _ld_sxh
+        ora bits,x
+        sta _ld_sxh
+:       lda sp_yl
+        sta _ld_sy,x
+        lda sp_col
+        sta _ld_sc,x
+        lda _ld_sen
+        ora bits,x
+        sta _ld_sen
+        lda sp_big
+        beq :+
+        lda _ld_sxx
+        ora bits,x
+        sta _ld_sxx
+        lda _ld_syx
+        ora bits,x
+        sta _ld_syx
+:       lda sp_g
+        clc
+        adc #SPR_PTR
+        ldy sp_back
+        bne :+
+        sta $C3F8,x
+        rts
+:       sta $C7F8,x
+        rts
+
+; ph_u8 __fastcall__ lc_scan (ph_u8 i): game/lander64.c's (lander_collide,
+; after bm_set (the lander's box)): from element i on, the first one
+; not a shot, an explosion or gone whose box meets the lander's:
+; _bm_dx = lnd_rel_x (o->x), _bm_dy = o->y - lnd.y, bm_near, bm_meets
+; (obj_box's box); LND_NONE if none
+_lc_scan:
+        tay
+@el:    cpy #LND_NONE
+        beq @none
+        sty lc_i
+        lda at_lo,y
+        sta ptr2
+        lda at_hi,y
+        sta ptr2 + 1
+        ldy #O_KIND
+        lda (ptr2),y
+        cmp #LK_SHOT
+        beq @next
+        cmp #LK_EXPLOSION
+        beq @next
+        iny                         ; O_FLAGS
+        lda (ptr2),y
+        and #LF_GONE
+        bne @next
+        ldy #O_X
+        lda (ptr2),y
+        pha
+        iny
+        lda (ptr2),y
+        tax
+        pla
+        jsr _lnd_rel_x
+        sta _bm_dx
+        stx _bm_dx + 1
+        ldy #O_Y
+        lda (ptr2),y
+        sec
+        sbc _lnd + L_Y
+        sta _bm_dy
+        iny
+        lda (ptr2),y
+        sbc _lnd + L_Y + 1
+        sta _bm_dy + 1
+        jsr _bm_near
+        cmp #0
+        beq @next
+        jsr box
+        jsr _bm_meets
+        cmp #0
+        beq @next
+        lda lc_i
+        ldx #0
+        rts
+@next:  ldy #O_NEXT
+        lda (ptr2),y
+        tay
+        jmp @el
+@none:  lda #LND_NONE
+        ldx #0
+        rts
+
+; the box (A, X) of the element at ptr2 (game/lander64.c obj_box's, but
+; a shot's and an explosion's): a creature's (lnd_life_box[type]), a
+; canister's (lnd_spr_box[LS_CAN + (frame & 3)]), a quake's
+; (lnd_spr_box[LS_QUAKE + frame]), a lava spot's (lnd_lava_box[frame]),
+; the rest lightning's (lnd_spr_box[LS_LIGHT + frame])
+box:    ldy #O_FRAME
+        lda (ptr2),y
+        sta bx_lo
+        lda #0
+        sta bx_hi
+        ldy #O_KIND
+        lda (ptr2),y
+        cmp #LK_LIFE
+        bne @quake
+        ldy #O_HP
+        lda (ptr2),y
+        beq @can
+        ldy #O_TYPE
+        lda (ptr2),y
+        sta bx_lo
+        lda #<_lnd_life_box
+        ldx #>_lnd_life_box
+        jmp @at
+@can:   lda bx_lo
+        and #3
+        clc
+        adc #LS_CAN
+        sta bx_lo                   ; (< 256)
+        jmp @spr
+@quake: cmp #LK_QUAKE
+        bne @lava
+        lda #LS_QUAKE
+        bne @add                    ; (always)
+@lava:  cmp #LK_LAVA
+        bne @light
+        lda #<_lnd_lava_box
+        ldx #>_lnd_lava_box
+        jmp @at
+@light: lda #LS_LIGHT
+@add:   clc                         ; the index + A (16 bits)
+        adc bx_lo
+        sta bx_lo
+        bcc @spr
+        inc bx_hi
+@spr:   lda #<_lnd_spr_box
+        ldx #>_lnd_spr_box
+        ; A, X + 4 * the index
+@at:    stx tmp1
+        asl bx_lo
+        rol bx_hi
+        asl bx_lo
+        rol bx_hi
+        clc
+        adc bx_lo
+        pha
+        lda tmp1
+        adc bx_hi
+        tax
+        pla
+        rts
+
+; ph_u8 mm_rows (void): game/lander64.c masks_meet's rows: _mask_b's
+; rows (24 pixels in 3 bytes, bit 7 of the first the left one) shifted
+; by _mm_dx (right if positive, -23..23) against _mask_a's, a's rows y
+; from max (dy, 0) below min (21 + dy, 21) with b's y - dy (_mm_dy,
+; -20..20): 1 if a pixel is in both.  A shift: whole bytes (the
+; window mm_w at mm_k), then 0..7 bits; bits past either end dropped
+_mm_rows:
+        lda #0
+        sta mm_w
+        sta mm_w + 1
+        sta mm_w + 5
+        sta mm_w + 6
+        lda _mm_dy
+        bmi @up
+        sta tmp1                    ; dy >= 0: a's rows from dy, b's
+        lda #21                     ; from 0, 21 - dy of them
+        sec
+        sbc tmp1
+        sta mm_n
+        lda tmp1
+        asl a
+        adc tmp1
+        sta mm_ia
+        lda #0
+        sta mm_ib
+        jmp @shift
+@up:    clc                         ; dy < 0: a's from 0, b's from -dy,
+        adc #21                     ; 21 + dy of them
+        sta mm_n
+        lda #0
+        sec
+        sbc _mm_dy
+        sta tmp1
+        asl a
+        adc tmp1
+        sta mm_ib
+        lda #0
+        sta mm_ia
+@shift: lda _mm_dx
+        bmi @left
+        tax                         ; right: dx = 8q + s, the window at
+        and #7                      ; 2 - q
+        sta mm_s
+        txa
+        lsr a
+        lsr a
+        lsr a
+        sta tmp1
+        lda #2
+        sec
+        sbc tmp1
+        sta mm_k
+        lda #0
+        sta mm_left
+        jmp @row
+@left:  eor #$FF                    ; left: -dx = 8q + s, at 2 + q
+        clc
+        adc #1
+        tax
+        and #7
+        sta mm_s
+        txa
+        lsr a
+        lsr a
+        lsr a
+        clc
+        adc #2
+        sta mm_k
+        lda #1
+        sta mm_left
+@row:   ldx mm_ib
+        lda _mask_b,x
+        sta mm_w + 2
+        lda _mask_b + 1,x
+        sta mm_w + 3
+        lda _mask_b + 2,x
+        sta mm_w + 4
+        ldx mm_k
+        lda mm_w,x
+        sta mm_v0
+        lda mm_w + 1,x
+        sta mm_v1
+        lda mm_w + 2,x
+        sta mm_v2
+        ldy mm_s
+        beq @and
+        lda mm_left
+        bne @ls
+@rs:    lsr mm_v0
+        ror mm_v1
+        ror mm_v2
+        dey
+        bne @rs
+        beq @and                    ; (always)
+@ls:    asl mm_v2
+        rol mm_v1
+        rol mm_v0
+        dey
+        bne @ls
+@and:   ldx mm_ia
+        lda _mask_a,x
+        and mm_v0
+        bne @hit
+        lda _mask_a + 1,x
+        and mm_v1
+        bne @hit
+        lda _mask_a + 2,x
+        and mm_v2
+        bne @hit
+        inx
+        inx
+        inx
+        stx mm_ia
+        lda mm_ib
+        clc
+        adc #3
+        sta mm_ib
+        dec mm_n
+        bne @row
+        lda #0
+        tax
+        rts
+@hit:   lda #1
+        ldx #0
+        rts
+
         .rodata
+bits:   .byte 1, 2, 4, 8, 16, 32, 64, 128
 rows_lo:
         .repeat ROWS, I
         .byte <(_ld_map + I * COLS)

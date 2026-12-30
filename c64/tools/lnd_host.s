@@ -5,10 +5,14 @@
 ;  apart, each with A and X from $08, $09, then a BRK.
 ;
         .export _ld_map, _ld_lev, _lnd_obj_pool, _lnd, _lnd_w, _TFB_Random
+        .export _lnd_head, _lnd_spr_col, _lnd_life_col, _lnd_life_x2
+        .export _lnd_life_anchor, _lnd_spr_box, _lnd_life_box, _lnd_lava_box
+        .export _mask_a, _mask_b
         .export popax, popa
         .exportzp ptr1, ptr2, tmp1, tmp2, tmp3, tmp4, sreg
         .import _ld_copy, _lnd_rel_x, _bm_set, _bm_meets, _rand_mod
         .import _lnd_at, _lnd_at_init, _bm_near, _node_scan, _obj_step
+        .import _sprites, _lc_scan, _mm_rows
 ptr1          = $02
 ptr2          = $04
 tmp1          = $06
@@ -21,6 +25,16 @@ _ld_lev       = $5400
 _lnd          = $5800               ; (lnd.x at LND_X)
 _lnd_w        = $5A00
 _lnd_obj_pool = $6000
+_lnd_head     = $7100               ; (sprites)
+_lnd_spr_col  = $7200               ; (256 bytes: any frame)
+_lnd_life_col = $7300
+_lnd_life_x2  = $7320
+_lnd_life_anchor = $7340
+_lnd_spr_box  = $7400               ; (lc_scan; any frame's)
+_lnd_life_box = $7800
+_lnd_lava_box = $7900
+_mask_a       = $7D00               ; (mm_rows)
+_mask_b       = $7D40
 
         .segment "STARTUP"
 .macro  call f
@@ -39,6 +53,9 @@ _lnd_obj_pool = $6000
         call _bm_near               ; $1038
         call _node_scan             ; $1040
         call _obj_step              ; $1048
+        call _sprites               ; $1050
+        call _lc_scan               ; $1058
+        call _mm_rows               ; $1060
 
 _TFB_Random:
         lda $12

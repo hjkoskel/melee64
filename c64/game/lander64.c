@@ -490,8 +490,9 @@ object_animation (void)
                 clamp_y (&l->y);
                 if (l->x < 0)
                     l->x = (ph_i16) (l->x + LND_W);
-                else
-                    l->x = (ph_i16) (l->x % LND_W);
+                else                /* (% LND_W, without the division) */
+                    while (l->x >= LND_W)
+                        l->x = (ph_i16) (l->x - LND_W);
                 l->facing = NORMALIZE_FACING (o->facing
                         + (ph_u8) (RAND_MOD (3) - 1));
             }
@@ -575,8 +576,9 @@ build_object_list (void)
                 clamp_y (&o->y);
             if (o->x < 0)
                 o->x = (ph_i16) (o->x + LND_W);
-            else
-                o->x = (ph_i16) (o->x % LND_W);
+            else                    /* (% LND_W, without the division) */
+                while (o->x >= LND_W)
+                    o->x = (ph_i16) (o->x - LND_W);
         }
         prev = i;
         nx = o->next;               /* (after the process: a lava spot
@@ -696,12 +698,14 @@ obj_mask (const lnd_obj *o, ph_s8 *ax, ph_s8 *ay)
 }
 
 /* a sprite row's 24 pixels (bit 23: the left one) */
+#if !(defined (__CC65__) && defined (LNDSPR_AT))
 static ph_u32
 mask_row (const ph_u8 *m, ph_u8 y)
 {
     m += y * 3;
     return (ph_u32) m[0] << 16 | (ph_u16) m[1] << 8 | m[2];
 }
+#endif
 
 #ifdef LNDSPR_AT
 /* the C64: the sprites are where the VIC shows them, the first 64
@@ -710,10 +714,16 @@ void __fastcall__ lnd_under_io (ph_u8 *dst, const ph_u8 *src);
 #ifdef __CC65__
 #pragma bss-name (push, "LTOPBSS")  /* (prg.cfg LTOPRAM: after the start) */
 #endif
-static ph_u8 mask_a[63], mask_b[63];
+ph_u8 mask_a[63], mask_b[63];       /* (game/lnd_c64.s mm_rows: them) */
 #ifdef __CC65__
 #pragma bss-name (pop)
 #endif
+#endif
+#if defined (__CC65__) && defined (LNDSPR_AT)
+/* game/lnd_c64.s: the loop below on mask_a, mask_b (mm_dx, mm_dy: dx,
+ * dy) */
+extern ph_s8 mm_dx, mm_dy;
+ph_u8 mm_rows (void);
 #endif
 
 /* two masks (their hotspots at (xa, ya) and (xb, yb)) meet: any pixel
@@ -724,14 +734,23 @@ masks_meet (const ph_u8 *ma, ph_s8 axa, ph_s8 aya, ph_i16 xa, ph_i16 ya,
 {
     ph_i16 dx = (ph_i16) ((xb - axb) - (xa - axa));
     ph_i16 dy = (ph_i16) ((yb - ayb) - (ya - aya));
+#if !(defined (__CC65__) && defined (LNDSPR_AT))
     ph_u8 y, y0, y1;
     ph_u32 r;
+#endif
 
     if (dx <= -24 || dx >= 24 || dy <= -21 || dy >= 21)
         return 0;
 #ifdef LNDSPR_AT
     lnd_under_io (mask_a, ma);
     lnd_under_io (mask_b, mb);
+#endif
+#if defined (__CC65__) && defined (LNDSPR_AT)
+    mm_dx = (ph_s8) dx;
+    mm_dy = (ph_s8) dy;
+    return mm_rows ();
+#else
+#ifdef LNDSPR_AT
     ma = mask_a;
     mb = mask_b;
 #endif
@@ -745,6 +764,7 @@ masks_meet (const ph_u8 *ma, ph_s8 axa, ph_s8 aya, ph_i16 xa, ph_i16 ya,
             return 1;
     }
     return 0;
+#endif
 }
 
 /* the lander's mask (its facing's frame) meets element o (at x
@@ -819,6 +839,35 @@ node_scan (ph_u8 k)
 }
 #endif
 
+/* from element i on, the first not a shot, an explosion or gone whose box
+ * meets the lander's (bm_set's; bm_dx, bm_dy its place relative to the
+ * lander's); LND_NONE if none (the C64's: game/lnd_c64.s) */
+#ifdef __CC65__
+ph_u8 __fastcall__ lc_scan (ph_u8 i);
+#else
+static ph_u8
+lc_scan (ph_u8 i)
+{
+    lnd_obj *o;
+
+    for (; i != LND_NONE; i = o->next)
+    {
+        o = LND_AT (i);
+        if (o->kind == LK_SHOT || o->kind == LK_EXPLOSION
+                || (o->flags & LF_GONE))
+            continue;
+        bm_dx = lnd_rel_x (o->x);
+        bm_dy = (ph_i16) (o->y - lnd.y);
+        if (!bm_near ())
+            continue;
+        ob = o;
+        if (bm_meets (obj_box ()))
+            break;
+    }
+    return i;
+}
+#endif
+
 /* the lander (at lx, ly; box lb) against the elements and the nodes */
 static void
 lander_collide (void)
@@ -834,18 +883,11 @@ lander_collide (void)
     if (lb[2] < lb[0])
         return;                     /* (it meets nothing) */
     bm_set (lb);
-    for (i = lnd_head; i != LND_NONE; i = o->next)
+    for (i = lc_scan (lnd_head); i != LND_NONE; i = lc_scan (o->next))
     {
         o = LND_AT (i);
-        if (o->kind == LK_SHOT || o->kind == LK_EXPLOSION
-                || (o->flags & LF_GONE))
-            continue;
-        bm_dx = lnd_rel_x (o->x);
-        bm_dy = (ph_i16) (o->y - lnd.y);
-        if (!bm_near ())
-            continue;
         ob = o;
-        if (!bm_meets (obj_box ()) || !lander_meets (o, bm_dx))
+        if (!lander_meets (o, bm_dx))
             continue;
         if (lnd.crew == 0 || lnd.in_transit)
             return;

@@ -119,7 +119,6 @@ static ph_u8 b_lava_ch[2][LAVA_MAX];
 #ifdef __CC65__
 #pragma bss-name (pop)
 #endif
-static ph_u8 rot;                   /* the sprites' turns (too many)   */
 
 #ifdef LND_RCHK
 #define RCHK_MARKS 64
@@ -282,153 +281,10 @@ node_cells (ph_u8 cc, ph_s8 cr)
     return n;
 }
 
-/* sprite's and obj_sprite's arguments (cc65: no C stack) */
-static ph_u8 sp_s, sp_g, sp_col, sp_big;
-static ph_i16 sp_x, sp_y;
-static const lnd_obj *sp_o;
-static const ph_u8 sp_bit[8] = { 1, 2, 4, 8, 16, 32, 64, 128 };
-
-/* sprite sp_s: frame sp_g (lndspr's), its top left at sp_x (the
- * screen's pixels), raster line sp_y, colour sp_col, doubled sp_big */
-static void
-sprite (void)
-{
-    ph_u8 s = sp_s, bit = sp_bit[sp_s];
-    ph_i16 x = (ph_i16) (sp_x + 24);
-
-    ld_sx[s] = (ph_u8) x;
-    if (x & 0x100)
-        ld_sxh |= bit;
-    ld_sy[s] = (ph_u8) sp_y;
-    ld_sc[s] = sp_col;
-    ld_sen |= bit;
-    if (sp_big)
-    {
-        ld_sxx |= bit;
-        ld_syx |= bit;
-    }
-    SCREEN (back)[0x3F8 + s] = (ph_u8) (SPR_PTR + sp_g);
-}
-
-/* element sp_o's sprite sp_s: 0 if it has none, or is off the screen */
-static ph_u8
-obj_sprite (void)
-{
-    const lnd_obj *o = sp_o;
-    ph_u8 g, col, big = 0;
-    ph_s8 ax, ay;
-    ph_i16 x, y;
-
-    switch (o->kind)
-    {
-        case LK_LIFE:
-            if (o->hit_points)
-            {
-                g = (ph_u8) (LS_COUNT + (o->type << 2) + (o->frame & 3));
-                col = lnd_life_col[o->type];
-                big = lnd_life_x2[o->type];
-                ax = lnd_life_anchor[o->type][0];
-                ay = lnd_life_anchor[o->type][1];
-                if (o->flash & 1)
-                    col = 1;        /* (stunned: the flash) */
-            }
-            else
-            {
-                g = (ph_u8) (LS_CAN + (o->frame & 3));
-                col = lnd_spr_col[g];
-                ax = LS_CAN_AX;
-                ay = LS_CAN_AY;
-            }
-            break;
-        case LK_SHOT:
-            g = (ph_u8) (LS_SHOT + o->facing);
-            col = lnd_spr_col[g];
-            ax = LS_SHOT_AX;
-            ay = LS_SHOT_AY;
-            break;
-        case LK_QUAKE:
-            g = (ph_u8) (LS_QUAKE + o->frame);
-            col = lnd_spr_col[g];
-            ax = LS_QUAKE_AX;
-            ay = LS_QUAKE_AY;
-            break;
-        case LK_LIGHTNING:
-            g = (ph_u8) (LS_LIGHT + o->frame);
-            col = lnd_spr_col[g];
-            ax = LS_LIGHT_AX;
-            ay = LS_LIGHT_AY;
-            big = 1;
-            break;
-        case LK_EXPLOSION:
-            g = (ph_u8) (LS_EXPL + (ph_u8) (o->frame - LND_EXPL_FRAME));
-            col = lnd_spr_col[g];
-            ax = LS_EXPL_AX;
-            ay = LS_EXPL_AY;
-            break;
-        default:
-            return 0;
-    }
-    if (big)
-    {
-        ax = (ph_s8) (ax << 1);
-        ay = (ph_s8) (ay << 1);
-    }
-    x = (ph_i16) (lnd_rel_x (o->x) + LANDER_SX - ax);
-    y = (ph_i16) (o->y - lnd.y + LANDER_LINE - ay);
-    if (x <= -48 || x >= 344 || y <= TOP_LINE - 42 || y >= LAST_LINE)
-        return 0;
-    sp_g = g;
-    sp_x = x;
-    sp_y = y;
-    sp_col = col;
-    sp_big = big;
-    sprite ();
-    return 1;
-}
-
-static void
-sprites (void)
-{
-    ph_u8 s = 1, i, n = 0, skip, g;
-    const lnd_obj *o;
-
-    ld_sxh = ld_sen = ld_sxx = ld_syx = 0;
-    /* the lander (gone: its explosion, an element) */
-    if (lnd.crew)
-    {
-        g = (ph_u8) (LS_LANDER + lnd.facing);
-        sp_s = 0;
-        sp_g = g;
-        sp_x = LANDER_SX - LS_LANDER_AX;
-        sp_y = (ph_i16) (LANDER_LINE + lnd.offset - LS_LANDER_AY);
-        sp_col = (ph_u8) (lnd.damage & 1 ? (lnd.shield_hit ? 7 : 2)
-                : lnd_spr_col[g]);
-        sp_big = 0;
-        sprite ();
-    }
-    /* the elements: the ones that do not fit take turns */
-    for (i = lnd_head; i != LND_NONE; i = o->next)
-    {
-        o = LND_AT (i);
-        if (o->kind != LK_LAVA && !(o->flags & LF_GONE))
-            ++n;
-    }
-    skip = (ph_u8) (n > 7 ? rot++ % n : 0);
-    for (i = lnd_head; i != LND_NONE && s < 8; i = o->next)
-    {
-        o = LND_AT (i);
-        if (o->kind == LK_LAVA || (o->flags & LF_GONE))
-            continue;
-        if (skip)
-        {
-            --skip;
-            continue;
-        }
-        sp_s = s;
-        sp_o = o;
-        s = (ph_u8) (s + obj_sprite ());
-    }
-}
+/* the sprites of buffer back: the lander's 0, the elements' 1..7 (more
+ * take turns): game/lnd_c64.s (tools/lndcheck.py checks it against
+ * the C it replaced) */
+void __fastcall__ sprites (ph_u8 back);
 
 /* the lava spots: characters */
 static ph_u8
@@ -509,7 +365,7 @@ draw (void)
     b_lava_n[back] = 0;
     n = lava (cc, cr, b_nodes[back]);
     ld_cl_n[back] = n;
-    sprites ();
+    sprites (back);
 
     ld_ys = ys;
     ld_xs = xs;
