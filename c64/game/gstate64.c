@@ -66,6 +66,25 @@ setGameState (ph_u16 startBit, ph_u16 endBit, ph_u8 val)
     }
 }
 
+/* (C64FULLUQMPORT.md section 5.6: what a program never calls is left out
+ * of it: GS_NO_* below) */
+#ifdef __CC65__
+#if defined (PRG_LANDER) || defined (PRG_ORBIT) || defined (PRG_HYPER)
+#define GS_NO_STATE32
+#endif
+#if defined (PRG_LANDER) || defined (PRG_ORBIT)
+#define GS_NO_TO_UNIVERSE
+#endif
+#if defined (PRG_LANDER) || (defined (PRG_ORBIT) && !defined (OR_RCHK))
+#define GS_NO_ESC_SET
+#endif
+#ifdef PRG_LANDER
+#define GS_NO_ACTIVATE                  /* ActivateStarShip */
+#define GS_NO_TO_LOG
+#endif
+#endif
+
+#ifndef GS_NO_STATE32
 ph_u32
 getGameState32 (ph_u16 startBit)
 {
@@ -85,8 +104,9 @@ setGameState32 (ph_u16 startBit, ph_u32 val)
     for (i = 0; i < 4; ++i, val >>= 8, startBit += 8)
         setGameState (startBit, startBit + 7, (ph_u8) val);
 }
+#endif
 
-#if !defined (PRG_SOLARSYS) || defined (SS_RCHK)  /* (SOLARSYS: its check) */
+#if (!defined (PRG_SOLARSYS) || defined (SS_RCHK)) && !defined (GS_NO_ESC_SET)
 void
 esc_set (ph_u8 i, ph_u8 race, ph_u8 crew, ph_u8 name)
 {
@@ -97,6 +117,7 @@ esc_set (ph_u8 i, ph_u8 race, ph_u8 crew, ph_u8 name)
 }
 #endif
 
+#ifndef GS_NO_ACTIVATE
 ph_i16
 ActivateStarShip (ph_u8 which_ship, ph_i16 state)
 {
@@ -135,6 +156,7 @@ ActivateStarShip (ph_u8 which_ship, ph_i16 state)
     }
     return 0;
 }
+#endif
 
 /* UQM's square_root (libs/math/sqrt.c; the C64's: sqrt_c64.s) */
 #ifndef __CC65__
@@ -213,7 +235,7 @@ square_root (ph_u32 value)
 #include <cc65.h>
 #endif
 
-#if !defined (PRG_SOLARSYS)        /* (SOLARSYS: unused) */
+#if !defined (PRG_SOLARSYS) && !defined (GS_NO_TO_UNIVERSE)  /* (SOLARSYS: unused) */
 #ifdef __CC65__
 #ifndef PRG_HYPER                  /* (HYPER: cv_div in hy_c64.s) */
 /* lx * 625, lx in 0 .. 0x3FFFF */
@@ -280,9 +302,9 @@ LOGY_TO_UNIVERSE (ph_i32 ly)
     return (ph_i16) (MAX_Y_UNIVERSE - (ly * UNIVERSE_UNITS_Y
             + (LOG_UNITS_Y >> 1)) / LOG_UNITS_Y);
 }
-#endif /* !PRG_SOLARSYS */
+#endif /* !PRG_SOLARSYS && !GS_NO_TO_UNIVERSE */
 
-#if !defined (PRG_SOLARSYS) || defined (SS_RCHK)  /* (SOLARSYS: its check) */
+#if (!defined (PRG_SOLARSYS) || defined (SS_RCHK)) && !defined (GS_NO_TO_LOG)
 ph_i32
 UNIVERSE_TO_LOGX (ph_i16 ux)
 {
@@ -302,7 +324,7 @@ UNIVERSE_TO_LOGX (ph_i16 ux)
 #define ENT_SOLARSYS
 #endif
 
-#if !defined (PRG_SOLARSYS) || defined (SS_RCHK)  /* (SOLARSYS: its check) */
+#if (!defined (PRG_SOLARSYS) || defined (SS_RCHK)) && !defined (GS_NO_TO_LOG)
 #ifdef ENT_SOLARSYS
 #pragma code-name (push, "ENTCODE")
 #endif

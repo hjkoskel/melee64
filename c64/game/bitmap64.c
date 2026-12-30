@@ -213,7 +213,7 @@ bm_cell (ph_i16 x, ph_i16 y, ph_u8 fg, ph_u8 prio)
 }
 #endif
 
-#if !defined (PRG_SOLARSYS)  /* (SOLARSYS: unused) */
+#if !defined (PRG_SOLARSYS) && !(defined (__CC65__) && defined (PRG_ORBIT))  /* (SOLARSYS, the C64's ORBIT: unused) */
 void
 bm_cell_bg (ph_u8 cx, ph_u8 cy, ph_u8 bg)
 {
@@ -223,7 +223,7 @@ bm_cell_bg (ph_u8 cx, ph_u8 cy, ph_u8 bg)
 }
 #endif
 
-#if !defined (PRG_SOLARSYS)  /* (SOLARSYS: unused) */
+#if !defined (PRG_SOLARSYS) && !(defined (__CC65__) && defined (PRG_ORBIT))  /* (SOLARSYS, the C64's ORBIT: unused) */
 ph_u8
 bm_cell_prio (ph_i16 x, ph_i16 y)
 {
@@ -695,7 +695,7 @@ bm_text (ph_i16 x, ph_i16 y, const char *s, ph_u8 fg, ph_u8 prio)
     return bm_tx - TINY_SPACE;
 }
 
-#if !defined (PRG_SOLARSYS)  /* (SOLARSYS: unused) */
+#if !defined (PRG_SOLARSYS) && !(defined (__CC65__) && defined (PRG_ORBIT))  /* (SOLARSYS, the C64's ORBIT: unused) */
 void
 bm_clear_rows (ph_u8 cx, ph_u8 w, ph_u8 y, ph_u8 h)
 {
@@ -710,7 +710,9 @@ bm_clear_rows (ph_u8 cx, ph_u8 w, ph_u8 y, ph_u8 h)
 }
 #endif
 
-#if !defined (PRG_SOLARSYS) || defined (SS_RCHK)  /* (SOLARSYS: its check) */
+/* (SOLARSYS, ORBIT: their checks') */
+#if (!defined (PRG_SOLARSYS) || defined (SS_RCHK)) \
+        && !(defined (__CC65__) && defined (PRG_ORBIT) && !defined (OR_RCHK))
 ph_u16
 bm_hash (void)
 {

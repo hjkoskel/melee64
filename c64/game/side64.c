@@ -87,6 +87,7 @@ side_generate (sys_desc *world)
     }
 }
 
+#if !(defined (__CC65__) && defined (PRG_ORBIT) && !defined (OR_RCHK))  /* (ORBIT: its check's) */
 ph_u16
 side_checksum (void)
 {
@@ -102,3 +103,4 @@ side_checksum (void)
     }
     return (ph_u16) (s ^ side_n);
 }
+#endif

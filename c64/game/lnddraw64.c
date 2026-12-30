@@ -19,11 +19,18 @@
 ph_u8 ld_map[LD_ROWS * LD_COLS];
 #endif
 ph_u8 ld_col[3];
+/* (the nodes': ld_nodes's, after the start) */
+#if defined (__CC65__) && defined (PRG_LANDER)
+#pragma bss-name (push, "LTOPBSS")  /* (prg.cfg LTOPRAM: after the start) */
+#endif
 ph_u8 ld_ncol[LD_NODE_N];
 ph_u8 ld_node_ch[LND_MAX_NODES];
 ph_u8 ld_n_ch;
 /* each node character's ground (the character it took the place of) */
 static ph_u8 ld_ground[LD_NODE_N];
+#if defined (__CC65__) && defined (PRG_LANDER)
+#pragma bss-name (pop)
+#endif
 
 /* the categories' colours (ORBIT's scan, game/orbr64.c, in the colour
  * RAM's eight): light blue, orange, light grey, cyan, purple, yellow,

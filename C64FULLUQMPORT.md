@@ -514,6 +514,106 @@ the program build on the same disk.
   w)`). Phase 3 found it: a planet left of the screen collided with
   everything (`ss_intersect`).
 
+### 5.6 RAM: where more can come from (investigation, 2026-12-30)
+
+Free below the resident block ($B200) now: HYPER 17 bytes (check 97),
+LANDER 216 (check 57), BATTLE 654, SOLARSYS 1,137 (check 225), ORBIT
+1,480, STARMAP 5,983, COMM 16,227, SLIDES 18,363. Measured with a
+reachability pass over each program's own build (every C module compiled
+again with its flags; a node per function and data label, sizes from
+ca65's listings, equal to the link maps; roots: `main`, whatever the
+assembler modules and the overlays' maps import, pointers in data).
+
+- **cc65's options give nothing:** `-Ors` (as now) is the smallest;
+  `-Or` and static locals (`-Cl`) make every program larger (LANDER
+  +46 bytes, SOLARSYS +542, ORBIT +1,192 with `-Cl`).
+- **Code linked but never reached** (the game builds):
+  - LANDER 2,246 bytes: `lnd_checksum` 678 (the check's), `gstate64.c`'s
+    `ActivateStarShip`, the `LOG`/`UNIVERSE` conversions, `esc_set`,
+    `get`/`setGameState32`, `mul625` (about 1,280 together),
+    `physics64.c`'s `set_angle`, `squared`, `set_vector` (284).
+  - ORBIT 3,264: the check's sums (`orb_checksum` 411, `bm_hash` 257,
+    `side_checksum` 204), `bitmap64.c`'s `bm_clear_rows`,
+    `bm_cell_prio`, `bm_cell_bg` (410), `physics64.c` (about 660),
+    `gstate64.c` (about 700), `clock64.c` (244), `grp_random_wipe` 198,
+    `AddInitialGameEvents` 88.
+  - HYPER about 450 in its main RAM (`hy_star_at` 147,
+    `hy_screen_dx`/`dy` 68, `MoveGameClockDays` 43, `fleet_color` 24:
+    the pass gave it the 185 bytes of `fleet_name`'s strings after it)
+    and 186 in its `HICODE`.
+  - BATTLE 335 (`display_c64.c`'s stubs, `b64_ship_element`,
+    `r64_short_name`); SOLARSYS 275 (`physics64.c` 246).
+  - The way in: the `#if` guards per program that `gstate64.c` and
+    `bitmap64.c` already use for SOLARSYS (no new mechanism).
+- **Code that runs only as a program starts** (the bytes reachable only
+  through that call from `main`): LANDER `ld_begin` 1,214, `lnd_start`
+  1,129, `ld_nodes` 654, `ld_chars` 493 (about 3.5K; its upper RAM is
+  full once the sprites are in, so it needs a start overlay or a file
+  part like SOLARSYS's `ENTCODE`); BATTLE `r64_init` 1,726; HYPER
+  `hr_init` 937 and `hy_enter` 596 (its `GEVSLOT` already holds the new
+  game's code, `HINEWCODE`: the same can hold these); ORBIT `orb_load`
+  922, `orbr_init` 708.
+- **ORBIT's rare events:** `gameevr64.c` (3,581 bytes) is linked whole;
+  HYPER and SOLARSYS load it as a file when an event falls due
+  (`GEV_LOAD`, `gev/gevh`, `gev/gevs`). The same in ORBIT: about 3.5K.
+- **Small areas left:** LOWBSS free LANDER 384, STARMAP 280, BATTLE 160
+  (and HIBSS 250), SOLARSYS 36, HYPER 28, ORBIT 6: BSS moved there frees
+  as much below $B200. LANDER's start-up unpacker at $FE00–$FF1F (288
+  bytes) and $FF20–$FFF9 (218) are free once it runs (variables written
+  before read, as SOLARSYS's `TOPBSS`).
+- **Data:** LANDER's `TFB_Random` table (768 bytes; the map overlay
+  steps it for every 4 cells, so `RAND_SHIFT` would slow the landing's
+  start); HYPER's star table (502 × 8 bytes, sorted by y: 7 bytes or a
+  y delta would save 0.5–1K, decoded each frame).
+- **Not worth it:** the resident block ($B200–$BFFF) holds the switch,
+  loader and unpacker (1,152 bytes) and the game state (2,311): a byte
+  saved there is a byte for every program, but the state must survive
+  the switches and the code is already tight.
+
+**Done (2026-12-30): the unused code and the free areas.**
+
+| Program | Free before | Free after |
+|---|---|---|
+| HYPER | 17 | 399 |
+| LANDER | 216 | 3,691 |
+| BATTLE (campaign) | 654 | 1,320 |
+| SOLARSYS | 1,137 | 1,389 |
+| ORBIT | 1,480 | 4,738 |
+
+- The unused functions are left out per program with guards on
+  `__CC65__` and the program's define, so the host's tools and checks
+  keep them all: `gstate64.c` `GS_NO_*`, `physics64.c` `PH_NO_*`,
+  `clock64.c` `CK_NO_*`, and single `#if`s in `bitmap64.c`, `grp64.c`,
+  `gameev64.c`, `hyper64.c`, `input_c64.c`. The checks' own sums
+  (`lnd_checksum`, `orb_checksum`, `side_checksum`, `bm_hash`,
+  `hy_star_at`, `AddInitialGameEvents`, `InitGameClock`) stay in the
+  check builds (`LND_RCHK`, `OR_RCHK`, `HY_RCHK`). BATTLE's are left
+  out only with `UQM_CAMP`: MELEE64's files stay byte for byte the same.
+  HYPER drops `fleet_color` (`FLEET64_NO_COLOR`, `tools/mkfleet.py`).
+- **The overlays take cc65's run-time routines from the program's
+  labels** (`tools/mksyms.py`). A routine whose last caller in the
+  program is left out goes with it, and the overlay links its own copy.
+  ORBIT's `orbtopo` then overflowed its slot by 39 bytes, so ORBIT keeps
+  `toslong`, `tossubeax` and `mulax6` (`OR_LDFLAGS`, `--force-import`).
+  LANDER's `lndtopo` has room: it takes six routines of its own (200
+  bytes, ending at $FC58 below the unpacker; 142 bytes more on the
+  disk). After a change like this, compare the overlays' maps for new
+  `c64.lib` modules.
+- LANDER: $FDC0–$FFF9 (its sprites end at $FDBF; the unpacker at $FE00
+  runs only as the program starts) is `LTOPBSS` (prg.cfg `LTOPRAM`),
+  zeroed by `main` after the last `top_unpack`: `lnd`, the nodes'
+  characters and colours (`ld_ncol`, `ld_node_ch`, `ld_n_ch`,
+  `ld_ground`), the collision masks; 551 of its 570 bytes. Its sound
+  effects moved from $0580 to $0610 (`LND_MUS`), and the lava cells'
+  lists (144 bytes) went into the LOWBSS below them.
+- BATTLE (`UQM_CAMP`): the collision lists `c_*` and `grav_list` (225
+  bytes) in HIBSS (now to $FFE0), the fleets' tables and `g_row40` (106)
+  in LOWBSS (to $06C9). Both are zeroed by `irq_install`, before any
+  use.
+- The game disk: 28 blocks free (16 before).
+- Still open: the start-only code, ORBIT's rare events as a file, the
+  data trade-offs (above).
+
 ## 6. User interface on 40 columns
 
 - **Controls.**

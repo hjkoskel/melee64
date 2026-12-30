@@ -43,8 +43,12 @@ unsigned char in_joy (unsigned char port)
 }
 #pragma optimize (pop)
 
+/* (UQM64's programs: unused, C64FULLUQMPORT.md section 5.6) */
+#if !defined (PRG_LANDER) && !defined (PRG_ORBIT) && !defined (PRG_HYPER) \
+        && !defined (PRG_SOLARSYS) && !defined (UQM_CAMP)
 void in_push (unsigned char port, unsigned char state)
 {
     (void) port;
     (void) state;
 }
+#endif

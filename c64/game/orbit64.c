@@ -32,6 +32,7 @@ orb_end (void)
     g_uqm.hyper_entry = HYPER_APPEAR;
 }
 
+#if !(defined (__CC65__) && defined (PRG_ORBIT) && !defined (OR_RCHK))  /* (ORBIT: its check's) */
 ph_u16
 orb_checksum (void)
 {
@@ -49,3 +50,4 @@ orb_checksum (void)
     s = (ph_u16) ((s << 3 | s >> 13) ^ g_uqm.activity);
     return s;
 }
+#endif

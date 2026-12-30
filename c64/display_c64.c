@@ -37,6 +37,8 @@ void disp_ram_end (void)
     __asm__ ("cli");
 }
 
+/* (UQM64's BATTLE: the rest unused, C64FULLUQMPORT.md section 5.6) */
+#ifndef UQM_CAMP
 void disp_advance (disp_u32 cycles)
 {
     (void) cycles;    /* hardware beam runs on its own */
@@ -95,6 +97,7 @@ void disp_reset (void)
     disp_poke (0xD018, 0x15);
     disp_poke (0xDD00, (disp_peek (0xDD00) & 0xFC) | 0x03);
 }
+#endif
 
 #else
 #error "display_c64.c must be compiled with cc65 (__CC65__ not defined)"

@@ -172,6 +172,7 @@ b64_element *b64_alloc (b64_battle *b)
 }
 #endif
 
+#if !(defined (__CC65__) && defined (UQM_CAMP))  /* (UQM64's BATTLE: unused, C64FULLUQMPORT.md section 5.6) */
 b64_element *b64_ship_element (b64_battle *b, int side)
 {
     b64_ship *s = B64_SHIP (b, side);
@@ -179,6 +180,7 @@ b64_element *b64_ship_element (b64_battle *b, int side)
         return NULL;
     return B64_EL (b, s->elem);
 }
+#endif
 
 int b64_ships_remaining (const b64_battle *b, int side)
 {
@@ -214,10 +216,24 @@ void b64_random_free_spot (b64_battle *b, ph_i16 *px, ph_i16 *py)
     *py = 200;
 }
 
+/* (UQM64's BATTLE: in the RAM its HIBSS, LOWBSS leave free, zeroed by
+ * irq_install before any use: C64FULLUQMPORT.md section 5.6) */
+#if defined (__CC65__) && defined (UQM_CAMP)
+#pragma bss-name (push, "LOWBSS")
+#endif
 ph_u8 b64_fleet_type[2][B64_MAX_FLEET];
+#if defined (__CC65__) && defined (UQM_CAMP)
+#pragma bss-name (pop)
+#endif
 #ifdef B64_CAMPAIGN
 void (*b64_pick) (ph_u8 side);
+#if defined (__CC65__) && defined (UQM_CAMP)
+#pragma bss-name (push, "LOWBSS")
+#endif
 ph_u8 b64_fleet_crew[2][B64_MAX_FLEET];
+#if defined (__CC65__) && defined (UQM_CAMP)
+#pragma bss-name (pop)
+#endif
 #endif
 
 static void enter_ship (b64_battle *b, int side)
@@ -453,7 +469,13 @@ void b64_ship_pre (ph_u8 input)
 /* ---------------------------------------------------------------------- */
 
 ph_u8 grav_px, grav_py;         /* planet, display px            */
-ph_u8 grav_list[B64_MAX_ELEMENTS];
+#if defined (__CC65__) && defined (UQM_CAMP)
+#pragma bss-name (push, "HIBSS")
+#endif
+ph_u8 grav_list[B64_MAX_ELEMENTS];   /* (UQM64's BATTLE: HIBSS, above) */
+#if defined (__CC65__) && defined (UQM_CAMP)
+#pragma bss-name (pop)
+#endif
 ph_u8 grav_n;
 void b64_grav_list (void);
 
@@ -675,12 +697,20 @@ static void weapon_hit (b64_battle *b, b64_element *w, b64_element *t)
  * addressing) and for the 6502 movement loop (move_c64.s), which fills
  * them on the C64. */
 ph_u8 c_n;
+/* (UQM64's BATTLE: in the RAM its HIBSS, LOWBSS leave free, zeroed by
+ * irq_install before any use: C64FULLUQMPORT.md section 5.6) */
+#if defined (__CC65__) && defined (UQM_CAMP)
+#pragma bss-name (push, "HIBSS")
+#endif
 ph_u8 c_el[B64_MAX_ELEMENTS];
 ph_u8 c_t[B64_MAX_ELEMENTS];
 ph_u8 c_s[B64_MAX_ELEMENTS];
 ph_u8 c_x[B64_MAX_ELEMENTS + 1];        /* (+ coll_c64.s's end mark) */
 ph_u8 c_y[B64_MAX_ELEMENTS];
 ph_u8 c_r[B64_MAX_ELEMENTS];
+#if defined (__CC65__) && defined (UQM_CAMP)
+#pragma bss-name (pop)
+#endif
 ph_u8 mv_skip[2];               /* ship side exploding / in hyperspace */
 ph_u8 mv_asteroids;             /* asteroids in play (out)             */
 void b64_move_all (void);

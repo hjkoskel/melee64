@@ -58,6 +58,7 @@ ph_u8 __fastcall__ disk_load (const char *name, ph_u16 addr);
  * each unpacked to its place after its load (game/topunp_c64.s, at
  * $FE00: the switch puts it there) */
 void top_unpack (void);
+extern ph_u8 _LTOPBSS_RUN__[], _LTOPBSS_SIZE__[];  /* (prg.cfg) */
 #ifdef MUS_MODE
 #include "game/music64.h"
 extern const unsigned char lnd_tune[];      /* lndmus_c64.s */
@@ -110,8 +111,14 @@ static ph_u8 b_ok[2], b_cc[2];
 static ph_s8 b_cr[2];
 static ph_u8 b_nodes[2];            /* its colour cells of the nodes   */
 static ph_u8 b_lava_n[2];
+#ifdef __CC65__
+#pragma bss-name (push, "LOWBSS")   /* (the SFX after it: LND_FLAGS) */
+#endif
 static ph_u16 b_lava_at[2][LAVA_MAX];
 static ph_u8 b_lava_ch[2][LAVA_MAX];
+#ifdef __CC65__
+#pragma bss-name (pop)
+#endif
 static ph_u8 rot;                   /* the sprites' turns (too many)   */
 
 #ifdef LND_RCHK
@@ -633,6 +640,8 @@ main (void)
     while (disk_load (nm_spr, 0) != 0)
         ;
     top_unpack ();
+    /* its RAM, the unpacker's with it, free: LTOPBSS's (prg.cfg) */
+    memset (_LTOPBSS_RUN__, 0, (ph_u16) _LTOPBSS_SIZE__);
 
     /* the characters, the screens, the colours */
     CIA2_PA = (ph_u8) (CIA2_PA & 0xFC);     /* the VIC's bank 3 */

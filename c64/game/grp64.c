@@ -116,7 +116,9 @@ list_drop (void)
 }
 
 /* InitGroupInfo (FALSE): the random file's header emptied, its star
- * none (the list goes with it) */
+ * none (the list goes with it); ORBIT: unused (C64FULLUQMPORT.md
+ * section 5.6) */
+#if !(defined (__CC65__) && defined (PRG_ORBIT))
 void
 grp_random_wipe (void)
 {
@@ -133,6 +135,7 @@ grp_random_wipe (void)
     g_uqm.grp_day = g_uqm.grp_month = 0;
     g_uqm.grp_year = 0;
 }
+#endif
 
 /* --- the live list --------------------------------------------------- */
 

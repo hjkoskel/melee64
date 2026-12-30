@@ -146,6 +146,7 @@ ph_i16 __fastcall__ hy_dly (ph_i32 ly);
 #define hy_dly(ly) fl4 ((ly) - g_uqm.log_y)
 #endif
 
+#ifndef __CC65__                    /* (the C64: hyrender64.c hr_scrx) */
 ph_i16 hy_screen_dx (ph_i32 lx)
 {
     return fl4 (lx - g_uqm.log_x);
@@ -155,6 +156,7 @@ ph_i16 hy_screen_dy (ph_i32 ly)
 {
     return fl4 (ly - g_uqm.log_y);
 }
+#endif
 
 /* --- FindStar (starmap.c) ---------------------------------------------- */
 
@@ -387,6 +389,7 @@ ph_u16 hy_find_star (ph_i16 x, ph_i16 y, ph_i16 xb, ph_i16 yb)
     return fs_cur (fs_find (-1, x, y, xb, yb));
 }
 
+#if !defined (__CC65__) || defined (HY_RCHK)  /* (the C64: the check's) */
 void hy_star_at (ph_u16 cur, ph_i16 *x, ph_i16 *y, ph_u8 *type)
 {
     const star64 *sd = cur >= CUR_QUASI ? &quasi_table[cur - CUR_QUASI]
@@ -395,6 +398,7 @@ void hy_star_at (ph_u16 cur, ph_i16 *x, ph_i16 *y, ph_u8 *type)
     *y = (ph_i16) sd->y;
     *type = sd->type;
 }
+#endif
 
 /* --- the flagship's mask ----------------------------------------------- */
 

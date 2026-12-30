@@ -620,6 +620,10 @@ ORBIT_SRC   = game/main_orbit.c $(OR_SRC) game/physics64.c game/bitmap64.c \
 # orbit*.prg.hi; no masks: the turning planet, game/orbsph64.h)
 OR_FLAGS    = -DPRG_ORBIT -DPH_C -DSTARS64_CUR -DIP64_MASK_IO -DPLAN64_IO
 OR_ASFLAGS  = --asm-define IO_NO_MASK --asm-define NO_OVAL
+# cc65's run-time routines the overlays (orbtopo, orbsph) take from the
+# program's labels: linked into it although its own code no longer calls
+# them (C64FULLUQMPORT.md section 5.6)
+OR_LDFLAGS  = -Wl --force-import,toslong,--force-import,tossubeax,--force-import,mulax6
 
 # its music (C64FULLUQMPORT.md section 7.16): the player (MUS_LITE) and
 # the orbit's tune, as long as fits (tools/mkmusic.py orbit_o), in the
@@ -629,7 +633,7 @@ orbit.prg: $(ORBIT_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg $(OR_MUS) \
            game/music64.h uqmmusic/stamp
 	$(CL65) $(PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN $(SS_ASBASE) $(MUS_MODE) \
 	    --asm-define MUS_LITE $(SS_IOFLAGS) $(OR_ASFLAGS) \
-	    -m orbit.map -Ln orbit.lbl -o $@ $(ORBIT_SRC) $(OR_MUS)
+	    $(OR_LDFLAGS) -m orbit.map -Ln orbit.lbl -o $@ $(ORBIT_SRC) $(OR_MUS)
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ orbit.map $(RES_BASE)
 orovl/ssgen1: orbit.prg $(SS_OVL_DEP)
@@ -679,7 +683,7 @@ orbit_tripovl/orbtopo: orbit_trip.prg $(ORB_OVL_DEP)
 # the orbit check (OR_RCHK: game/ortest64.c instead of the player)
 orbit_t.prg: $(ORBIT_SRC) game/ortest64.c $(GAME_HDR) $(SS_DATA) prg.cfg
 	$(CL65) $(PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN -DOR_RCHK $(SS_ASFLAGS) $(SS_IOFLAGS) $(OR_ASFLAGS) \
-	    -m orbit_t.map -Ln orbit_t.lbl -o $@ $(ORBIT_SRC) \
+	    $(OR_LDFLAGS) -m orbit_t.map -Ln orbit_t.lbl -o $@ $(ORBIT_SRC) \
 	    game/ortest64.c game/gnew64.c
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ orbit_t.map $(RES_BASE)
@@ -708,9 +712,11 @@ NO_MUS      = --asm-define NO_MUSIC
 MUS_MODE    = -DMUS_MODE --asm-define MUS_MODE
 
 # its music and sound effects (C64FULLUQMPORT.md section 7.16): the
-# player (MUS_LITE), the effects' code and table at $0580 (SFX_HIGH)
+# player (MUS_LITE), the effects' code and table at $0610 (SFX_HIGH),
+# up to $06FF (the LOWBSS below it: C64FULLUQMPORT.md section 5.6)
 LND_MUS     = $(MUS_MODE) --asm-define MUS_LITE --asm-define MUS_SFX \
-              --asm-define SFX_HIGH --asm-define SFX_EVENTS
+              --asm-define SFX_HIGH --asm-define SFX_EVENTS \
+              -Wl -D,__SFX_RUN__=0x0610,-D,__SFX_SIZE__=0x00F0
 lander.prg: NO_MUS =
 lander.prg: $(LND_PRG_SRC) $(LND_HDR) $(GAME_HDR) prg.cfg \
             game/music_c64.s game/lndmus_c64.s game/music64.h uqmmusic/stamp
@@ -915,7 +921,7 @@ gev/gevs_trip: solarsys_trip.prg $(GEV_DEP)
 	sh tools/mkgev.sh solarsys_trip.lbl $@ $(GEV_SS_SIZE) $(SS_FLAGS) -DSS_TRIP
 orbit_trip.prg: $(ORBIT_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg
 	$(CL65) $(PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN -DOR_TRIP $(SS_ASFLAGS) $(SS_IOFLAGS) $(OR_ASFLAGS) \
-	    -m orbit_trip.map -Ln orbit_trip.lbl -o $@ $(ORBIT_SRC)
+	    $(OR_LDFLAGS) -m orbit_trip.map -Ln orbit_trip.lbl -o $@ $(ORBIT_SRC)
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ orbit_trip.map $(RES_BASE)
 orovl_trip/ssgen1: orbit_trip.prg $(SS_OVL_DEP)

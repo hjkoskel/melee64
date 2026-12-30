@@ -135,10 +135,12 @@ static const b64_ship_desc g_ships[B64_ROWS] =
 #endif
 };
 
+#if !(defined (__CC65__) && defined (UQM_CAMP))  /* (UQM64's BATTLE: unused, C64FULLUQMPORT.md section 5.6) */
 int b64_ship_count (void)
 {
     return B64_NUM_SHIPS;           /* (SuperMelee's) */
 }
+#endif
 
 const b64_ship_desc *b64_ship_get (int index)
 {

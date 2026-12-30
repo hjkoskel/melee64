@@ -18,6 +18,20 @@
 
 #include <string.h>
 
+/* (C64FULLUQMPORT.md section 5.6: what a program never calls is left out
+ * of it) */
+#ifdef __CC65__
+#if defined (PRG_LANDER) || defined (PRG_ORBIT) || defined (PRG_SOLARSYS)
+#define PH_NO_ANGLE         /* ph_velocity_set_angle, _set_vector */
+#endif
+#if defined (PRG_LANDER) || defined (PRG_ORBIT)
+#define PH_NO_SQUARED
+#endif
+#ifdef PRG_ORBIT
+#define PH_NO_VELOCITY      /* the velocity's (ORBIT: none of them) */
+#endif
+#endif
+
 /* 16x16 -> 32 bit signed multiply: cc65's fast runtime helper on the C64
  * (the generic long multiply is several times slower); plain C elsewhere.
  * Results are identical. */
@@ -118,7 +132,7 @@ ph_u16 ph_square_root (ph_u32 value)
 }
 #endif
 
-#if !defined(__CC65__) || defined(PH_C)  /* C64: math_c64.s */
+#if (!defined(__CC65__) || defined(PH_C)) && !defined (PH_NO_SQUARED)  /* C64: math_c64.s */
 ph_u32 ph_velocity_squared (ph_i16 dx, ph_i16 dy)
 {
     return (ph_u32) MUL16 (dx, dx) + (ph_u32) MUL16 (dy, dy);
@@ -134,10 +148,12 @@ ph_u32 ph_velocity_squared (ph_i16 dx, ph_i16 dy)
 #define MAKE_WORD(lo, hi) ((ph_u16) (((ph_u16) (hi) << 8) | (ph_u16) (lo)))
 #define VELOCITY_REMAINDER(v) ((v) & (VELOCITY_SCALE - 1))
 
+#ifndef PH_NO_VELOCITY
 void ph_velocity_zero (ph_velocity *v)
 {
     memset (v, 0, sizeof (*v));
 }
+#endif
 
 #ifndef __CC65__                    /* C64: phys_c64.s */
 void ph_velocity_get_current (const ph_velocity *v, ph_i16 *pdx, ph_i16 *pdy)
@@ -178,7 +194,7 @@ void ph_velocity_get_next (ph_velocity *v, ph_i16 *pdx, ph_i16 *pdy)
 #endif
 
 /* Store one already-velocity-scaled component (shared by Set*). */
-#if !defined(__CC65__) || defined(PH_C)  /* C64: math_c64.s */
+#if (!defined(__CC65__) || defined(PH_C)) && !defined (PH_NO_VELOCITY)  /* C64: math_c64.s */
 static void set_component (ph_i16 d, ph_i16 *vector, ph_i16 *fract,
         ph_u16 *incr)
 {
@@ -197,7 +213,7 @@ static void set_component (ph_i16 d, ph_i16 *vector, ph_i16 *fract,
 }
 #endif
 
-#if !defined(__CC65__) || defined(PH_C)  /* C64: math_c64.s */
+#if (!defined(__CC65__) || defined(PH_C)) && !defined (PH_NO_ANGLE)  /* C64: math_c64.s */
 void ph_velocity_set_angle (ph_velocity *v, ph_i16 magnitude, ph_u8 angle)
 {
     ph_i16 dx, dy;
@@ -212,11 +228,13 @@ void ph_velocity_set_angle (ph_velocity *v, ph_i16 magnitude, ph_u8 angle)
 }
 #endif
 
+#ifndef PH_NO_ANGLE
 void ph_velocity_set_vector (ph_velocity *v, ph_i16 magnitude, ph_u8 facing)
 {
     ph_velocity_set_angle (v, magnitude,
             FACING_TO_ANGLE (NORMALIZE_FACING (facing)));
 }
+#endif
 
 /* UQM SetVelocityComponents.  Its ARCTAN for the travel angle is
  * deferred (PH_ANGLE_STALE) until ph_velocity_travel_angle() needs it:
@@ -224,7 +242,7 @@ void ph_velocity_set_vector (ph_velocity *v, ph_i16 magnitude, ph_u8 facing)
  * but only collisions and ship thrust read the angle.  The result is the
  * same, since ph_velocity_get_current() returns exactly the dx, dy stored
  * here. */
-#if !defined(__CC65__) || defined(PH_C)  /* C64: math_c64.s */
+#if (!defined(__CC65__) || defined(PH_C)) && !defined (PH_NO_VELOCITY)  /* C64: math_c64.s */
 void ph_velocity_set_components (ph_velocity *v, ph_i16 dx, ph_i16 dy)
 {
     if (dx == 0 && dy == 0)
@@ -238,7 +256,7 @@ void ph_velocity_set_components (ph_velocity *v, ph_i16 dx, ph_i16 dy)
 }
 #endif
 
-#if !defined(__CC65__) || defined(PH_C)  /* C64: math_c64.s */
+#if (!defined(__CC65__) || defined(PH_C)) && !defined (PH_NO_VELOCITY)  /* C64: math_c64.s */
 ph_u8 ph_velocity_travel_angle (ph_velocity *v)
 {
     if (v->travel_angle == PH_ANGLE_STALE)
@@ -251,7 +269,7 @@ ph_u8 ph_velocity_travel_angle (ph_velocity *v)
 }
 #endif
 
-#if !defined(__CC65__) || defined(PH_C)  /* C64: math_c64.s */
+#if (!defined(__CC65__) || defined(PH_C)) && !defined (PH_NO_VELOCITY)  /* C64: math_c64.s */
 void ph_velocity_delta (ph_velocity *v, ph_i16 dx, ph_i16 dy)
 {
     ph_i16 cx, cy;

@@ -124,10 +124,12 @@ static const char *const fleet_name[NUM_AVAILABLE_RACES] = {
     "Yehat",
     "",
 };
+#ifndef FLEET64_NO_COLOR            /* (HYPER: the names alone) */
 static const ph_u8 fleet_color[NUM_AVAILABLE_RACES] = {
     6, 0, 14, 4, 3, 0, 8, 8, 3, 3, 6, 4,
     3, 2, 4, 4, 8, 4, 5, 2, 0, 12, 14, 0,
 };
+#endif
 #endif
 
 #endif

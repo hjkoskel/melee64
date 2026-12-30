@@ -204,10 +204,11 @@ def main():
     for (name, _), ship in zip(RACES, STRINGS):
         L.append('    "%s",' % race_name(content, ship))
     L += ["};",
+          "#ifndef FLEET64_NO_COLOR            /* (HYPER: the names alone) */",
           "static const ph_u8 fleet_color[NUM_AVAILABLE_RACES] = {",
           "    " + ", ".join("%d" % c for c in cols[:12]) + ",",
           "    " + ", ".join("%d" % c for c in cols[12:]) + ",",
-          "};", "#endif", "", "#endif", ""]
+          "};", "#endif", "#endif", "", "#endif", ""]
     open(dst, "w").write("\n".join(L))
     print("mkfleet: %d fleets" % len(rows))
 

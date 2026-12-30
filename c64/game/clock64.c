@@ -68,7 +68,19 @@ processClockDayEvents (void)
     }
 }
 
-#if !defined (PRG_SOLARSYS) || defined (SS_RCHK)  /* (SOLARSYS: a new game's) */
+/* (C64FULLUQMPORT.md section 5.6: what a program never calls is left out
+ * of it) */
+#if defined (__CC65__) && defined (PRG_ORBIT)
+#define CK_NO_RATE                      /* SetGameClockRate, GameClockTick */
+#ifndef OR_RCHK
+#define CK_NO_INIT
+#endif
+#endif
+#if defined (__CC65__) && defined (PRG_HYPER)
+#define CK_NO_MOVE                      /* MoveGameClockDays */
+#endif
+
+#if (!defined (PRG_SOLARSYS) || defined (SS_RCHK)) && !defined (CK_NO_INIT)
 void
 InitGameClock (void)
 {
@@ -82,6 +94,7 @@ InitGameClock (void)
 }
 #endif
 
+#ifndef CK_NO_RATE
 void
 SetGameClockRate (ph_u16 seconds_per_day)
 {
@@ -98,6 +111,7 @@ SetGameClockRate (ph_u16 seconds_per_day)
     g_uqm.day_in_ticks = new_day_in_ticks;
     g_uqm.tick_count = new_tick_count;
 }
+#endif
 
 ph_u8
 ValidateEvent (ph_u8 type, ph_u16 *pmonth_index, ph_u16 *pday_index,
@@ -177,6 +191,7 @@ AddEvent (ph_u8 type, ph_u16 month_index, ph_u16 day_index,
     return 1;
 }
 
+#ifndef CK_NO_RATE
 void
 GameClockTick (void)
 {
@@ -192,8 +207,9 @@ GameClockTick (void)
         }
     }
 }
+#endif
 
-#if !defined (PRG_SOLARSYS) || defined (SS_RCHK)  /* (SOLARSYS: a new game's) */
+#if (!defined (PRG_SOLARSYS) || defined (SS_RCHK)) && !defined (CK_NO_MOVE)
 void
 MoveGameClockDays (ph_u16 days)
 {

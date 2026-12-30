@@ -42,7 +42,9 @@ rare (ph_u8 selector)
 #endif
 #endif
 
-#if !defined (PRG_SOLARSYS) || defined (SS_RCHK)  /* (SOLARSYS: a new game's) */
+/* (SOLARSYS: a new game's; ORBIT: its check's) */
+#if (!defined (PRG_SOLARSYS) || defined (SS_RCHK)) \
+        && !(defined (__CC65__) && defined (PRG_ORBIT) && !defined (OR_RCHK))
 void
 AddInitialGameEvents (void)
 {

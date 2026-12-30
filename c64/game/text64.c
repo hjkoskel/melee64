@@ -33,10 +33,12 @@ const char *const r64_short_names[B64_ROWS] =
 #endif
 };
 
+#if !(defined (__CC65__) && defined (UQM_CAMP))  /* (UQM64's BATTLE: unused, C64FULLUQMPORT.md section 5.6) */
 const char *r64_short_name (ph_u8 type)
 {
     return r64_short_names[type];
 }
+#endif
 
 /* ---------------------------------------------------------------------- */
 /*  text                                                                    */

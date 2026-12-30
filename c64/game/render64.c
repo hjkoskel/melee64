@@ -111,7 +111,14 @@ void rk_line (const b64_line *l);
 void rk_draw_ships (void);
 void rk_hud (ph_u8 side);
 
-static ph_u16 g_row40[PF_ROWS];
+#if defined (__CC65__) && defined (UQM_CAMP)
+#pragma bss-name (push, "LOWBSS")
+#endif
+static ph_u16 g_row40[PF_ROWS];   /* (UQM64's BATTLE: in LOWBSS, zeroed
+                                     * by irq_install before any use) */
+#if defined (__CC65__) && defined (UQM_CAMP)
+#pragma bss-name (pop)
+#endif
 
 /* sprite shadow registers, applied at flip time */
 /* (not static: render_c64.s r64_battle_flip reads them) */

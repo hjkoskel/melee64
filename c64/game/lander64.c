@@ -24,7 +24,13 @@
 #pragma static-locals (on)
 #endif
 
+#if defined (__CC65__) && defined (PRG_LANDER)
+#pragma bss-name (push, "LTOPBSS")  /* (prg.cfg LTOPRAM: after the start) */
+#endif
 lnd_state lnd;
+#if defined (__CC65__) && defined (PRG_LANDER)
+#pragma bss-name (pop)
+#endif
 lnd_world lnd_w;
 lnd_obj lnd_obj_pool[LND_MAX_OBJ];
 
@@ -701,7 +707,13 @@ mask_row (const ph_u8 *m, ph_u8 y)
 /* the C64: the sprites are where the VIC shows them, the first 64
  * frames under the I/O (game/lnd_c64.s: 63 bytes with it out) */
 void __fastcall__ lnd_under_io (ph_u8 *dst, const ph_u8 *src);
+#ifdef __CC65__
+#pragma bss-name (push, "LTOPBSS")  /* (prg.cfg LTOPRAM: after the start) */
+#endif
 static ph_u8 mask_a[63], mask_b[63];
+#ifdef __CC65__
+#pragma bss-name (pop)
+#endif
 #endif
 
 /* two masks (their hotspots at (xa, ya) and (xb, yb)) meet: any pixel
@@ -1337,6 +1349,7 @@ lnd_finish (void)
     g_uqm.bio_mass = (ph_u16) (g_uqm.bio_mass + lnd.bio_level);
 }
 
+#if !defined (__CC65__) || defined (LND_RCHK)  /* (the C64: the check's) */
 ph_u16
 lnd_checksum (void)
 {
@@ -1365,3 +1378,4 @@ lnd_checksum (void)
 #undef MIX
     return s;
 }
+#endif

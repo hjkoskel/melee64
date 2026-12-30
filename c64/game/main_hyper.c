@@ -53,6 +53,7 @@ static const char nm_qumus[] = "qumus";
 #ifndef HY_RCHK
 #include "data/stars64.h"
 #define FLEET64_NAMES
+#define FLEET64_NO_COLOR
 #undef FLEET64_DATA_H
 #include "data/fleet64.h"
 #include "game/campcall64.h"
@@ -388,7 +389,6 @@ main (void)
 #ifndef HY_RCHK
     unsigned char last, joy, inp, ev, hold = 0, fire_was = 1;
 
-    (void) fleet_color;             /* (FLEET64_NAMES: the starmap's) */
 #endif
     if (g_res.switches && g_res.switches <= RES_LOG_N)
         memcpy (g_res.sw_log[g_res.switches - 1], g_res.sw_time, 4);
