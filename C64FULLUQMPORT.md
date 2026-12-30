@@ -1317,6 +1317,20 @@ reductions and how it is checked.
     either way, RUN/STOP), `vicesave` and the tools that start from a
     saved game (`viceend`, `vicesam`, `vicegev`) attach the save disk
     with VICE's monitor as the game asks.
+  - **The save disk editor** (2026-12-30, `c64/savedit/`, a testing and
+    demonstration tool): a web page (vanilla HTML, JS, CSS; opened from
+    the file system) that opens or makes a save disk, lists its slots,
+    and edits every field of a saved game, grouped, each with a short
+    explanation: the 447 story flags as checkboxes or numbers (UQM's
+    `globdata.h` comments where it has them), modules, escorts, fleets,
+    encounters as lists and tables. Writing packs the block, makes the
+    header and sum anew and updates the slot list. `layout.js` is
+    generated (`make savedit`: `tools/svlayout.c` from `save64f.h`,
+    checked against `save64.c`'s walk; `tools/mksvlayout.py` the flags,
+    names, explanations, test_save's games). Checks: `make
+    saveditcheck` (the JS against the C's reading and c1541),
+    `saveditui` (the page in headless Chromium), `vice-savedit` (the
+    disk that page made loaded by the game, the state byte for byte).
   - Not yet: autosave.
 
 ### 7.15 Intro, ending, game over, credits

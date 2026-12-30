@@ -84,6 +84,10 @@ which is the same as
   disk is refused. Rebuilding the game disks leaves the save disk alone,
   so saved games survive a new build (a newer build may refuse a save
   from an older version).
+- **The save disk editor** (`c64/savedit/index.html`, open it in a
+  browser) reads and writes save disks: every value of a saved game,
+  the story flags as checkboxes, with short explanations. It is a
+  testing and demonstration tool: see [`c64/savedit/README.md`](c64/savedit/README.md).
 - On a real C64 it would need a 1581 drive (the fast loader runs in
   the drive): `LOAD"*",8` and `RUN`. So far it is tested in VICE only.
 
@@ -204,6 +208,7 @@ speed work, verification and open work.
     c64/data/          generated data (graphics, music, sounds,
                        pictures, portraits, the intro's slides)
     c64/tools/         converters, packer, disk and check scripts
+    c64/savedit/       the save disk editor (a web page: HTML, JS, CSS)
     c64/dittys/,       UQM's music modules (victory ditties, battle music)
     c64/rawmusic/
     c64/melee64.d64    MELEE64's ready disk image

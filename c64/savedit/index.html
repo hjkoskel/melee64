@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UQM64 save disk editor</title>
+<link rel="stylesheet" href="savedit.css">
+</head>
+<body>
+<header>
+  <h1>UQM64 save disk editor</h1>
+  <p class="lead">Read, make and edit the save disks of UQM64, the C64 port
+  of The Ur-Quan Masters. It is a testing and demonstration tool: open a
+  save disk (<code>.d81</code>), change any value a saved game holds, and
+  write it back for the game (or VICE) to load. Everything happens in your
+  browser; nothing is uploaded.</p>
+</header>
+
+<section id="disk-bar" class="bar">
+  <label class="button">Open save disk (.d81)…
+    <input type="file" id="open-d81" accept=".d81,.D81" hidden></label>
+  <button id="new-disk" title="A newly formatted disk, as the game's own
+make uqm64sv.d81 makes it">New blank save disk</button>
+  <button id="download-d81" disabled>Download .d81</button>
+  <span id="disk-info" class="info">No disk open.</span>
+</section>
+
+<details class="explain">
+  <summary>How it works</summary>
+  <ul>
+    <li><b>The save disk</b> is a 1581 disk image of its own (the game
+    refuses to save on its game disk). It holds up to six saved games,
+    <code>uqmsave.0</code> … <code>uqmsave.5</code>, and the slot list
+    <code>uqmsaves</code> the game shows on Load Game and Save Game.</li>
+    <li><b>A saved game</b> is the game's whole state as the C64 keeps
+    it (2,329 bytes), after a header that names the program the game goes
+    on in. It is stored packed (runs of zero bytes shortened) and checked
+    with a sum; this editor makes the header and the sum anew whenever it
+    writes, so the game accepts the edited save.</li>
+    <li><b>Edits</b> change the game in memory here; nothing reaches the
+    disk image until <i>Write to the disk image</i>, and nothing leaves
+    the browser until <i>Download .d81</i>.</li>
+    <li><b>Care:</b> the game trusts its saves. Values that do not fit
+    together (a star's record that is not the star, an escort with more
+    crew than its ship holds, a story flag set without the events that
+    lead to it) can make the game behave oddly. That is what a testing
+    tool is for; keep a copy of the original disk.</li>
+    <li><b>The test games</b> (New from a test game) are the port's own
+    test scenarios (<code>test_save -w</code>): in hyperspace next to Sol,
+    in Sol's system, and before the last battle.</li>
+  </ul>
+</details>
+
+<section id="files" hidden>
+  <h2>Files on the disk</h2>
+  <table id="dir-table" class="small"></table>
+</section>
+
+<section id="slots" hidden>
+  <h2>Saved games</h2>
+  <p class="help">The slot list as the game shows it, and each slot's
+  file. <i>Edit</i> opens a slot's game below.</p>
+  <table id="slot-table"></table>
+</section>
+
+<section id="editor" hidden>
+  <div class="editor-head">
+    <h2 id="editor-title">Slot</h2>
+    <div class="actions">
+      <button id="write-slot" class="primary">Write to the disk image</button>
+      <button id="revert-slot">Revert</button>
+      <button id="export-prg" title="The save file alone (a PRG), as it
+would be written">Download this save (.prg)</button>
+      <label class="button">Import a save (.prg)…
+        <input type="file" id="import-prg" accept=".prg,.PRG" hidden></label>
+      <button id="close-slot">Close</button>
+    </div>
+    <p id="editor-status" class="status"></p>
+  </div>
+  <div id="editor-body"></div>
+</section>
+
+<footer>
+  <p>Part of the UQM64 port (<code>c64/savedit/</code>). The layout,
+  names and explanations come from the port's sources
+  (<code>tools/mksvlayout.py</code>; UQM's own comments for the story
+  flags), checked by <code>make saveditcheck</code>.</p>
+</footer>
+
+<script src="layout.js"></script>
+<script src="d81.js"></script>
+<script src="savefmt.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

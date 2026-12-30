@@ -1044,6 +1044,7 @@ uqmbld.prg: game/boot_c64.s resuqm.bin drive81.bin boot.cfg tools/aslink.sh
 uqmbldp.prg: uqmbld.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
 	$(PYTHON) tools/pack.py uqmbld.prg $@
 # (made each time: the world LND_WORLD's, make vice-lander LND_WORLD=...)
+.PHONY: savedit saveditcheck saveditui vice-savedit
 .PHONY: hseed vice-trip-kernal unlzbcheck scalecheck lndcheck ovalcheck portraits commdict
 .PHONY: lndho.prg
 lndho.prg: test_lander
@@ -1106,6 +1107,41 @@ run-uqm64: uqm64.d81
 # clean' leaves it), as it holds the player's games
 uqm64sv.d81:
 	c1541 -format "uqm64 saves,sv" d81 $@ >/dev/null
+
+# the save disk editor (savedit/: a web page, vanilla HTML, JS and CSS):
+# its layout and names (savedit/layout.js) from the port's sources:
+# svlayout prints the block's layout (checked against save64.c's walk)
+# and the stars, mksvlayout.py adds the story flags (UQM's comments),
+# the values' names, each field's explanation and test_save's games.
+# saveditcheck: its code against the C's and c1541's; saveditui: its
+# page used in a headless Chromium; vice-savedit: the disk that page
+# made loaded by the game
+svlayout: tools/svlayout.c game/save64.c game/stars64.c $(GSTATE_SRC) \
+          $(GAME_HDR) game/save64.h game/save64f.h
+	$(CC) $(SANFLAGS) -pedantic-errors -Wall -Wextra -o $@ \
+	    tools/svlayout.c game/save64.c game/stars64.c $(GSTATE_SRC)
+SAVEDIT_JS = savedit/d81.js savedit/savefmt.js savedit/app.js
+savedit/layout.js: svlayout test_save tools/mksvlayout.py data/state64.h \
+                   $(UQM_DIR)/src/uqm/globdata.h data/fleet64.h \
+                   data/plan64.h game/res64.h game/sbovl64.c \
+                   game/menuovl64.c
+	./svlayout > svlayout.json
+	./test_save -w hyper svt_hyper.prg svt_ix.prg > /dev/null
+	./test_save -w sol svt_sol.prg svt_ix.prg > /dev/null
+	./test_save -w samatra svt_samatra.prg svt_ix.prg > /dev/null
+	$(PYTHON) tools/mksvlayout.py svlayout.json \
+	    $(UQM_DIR)/src/uqm/globdata.h $@ hyper=svt_hyper.prg \
+	    sol=svt_sol.prg samatra=svt_samatra.prg
+	rm -f svlayout.json svt_hyper.prg svt_sol.prg svt_samatra.prg \
+	    svt_ix.prg
+savedit: savedit/layout.js
+saveditcheck: savedit/layout.js svlayout test_save $(SAVEDIT_JS)
+	node tools/saveditcheck.js ./svlayout ./test_save
+saveditui: savedit/layout.js $(SAVEDIT_JS) savedit/index.html \
+           savedit/savedit.css
+	node tools/saveditui.js savedit_ui.d81 savedit.png
+vice-savedit: uqm64.d81 saveditui
+	$(PYTHON) tools/vicesavedit.py uqm64.d81 savedit_ui.d81 comm.lbl
 
 # the event oracle (tools/evoracle/evside.h)
 EV_DIR      = tools/evoracle
@@ -1603,7 +1639,7 @@ font:
 clean:
 	rm -f *.prg.hi *.prg.ent *.prg.spr *.prg.top
 	rm -rf $(SAN_DIR) commsrc commtext commovl commovl_t lrep
-	rm -f test_save test_ship svoff.s comm.prg comm.pk comm.map comm.lbl comm_t.prg comm_t.pk comm_t.map comm_t.lbl uqmbcm.prg uqmbcmp.prg uqm64_c.d81 sbpic ydpic ydicon ydtune odpic odicon
+	rm -f test_save test_ship svoff.s svlayout savedit_ui.d81 savedit.png comm.prg comm.pk comm.map comm.lbl comm_t.prg comm_t.pk comm_t.map comm_t.lbl uqmbcm.prg uqmbcmp.prg uqm64_c.d81 sbpic ydpic ydicon ydtune odpic odicon
 	rm -f res.bin resuqm.bin res.o drive.bin drive81.bin boot.prg bootp.prg melee.prg battle.prg melee.pk battle.pk battlec.prg battlec.pk \
 	      melee.map melee.lbl battle.map battle.lbl battlec.map battlec.lbl melee_t.* battle_t.* \
 	      melee64_switch.d64 vice_switch.png
