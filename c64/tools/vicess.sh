@@ -15,7 +15,7 @@ MODE=$1
 D81=$2
 LBL=$3
 TEST=$4
-PORT=${SS_PORT:-6513}
+PORT=${SS_PORT:-$(python3 tools/freeport.py)}   # (a port of its own: tools/freeport.py)
 case "$MODE" in
     ss) SYM=._g_ss_out; MAGIC="53 4f"; REC=2; MAX=272 ;;
     or) SYM=._g_or_out; MAGIC="4f 52"; REC=6; MAX=64 ;;
@@ -32,7 +32,7 @@ x64sc -pal -default -warp +sound -drive8type 1581 -remotemonitor \
       -remotemonitoraddress ip4://127.0.0.1:$PORT \
       -autostart "$D81" >/dev/null 2>&1 &
 VPID=$!
-trap 'kill $VPID 2>/dev/null' EXIT
+trap 'kill $VPID 2>/dev/null; wait $VPID 2>/dev/null' EXIT
 
 HOST=$("$TEST") || { echo "vicess: $TEST failed"; exit 1; }
 

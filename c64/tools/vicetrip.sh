@@ -13,14 +13,14 @@
 # virtual drive: the KERNAL's LOAD)
 D81=$1
 SHOT=${2:-trip.png}
-PORT=${TRIP_PORT:-6512}
+PORT=${TRIP_PORT:-$(python3 tools/freeport.py)}   # (a port of its own: tools/freeport.py)
 STATE=b680                          # RES_STATE (game/res64.h)
 
 x64sc -pal -default -warp +sound -drive8type 1581 -remotemonitor \
       -remotemonitoraddress ip4://127.0.0.1:$PORT $TRIP_VICE \
       -autostart "$D81" >/dev/null 2>&1 &
 VPID=$!
-trap 'kill $VPID 2>/dev/null' EXIT
+trap 'kill $VPID 2>/dev/null; wait $VPID 2>/dev/null' EXIT
 
 # the state's bytes from the monitor's dump (0 if not there)
 bytes_of() {

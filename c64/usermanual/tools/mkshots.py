@@ -2,7 +2,7 @@
 """mkshots.py - the user manual's screenshots (usermanual/img/*.png),
 taken from the game as built: the game's disks (uqm64.d81, uqm64s.d81)
 in VICE (PAL, a 1581 with its true drive, the remote monitor on
-CAMP_PORT, 6512 by default), driven over the monitor:
+a free port, or CAMP_PORT), driven over the monitor:
 
   - COMM's menus and conversations by its key script (comm_script, as
     the checks in tools/vicesave.py do), SuperMelee's by melee_script;
@@ -101,11 +101,7 @@ class Session:
 
     def stop(self):
         if self.vice:
-            self.vice.terminate()
-            try:
-                self.vice.wait(5)
-            except subprocess.TimeoutExpired:
-                self.vice.kill()
+            vc.stop(self.vice)
         vc._sock.clear()
 
     # the monitor: s is stopped after each of these, go() runs it on

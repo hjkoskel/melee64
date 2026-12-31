@@ -191,7 +191,7 @@ def main():
                 print("viceslice: FAIL: no %s screen seen" % t)
                 bad += 1
     finally:
-        vice.kill()
+        vc.stop(vice)
     print("viceslice: %s" % ("FAILED" if bad else "the slice passed"))
     return 1 if bad else 0
 

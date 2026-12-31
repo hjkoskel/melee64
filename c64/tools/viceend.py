@@ -192,11 +192,7 @@ def main():
         vc.cmd(s, 'screenshot "%s" 2' % shot)
         vc.cmd(s, "x")
     finally:
-        vice.terminate()
-        try:
-            vice.wait(5)
-        except subprocess.TimeoutExpired:
-            vice.kill()
+        vc.stop(vice)
     if bad[0]:
         sys.exit("viceend: %d failures" % bad[0])
     print("viceend: all checks passed (%d s)" % (time.time() - t0))

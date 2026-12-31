@@ -59,11 +59,7 @@ def main():
         vs.check(r[vc.RS_GAME_OK], "the game not marked good")
         vc.cmd(s, "x")
     finally:
-        vice.terminate()
-        try:
-            vice.wait(5)
-        except subprocess.TimeoutExpired:
-            vice.kill()
+        vc.stop(vice)
         shutil.rmtree(tmp, ignore_errors=True)
     print("vicesavedit: %s (%d s)" % ("FAILED" if vs.bad[0] else
                                      "all checks passed", time.time() - t0))

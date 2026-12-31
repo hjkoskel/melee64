@@ -12,7 +12,7 @@ PRG=${1:-melee64_perf.prg}
 LBL=${2:-melee64_perf.lbl}
 HOSTARGS=${3:-bench}
 DISK=$4
-PORT=6511
+PORT=${VB_PORT:-$(python3 tools/freeport.py)}   # (a port of its own: tools/freeport.py)
 
 L=$(awk '$3 == "._g_bench_out" { print $2 }' "$LBL")
 [ -n "$L" ] || { echo "no _g_bench_out in $LBL"; exit 2; }
@@ -32,7 +32,7 @@ else
     TRIES=120
 fi
 VPID=$!
-trap 'kill $VPID 2>/dev/null' EXIT
+trap 'kill $VPID 2>/dev/null; wait $VPID 2>/dev/null' EXIT
 
 i=0
 OUT=""

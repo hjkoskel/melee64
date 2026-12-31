@@ -412,11 +412,7 @@ def main():
         check(asked == [True, True], "the disks not asked for")
         vc.cmd(s, "x")
     finally:
-        vice.terminate()
-        try:
-            vice.wait(5)
-        except subprocess.TimeoutExpired:
-            vice.kill()
+        vc.stop(vice)
     if bad[0]:
         sys.exit("vicesam: %d failures" % bad[0])
     print("vicesam: all checks passed (%d s)" % (time.time() - t0))

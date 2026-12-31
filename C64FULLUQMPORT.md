@@ -1744,6 +1744,18 @@ deterministic.**
 | `make sanitize` (extended) | all of the above on the host with ASan/UBSan |
 | `chkasm` (extended) | constants shared by C and 6502 code in the new modes |
 
+**The VICE checks' monitor ports (2026-12-31).** Each VICE the checks
+start gets its own free port (`tools/freeport.py` in the shell scripts,
+`vicecamp.PORT` and `vicecamp.stop` in the Python ones; `CAMP_PORT` and
+the scripts' `*_PORT` still fix one), and each script waits for its VICE
+to exit. Before, all used 6512 or 6513: a VICE started while the last
+one still held the port ran without a monitor, silently, and the check
+failed at random ("the C64 run did not finish", "the monitor does not
+answer", "Load Game not reached"). With both old ports held by other
+VICEs, the full regression now passes. `vicecamp.mem` also asks again
+when a dump comes back short, and each command first drops what an
+earlier, late reply left.
+
 A **debug build** (like `uqmdebug.c`) on the host and the C64 can jump
 to a star, set any flag, give RU and devices, and start any conversation.
 Scripted tests and testers use it to reach late-game states.

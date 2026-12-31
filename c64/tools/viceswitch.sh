@@ -13,7 +13,7 @@
 #   drive's emulation (a device like SD2IEC)
 DISK=${1:-melee64_switch.d64}
 shift
-PORT=6512
+PORT=${VS_PORT:-$(python3 tools/freeport.py)}   # (a port of its own: tools/freeport.py)
 STATE=b680                          # RES_STATE (game/res64.h)
 LIMIT_S=${SW_LIMIT_S:-5}
 
@@ -21,7 +21,7 @@ x64sc -pal -default -warp +sound -remotemonitor \
       -remotemonitoraddress ip4://127.0.0.1:$PORT \
       -drive8truedrive "$@" -autostart "$DISK" >/dev/null 2>&1 &
 VPID=$!
-trap 'kill $VPID 2>/dev/null' EXIT
+trap 'kill $VPID 2>/dev/null; wait $VPID 2>/dev/null' EXIT
 
 i=0
 OUT=""

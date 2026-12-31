@@ -67,7 +67,7 @@ def main():
         print("vicecomm: %d of %d scripts as the host's" % (N - bad, N))
         return 1 if bad else 0
     finally:
-        vice.kill()
+        vc.stop(vice)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@
 D81=$1
 LBL=$2
 TEST=$3
-PORT=${HY_PORT:-6513}
+PORT=${HY_PORT:-$(python3 tools/freeport.py)}   # (a port of its own: tools/freeport.py)
 N=8                                 # HY_TEST_MARKS (hytest64.h)
 
 L=$(awk '$3 == "._g_hy_out" { print $2; exit }' "$LBL")
@@ -25,7 +25,7 @@ x64sc -pal -default -warp +sound -drive8type 1581 -remotemonitor \
       -remotemonitoraddress ip4://127.0.0.1:$PORT \
       -autostart "$D81" >/dev/null 2>&1 &
 VPID=$!
-trap 'kill $VPID 2>/dev/null' EXIT
+trap 'kill $VPID 2>/dev/null; wait $VPID 2>/dev/null' EXIT
 
 i=0
 OUT=""

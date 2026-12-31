@@ -47,7 +47,46 @@ import subprocess
 import sys
 import time
 
-PORT = int(os.environ.get("CAMP_PORT", "6512"))
+
+
+def free_port():
+    """a port no one listens on (the system's pick)"""
+    t = socket.socket()
+    try:
+        t.bind(("127.0.0.1", 0))
+        return t.getsockname()[1]
+    finally:
+        t.close()
+
+
+# each VICE's monitor on a port of its own (CAMP_PORT: a fixed one): a
+# VICE started while another still holds its port runs without a
+# monitor, silently, and the checks then talk to the old one or to none
+_FIXED_PORT = os.environ.get("CAMP_PORT")
+PORT = int(_FIXED_PORT) if _FIXED_PORT else free_port()
+
+
+def stop(vice):
+    """VICE out and gone (its port free), the monitor's connection
+    closed; the next VICE gets a new port"""
+    global PORT
+    for s in _sock:
+        try:
+            s.close()
+        except OSError:
+            pass
+    _sock.clear()
+    if vice.poll() is None:
+        vice.terminate()
+    try:
+        vice.wait(10)
+    except subprocess.TimeoutExpired:
+        vice.kill()
+        vice.wait()
+    if not _FIXED_PORT:
+        PORT = free_port()
+
+
 RES_STATE = 0xB680
 RES_GAME = 0xB6E0
 RES_SWITCH = 0xB200
@@ -257,10 +296,24 @@ def _read(s, expect, wait):
     return out.decode("latin-1")
 
 
+def _drain(s):
+    """what an earlier command's reply left (one that came late)"""
+    s.setblocking(False)
+    try:
+        while s.recv(65536):
+            pass
+    except OSError:
+        pass
+    finally:
+        s.setblocking(True)
+
+
 def cmd(s, c, wait=2.0):
     """a monitor command and its reply ("x": none, the emulation goes on).
     A command sent while the emulation runs first stops it, with a prompt
     of its own: so the first after "x" syncs on a register dump."""
+    if not _running[0]:
+        _drain(s)
     if c == "x":
         s.sendall(b"x\n")
         _running[0] = True
@@ -310,10 +363,18 @@ def connect():
 
 
 def mem(s, addr, n):
-    out = cmd(s, "m %04x %04x" % (addr, addr + n - 1))
-    b = []
-    for m in re.finditer(r">C:([0-9a-f]{4})((?:\s+[0-9a-f]{2})+)", out):
-        b += [int(x, 16) for x in m.group(2).split()[:16]]
+    """n bytes from addr (a dump that comes short or not from addr: again,
+    with longer waits)"""
+    for k in range(3):
+        out = cmd(s, "m %04x %04x" % (addr, addr + n - 1), wait=2.0 + 4 * k)
+        b = []
+        at = None
+        for m in re.finditer(r">C:([0-9a-f]{4})((?:\s+[0-9a-f]{2})+)", out):
+            if at is None:
+                at = int(m.group(1), 16)
+            b += [int(x, 16) for x in m.group(2).split()[:16]]
+        if at == addr and len(b) >= n:
+            break
     return b[:n]
 
 
@@ -688,11 +749,7 @@ def main():
         time.sleep(1)
         print("vicecamp: %s" % ("FAILED" if bad else "all checks passed"))
     finally:
-        vice.terminate()
-        try:
-            vice.wait(5)
-        except subprocess.TimeoutExpired:
-            vice.kill()
+        stop(vice)
     return 1 if bad else 0
 
 

@@ -11,7 +11,7 @@
 # usage: tools/vicesys.sh PRG SYSPORT   (run from c64/)
 PRG=$1
 SYSPORT=$2
-PORT=${SYS_PORT:-6513}
+PORT=${SYS_PORT:-$(python3 tools/freeport.py)}   # (a port of its own: tools/freeport.py)
 END=$(printf '%04x' $((0xF000 + 4 + 8 * 502 - 1)))
 
 T=$(mktemp -d)
@@ -19,7 +19,7 @@ x64sc -pal -default -warp +sound -remotemonitor \
       -remotemonitoraddress ip4://127.0.0.1:$PORT \
       -autostart "$PRG" >/dev/null 2>&1 &
 VPID=$!
-trap 'kill $VPID 2>/dev/null; rm -rf "$T"' EXIT
+trap 'kill $VPID 2>/dev/null; wait $VPID 2>/dev/null; rm -rf "$T"' EXIT
 
 i=0
 OUT=""

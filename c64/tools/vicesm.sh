@@ -12,7 +12,7 @@
 D81=$1
 LBL=$2
 TEST=$3
-PORT=${SM_PORT:-6513}
+PORT=${SM_PORT:-$(python3 tools/freeport.py)}   # (a port of its own: tools/freeport.py)
 N=12                                # SM_TEST_RENDERS (smtest64.h)
 
 L=$(awk '$3 == "._g_sm_out" { print $2 }' "$LBL")
@@ -24,7 +24,7 @@ x64sc -pal -default -warp +sound -drive8type 1581 -remotemonitor \
       -remotemonitoraddress ip4://127.0.0.1:$PORT \
       -autostart "$D81" >/dev/null 2>&1 &
 VPID=$!
-trap 'kill $VPID 2>/dev/null' EXIT
+trap 'kill $VPID 2>/dev/null; wait $VPID 2>/dev/null' EXIT
 
 i=0
 OUT=""

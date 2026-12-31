@@ -4,7 +4,7 @@
 # each of the 50 types that test_lander lands on, the check disk is made
 # with that world's hand-over (make uqm64_l.d81 LND_WORLD=...) and
 # tools/vicelander.py compares the C64's landing with the host's.  One
-# VICE at a time (CAMP_PORT, default 6512).  About 10 s a world (warp).
+# VICE at a time (each on a free port, or CAMP_PORT).  About 10 s a world (warp).
 #
 # usage: tools/vicelandall.sh   (in c64/; exit 1 if any world differs)
 fails=0

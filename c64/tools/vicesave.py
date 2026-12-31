@@ -471,11 +471,7 @@ def main():
         vc.cmd(s, 'screenshot "%s" 2' % (shot[:-4] + "_quasi.png"))
         vc.cmd(s, "x")
     finally:
-        vice.terminate()
-        try:
-            vice.wait(5)
-        except subprocess.TimeoutExpired:
-            vice.kill()
+        vc.stop(vice)
 
     # 4. the disks
     s1, ix1 = os.path.join(tmp, "s1.prg"), os.path.join(tmp, "ix1.prg")

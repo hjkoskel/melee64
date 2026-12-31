@@ -123,11 +123,7 @@ def main():
               % (stc / max(n, 1), drc / max(dr, 1), chk / max(n, 1),
                  dr / game, n / game))
     finally:
-        vice.terminate()
-        try:
-            vice.wait(10)
-        except subprocess.TimeoutExpired:
-            vice.kill()
+        vc.stop(vice)
     print("vicelander: %s" % ("all match" if not bad else
                               "%d differences" % bad))
     sys.exit(1 if bad else 0)

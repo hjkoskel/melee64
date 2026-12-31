@@ -85,11 +85,7 @@ def main():
         vc.cmd(s, 'screenshot "%s" 2' % os.path.abspath("SHOT_lndmus.png"))
         vc.cmd(s, "x")
     finally:
-        vice.terminate()
-        try:
-            vice.wait(10)
-        except subprocess.TimeoutExpired:
-            vice.kill()
+        vc.stop(vice)
     sys.exit(1 if bad else 0)
 
 

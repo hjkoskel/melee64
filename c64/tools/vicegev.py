@@ -178,11 +178,7 @@ def run(scenario, prg, d81, clbl, plbl):
         print("%s ok after %d s (%s)" % (tag, time.time() - t0, shot))
         vc.cmd(s, "quit")
     finally:
-        vc._sock.clear()            # (the next run's VICE: a new one)
-        try:
-            vice.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            vice.kill()
+        vc.stop(vice)               # (the next run's VICE: a new one, its own port)
 
 
 def main():

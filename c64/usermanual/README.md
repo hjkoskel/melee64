@@ -647,8 +647,8 @@ The sessions are `title`, `melee`, `intro`, `hyper`, `solar`,
 a minute or so.
 
 **Requirements:**
-- VICE (`x64sc`, `c1541`), with the remote monitor on port 6512 (set
-  `CAMP_PORT` for another). Run nothing else on that port meanwhile.
+- VICE (`x64sc`, `c1541`). Each VICE the tools start gets its own
+  free port for the remote monitor (set `CAMP_PORT` for a fixed one).
 - Python 3. With Pillow, the shots are doubled in size.
 - Node.js and Chromium, for the editor's shot.
 

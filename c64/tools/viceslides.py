@@ -207,11 +207,7 @@ def main():
               "not the new game's hand-over")
         vc.cmd(s, "x")
     finally:
-        vice.terminate()
-        try:
-            vice.wait(5)
-        except subprocess.TimeoutExpired:
-            vice.kill()
+        vc.stop(vice)
     if bad[0]:
         sys.exit("viceslides: %d failures" % bad[0])
     print("viceslides: all checks passed (%d s)" % (time.time() - t0))

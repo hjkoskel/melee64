@@ -148,7 +148,7 @@ def main():
         vc.cmd(s, "bank ram")
         dbm = vc.mem(s, 0xE000 + PN_DATE * 320 + CX0 * 8, 64)
     finally:
-        v.kill()
+        vc.stop(v)
     g = dict(drive=gs[UG["drive"]:UG["drive"] + 11],
              jet=gs[UG["jet"]:UG["jet"] + 8],
              module=gs[UG["module"]:UG["module"] + 16],

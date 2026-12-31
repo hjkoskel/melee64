@@ -5,13 +5,13 @@
 #
 # usage: tools/vicerand.sh PRG RANDTEST   (run from c64/)
 PRG=$1
-PORT=${SYS_PORT:-6513}
+PORT=${SYS_PORT:-$(python3 tools/freeport.py)}   # (a port of its own: tools/freeport.py)
 
 x64sc -pal -default -warp +sound -remotemonitor \
       -remotemonitoraddress ip4://127.0.0.1:$PORT \
       -autostart "$PRG" >/dev/null 2>&1 &
 VPID=$!
-trap 'kill $VPID 2>/dev/null' EXIT
+trap 'kill $VPID 2>/dev/null; wait $VPID 2>/dev/null' EXIT
 
 i=0
 while [ $i -lt 60 ]; do
