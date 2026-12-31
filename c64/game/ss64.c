@@ -260,12 +260,40 @@ calc_sun_size (void)
 
 /* --- collisions ------------------------------------------------------- */
 
+#ifdef SS_INT_CHECK
+/* (the check: frame f's pixel, as UQM's masks are read) */
 static ph_u8
 mask_bit (ph_u8 f, ph_u8 x, ph_u8 y)
 {
     return (ph_u8) (ip_mask_byte ((ph_u16) (ip_frame_off[f]
             + (ph_u16) y * ((ip_frame_w[f] + 7) >> 3) + (x >> 3)))
             & (0x80 >> (x & 7)));
+}
+#endif
+
+/* a mask row's 16 pixels from pixel rb_a on, the first in bit 15 (the
+ * row: rb_b bytes at rb_r; those past it 0) */
+static const ph_u8 *rb_r;
+static ph_u8 rb_a, rb_b;
+
+static ph_u16
+row_bits (void)
+{
+    static ph_u8 i, s;
+    static ph_u16 v;
+
+    i = (ph_u8) (rb_a >> 3);
+    s = (ph_u8) (rb_a & 7);
+    v = (ph_u16) (rb_r[i] << 8);
+    if ((ph_u8) (i + 1) < rb_b)
+        v |= rb_r[i + 1];
+    if (s)
+    {
+        v = (ph_u16) (v << s);
+        if ((ph_u8) (i + 2) < rb_b)
+            v |= (ph_u16) (rb_r[i + 2] >> (8 - s));
+    }
+    return v;
 }
 
 /* ss_intersect's frames and their hot spots' places (its arguments), then
@@ -325,14 +353,52 @@ ss_box (void)
 #pragma static-locals (push, on)    /* (often; not recursive) */
 #endif
 /* frame si_f0 at si_x0, si_y0 and si_f1 at si_x1, si_y1 overlap: their
- * masks touch (DrawablesIntersect, still images) */
+ * masks touch (DrawablesIntersect, still images).  A row of the boxes'
+ * overlap at a time: its pixels of each mask as 16 bits (row_bits; the
+ * overlap is at most si_f0's width, a ship's: 15), ANDed (UQM's pixel
+ * by pixel: make ssintcheck) */
 static ph_u8
 ss_intersect (void)
 {
-    ph_i16 x, y;
+    ph_u16 o0, o1, wm, v;
+    ph_u8 a0, a1, b0, b1, n;
 
     if (!ss_box ())
         return 0;
+    b0 = (ph_u8) ((ip_frame_w[si_f0] + 7) >> 3);
+    b1 = (ph_u8) ((ip_frame_w[si_f1] + 7) >> 3);
+    o0 = (ph_u16) (ip_frame_off[si_f0] + (ph_u8) (si_t - si_y0) * b0);
+    o1 = (ph_u16) (ip_frame_off[si_f1] + (ph_u8) (si_t - si_y1) * b1);
+    a0 = (ph_u8) (si_l - si_x0);
+    a1 = (ph_u8) (si_l - si_x1);
+    wm = (ph_u16) (0xFFFF << (16 - (ph_u8) (si_r - si_l)));
+    for (n = (ph_u8) (si_b - si_t); n; --n, o0 += b0, o1 += b1)
+    {
+        rb_r = ip_mask_row (o0);
+        rb_a = a0;
+        rb_b = b0;
+        v = (ph_u16) (row_bits () & wm);
+        if (v)
+        {
+            rb_r = ip_mask_row (o1);    /* (its buffer: v kept) */
+            rb_a = a1;
+            rb_b = b1;
+            if (row_bits () & v)
+                return 1;
+        }
+    }
+    return 0;
+}
+
+#ifdef SS_INT_CHECK
+/* (make ssintcheck) ss_intersect against UQM's pixels for each ship
+ * frame, each frame and each place where their boxes overlap, and each
+ * row's windows against its pixels; the differences (0) */
+static ph_u8
+pixels (void)
+{
+    ph_i16 x, y;
+
     for (y = si_t; y < si_b; ++y)
         for (x = si_l; x < si_r; ++x)
             if (mask_bit (si_f0, (ph_u8) (x - si_x0), (ph_u8) (y - si_y0))
@@ -341,6 +407,64 @@ ss_intersect (void)
                 return 1;
     return 0;
 }
+
+long
+ss_int_check (long *cases, long *touch)
+{
+    int f0, f1, dx, dy, k, x;
+    long bad = 0;
+    ph_u8 f, a, b, n, y, w, got;
+    ph_i16 x0, y0;
+    ph_u16 v, p;
+
+    *cases = *touch = 0;
+    for (f0 = IPF_SHIP; f0 < IPF_SHIP + 16; ++f0)
+        for (f1 = 0; f1 < IPF_COUNT; ++f1)
+            for (dy = -70; dy <= 70; ++dy)
+                for (dx = -70; dx <= 70; ++dx)
+                {
+                    si_f0 = (ph_u8) f0;
+                    si_f1 = (ph_u8) f1;
+                    si_x0 = si_y0 = 100;
+                    si_x1 = (ph_i16) (100 + dx);
+                    si_y1 = (ph_i16) (100 + dy);
+                    got = ss_intersect ();
+                    si_x0 = si_y0 = 100;
+                    si_x1 = (ph_i16) (100 + dx);
+                    si_y1 = (ph_i16) (100 + dy);
+                    if (!ss_box ())
+                    {
+                        bad += got;
+                        continue;
+                    }
+                    ++*cases;
+                    *touch += pixels ();
+                    bad += got != pixels ();
+                    w = (ph_u8) (si_r - si_l);
+                    for (k = 0; k < 2; ++k)
+                    {
+                        f = k ? si_f1 : si_f0;
+                        x0 = k ? si_x1 : si_x0;
+                        y0 = k ? si_y1 : si_y0;
+                        rb_b = b = (ph_u8) ((ip_frame_w[f] + 7) >> 3);
+                        rb_a = a = (ph_u8) (si_l - x0);
+                        for (n = 0; n < (ph_u8) (si_b - si_t); ++n)
+                        {
+                            y = (ph_u8) (si_t - y0 + n);
+                            rb_r = ip_mask_row ((ph_u16) (ip_frame_off[f]
+                                    + y * b));
+                            v = (ph_u16) (row_bits ()
+                                    & (ph_u16) (0xFFFF << (16 - w)));
+                            for (p = 0, x = 0; x < w; ++x)
+                                if (mask_bit (f, (ph_u8) (a + x), y))
+                                    p |= (ph_u16) (0x8000 >> x);
+                            bad += p != v;
+                        }
+                    }
+                }
+    return bad;
+}
+#endif
 
 /* the flagship's frame at its place and si_f1 at si_x1, si_y1 */
 static ph_u8

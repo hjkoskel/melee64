@@ -2279,6 +2279,35 @@ entered and left):**
   - **Left:** the ovals (about 0.47M a redraw) and the star background
     (about 0.55M: 280 `TFB_Random` steps, 851 cycles each) are most of
     it; `ss_orbit_rect`'s 32-bit divisions about 80k.
+- **The flight's planet checks and collisions** (2026-12-31; exact):
+  - **Measured** (`vice-solarsys`, a frame's average of the check's
+    flight, 88,079 frames): `ss_step` 32,899 cycles, of which the groups'
+    pass (`preprocess`: their moves) about 21,000; the planet checks
+    (`check_ship_location`, `check_intersect`) about 2,900 and the groups'
+    collisions (`ipg_collide`: each group's point on the ship, then the
+    pairs on one pixel) about 3,300 (a profile's shares).
+  - **`ss_intersect`** (UQM's `DrawablesIntersect` on still frames) tested
+    the boxes' overlap pixel by pixel, each pixel two calls of
+    `mask_bit` (a multiply, the masks under the I/O): up to 225 pixels
+    (the ship's 15 x 13) at about 400 cycles, when a ship's box overlaps
+    a world's without the masks touching.  Now a row of the overlap at a
+    time: each mask's row as 16 bits from the overlap's first pixel
+    (`row_bits`: the ship is at most 15 wide), ANDed: at most 13 rows,
+    two row reads each.  `ss_step` 32,670 cycles a frame (the check's
+    flight reached the pixel loop rarely: 39,662 pixels in all, at most
+    27 in a frame; the gain is in the frames where it did).
+  - **`make ssintcheck`** (in `make test`, `test_ssint.c`): `ss_intersect`
+    against UQM's pixel loop for every ship frame, every frame and every
+    place where their boxes overlap (653,404, 157,520 of them overlapping
+    without touching), and each row's windows against the pixels (a
+    window one pixel narrower, the third byte not read, a wrong shift:
+    each found).
+  - **Tried, not kept:** ss_box's distance test before the call chain
+    (most worlds are within its 80 pixels, so they paid for it twice:
+    `ss_step` 32,963).
+  - **Left:** the groups' moves (`preprocess`, about 19,000 a frame) are
+    most of the step; the groups' pair test in assembler would save
+    about 35 cycles a pair (10 to 45 pairs a frame).
 - **The lander at full speed** (2026-12-25; exact: `test_lander -v`'s
   checksum of every step in 51 worlds and `--story`'s 30 unchanged,
   `make vice-lander` and `vice-lander-all` the host's):

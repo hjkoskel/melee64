@@ -57,7 +57,7 @@ all: test prg prgs
 test: viciitest test_physics test_menu test_fuzz test_camp test_starbase \
       test_sbui test_save svoff.s test_ship test_lander game_main_host \
       c64check chkasm uqm-test unlzbcheck scalecheck lndcheck ovalcheck \
-      smsearchcheck
+      smsearchcheck ssintcheck
 	./viciitest
 	./test_physics
 	./test_menu
@@ -1507,6 +1507,12 @@ test_orbit: $(ORTEST_SRC) $(GAME_HDR) $(SS_DATA) game/orbsph64.h \
             tools/orbcheck/orbmodel.h data/sphere64.h data/lander64.h
 	$(CC) $(C89FLAGS) -o $@ $(ORTEST_SRC)
 SCTEST_SRC  = test_ssscale.c game/ss64.c game/ipgrp64.c game/grpinit64.c $(SSTEST_C)
+SITEST_SRC  = test_ssint.c game/ss64.c game/ipgrp64.c game/grpinit64.c $(SSTEST_C)
+# ss64.c's ss_intersect against UQM's pixel test, everywhere (test_ssint.c)
+test_ssint: $(SITEST_SRC) $(GAME_HDR) $(SS_DATA)
+	$(CC) $(C89FLAGS) -DSS_INT_CHECK -o $@ $(SITEST_SRC)
+ssintcheck: test_ssint
+	./test_ssint
 test_ssscale: $(SCTEST_SRC) $(GAME_HDR) $(SS_DATA)
 	$(CC) $(C89FLAGS) -o $@ $(SCTEST_SRC)
 vice-solarsys: uqm64_s.d81 test_solarsys
