@@ -493,6 +493,7 @@ main (void)
         memcpy (g_res.sw_log[g_res.switches - 1], g_res.sw_time, 4);
     tfb_init ();                    /* (before any TFB_Random) */
     irq_install ();
+    ls_show ();                     /* (seconds: "Launching the lander") */
     /* (the KERNAL out: the RAM under it) */
     memcpy (lnd_obj_pool, _LNDLATE_LOAD__, LATE_SIZE);
     in_init ();
@@ -550,6 +551,7 @@ main (void)
     memset (lnd_obj_pool, 0, LATE_SIZE);
 
     /* the characters, the screens, the colours */
+    VIC (0x11) = 0x0B;              /* (the loading message's off) */
     CIA2_PA = (ph_u8) (CIA2_PA & 0xFC);     /* the VIC's bank 3 */
     ld_chars (CHARSET);
     font ();

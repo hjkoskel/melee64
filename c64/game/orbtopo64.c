@@ -111,7 +111,8 @@ orb_topo_main (void)
         s->col[2] = C_LTRED;
     }
 #ifdef __CC65__
-    *(volatile ph_u8 *) 0xD011 = 0x0B;  /* (its screen's RAM: work) */
+    /* (its screen's RAM, work: off, or the loading message's bank 0,
+     * main_orbit.c planet_build) */
     __asm__ ("sei");
     *(volatile ph_u8 *) 1 = 0x34;
     tfb_init ();

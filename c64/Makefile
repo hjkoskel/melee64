@@ -327,7 +327,10 @@ RES_BASE    = 0xB200
 PRG_FLAGS   = -t c64 -C prg.cfg -Ors -I.
 # UQM64's programs end below its worlds' list (game/res64.h RES_LOW)
 RES_LOW     = 0xB180
-UQM_PRG_FLAGS = $(PRG_FLAGS) -Wl -D,__HIMEM__=$(RES_LOW)
+# UQM64: the resident block's loader blinks the border (game/res_c64.s);
+# disk_c64.s puts the border back after a program's own load
+LD_BLINK    = --asm-define LD_BLINK
+UQM_PRG_FLAGS = $(PRG_FLAGS) -Wl -D,__HIMEM__=$(RES_LOW) $(LD_BLINK)
 # assembled and linked with ld65 alone (no C library), failing on a warning
 ASLINK      = sh tools/aslink.sh
 PRG_ASM     = game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
@@ -640,12 +643,13 @@ ORBIT_SRC   = game/main_orbit.c game/worlds64.c game/wlplay64.c $(OR_SRC) game/p
               game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
               game/keys_c64.s game/kbd_c64.s game/bm_c64.s game/rand_c64.s \
               game/phys_c64.s game/disk_c64.s game/io_c64.s game/sqrt_c64.s \
-              game/orbtick_c64.s
+              game/orbtick_c64.s game/ls_c64.s
 # (as SOLARSYS's: the planet data under the I/O, the file's part
 # orbit*.prg.hi; no masks: the turning planet, game/orbsph64.h)
 OR_FLAGS    = -DPRG_ORBIT -DPH_C -DSTARS64_CUR -DIP64_MASK_IO -DPLAN64_IO \
               -DRAND_FAST
-OR_ASFLAGS  = --asm-define IO_NO_MASK --asm-define NO_OVAL $(SS_RAND)
+OR_ASFLAGS  = --asm-define IO_NO_MASK --asm-define NO_OVAL $(SS_RAND) \
+              --asm-define LSM_ORBIT
 # cc65's run-time routines the overlays (orbtopo, orbsph) take from the
 # program's labels: linked into it although its own code no longer calls
 # them (C64FULLUQMPORT.md section 5.6)
@@ -764,11 +768,12 @@ LND_PRG_SRC = game/main_lander.c game/worlds64.c game/wlplay64.c game/lander64.c
               game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
               game/lnd_c64.s game/keys_c64.s game/kbd_c64.s \
               game/rand_c64.s game/phys_c64.s game/disk_c64.s \
-              game/sqrt_c64.s game/topunp_c64.s
+              game/sqrt_c64.s game/topunp_c64.s game/ls_c64.s
 LND_HDR     = $(LANDER_DEP) game/topo64.h data/plan64.h
 LND_FLAGS   = -DPRG_LANDER -DPH_C -DLNDSPR_AT=0xD000 -DRAND_FAST \
               --asm-define RAND_FAST --asm-define NO_BATTLE $(NO_MUS) \
-              --asm-define RESIDENT --asm-include-dir game
+              --asm-define RESIDENT --asm-include-dir game \
+              --asm-define LSM_LANDER
 # the game's LANDER plays music (MUS_MODE, C64FULLUQMPORT.md section
 # 7.16); the checks' builds have none (NO_MUSIC)
 NO_MUS      = --asm-define NO_MUSIC
@@ -861,7 +866,7 @@ HYPER_SRC   = game/main_hyper.c game/hyper64.c game/hyrender64.c \
               game/disk_c64.s game/hyaddr_c64.s game/hyr_c64.s \
               game/hy_c64.s game/sqrt_c64.s game/phys_c64.s game/rand_c64.s
 HYPER_DATA  = $(UQM_DATA) data/hyper64.h
-HYPER_FLAGS = -t c64 -C hyper.cfg -Ors -I. -DPRG_HYPER -DPH_C \
+HYPER_FLAGS = -t c64 -C hyper.cfg -Ors -I. -DPRG_HYPER -DPH_C $(LD_BLINK) \
               --asm-define NO_BATTLE --asm-define NO_MUSIC \
               --asm-define RESIDENT --asm-define RAND_HI \
               --asm-define DISK_SAVE=0xC000
@@ -1570,7 +1575,7 @@ COMM_PRG_SRC = game/main_comm.c game/commglue64.c game/sis64.c game/campcall64.c
               game/disk_c64.s game/sqrt_c64.s game/unpk_c64.s \
               game/ctext_c64.s
 COMM_FLAGS  = -DPRG_COMM $(COMM_SHIM) --asm-include-dir game \
-              --asm-define NO_BATTLE \
+              --asm-define NO_BATTLE $(LD_BLINK) \
               --asm-define RESIDENT --asm-define COMM_SPLIT
 # its music (C64FULLUQMPORT.md section 7.16): the player's code at
 # $CC00 (prg.cfg MUSRAM: its font's reversed half), with the starbase's

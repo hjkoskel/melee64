@@ -179,5 +179,14 @@ void mus_switch (void);
 extern res_state g_res;
 #endif
 
+/* UQM64's loading message (game/ls_c64.s: ORBIT's and LANDER's, one
+ * each): a screen of its own (the VIC's bank 0) while the program works
+ * for seconds with nothing to show; its own screen replaces it */
+#ifdef __CC65__
+void ls_show (void);
+#else
+#define ls_show() ((void) 0)
+#endif
+
 
 #endif /* RES64_H */

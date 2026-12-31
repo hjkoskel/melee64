@@ -601,7 +601,14 @@ def orbit_route(s, at, lbl, shot):
         time.sleep(1)
         s = connect()
         r = state(s)
-        n += len(r) == 96 and r[RS_NEXT] == 5 and mem(s, busy, 1)[0] > 0
+        b = mem(s, busy, 1)[0]
+        ok = len(r) == 96 and r[RS_NEXT] == 5 and b > 0
+        n += ok
+        if not ok:                      # (what the look saw)
+            pc = re.search(r"\.;([0-9a-f]{4})", cmd(s, "r"))
+            print("vicecamp: look %d: next %s, busy %d, pc %s"
+                  % (i, r[RS_NEXT] if len(r) == 96 else "?", b,
+                     pc.group(1) if pc else "?"))
         if i == looks - 1:
             cmd(s, 'screenshot "%s" 2' % shot)
         cmd(s, "x")

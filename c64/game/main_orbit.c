@@ -125,7 +125,7 @@ MoveGameClockDays (ph_u16 days)
 static void
 planet_build (void)
 {
-    bm_off ();
+    ls_show ();                     /* (seconds: "Going into orbit") */
     while (disk_load (nm_otopo, 0) != 0)
         ;
     orb_unpack ();

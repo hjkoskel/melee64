@@ -296,7 +296,8 @@ PANEL_LINE LINE_TEXT LINE_BOTTOM D018_BMP D018_TEXT
 LEFT0 LEFT1 CA CB CHALF CNEXT CSPAN F_X0 F_X1L F_X1H F_G0 F_R0 F_Q0 F_G1
 F_R1 F_Q1 F_FL NFLD FL81 rptr rcnt ffix fbuf lit CMAX CHLO CHHI CTRK CSEC
 HSEED TOP_END OV_R2 OV_XL OV_XH OV_SA OV_SB OV_A1 OV_B1 OV_T OV_RX OV_SM
-OV_C OV_N OV_Q OV_RA OV_RB OV_SIZE BMP SCR""".split())
+OV_C OV_N OV_Q OV_RA OV_RB OV_SIZE BMP SCR LS_LINE LS_CLINE LS_GREY LS_LEN
+LS_COL""".split())
 # (topo_c64.s's fault and crater layouts are topo64.c's own: fault_put,
 # its struct crater; checked by make vice-lander's map)
 

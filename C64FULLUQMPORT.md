@@ -1729,6 +1729,44 @@ reductions and how it is checked.
       UQM has no effects in their flight), the lander's samples as
       digis.
 
+### 7.17 Loading feedback
+
+The user's rule (2026-12-31): whenever the game loads and the screen
+goes blank, the player must see that it has not crashed ("Going to
+hyperspace").  Measured on the trip disk (real speed, a screenshot every
+0.3 s): the screen was black 5.4-22 s at each switch, the resident
+block's load 5-7 s of it, the rest the new program's own work (ORBIT's
+planet about 5 s, LANDER's world about 12.5 s, their loads around it).
+
+A text for every switch was built first: a bank-0 text screen with the
+character ROM (no RAM for a font), the message on row 19 at
+$0700-$0718 (the C stack's deepest bytes: no program's LOWRAM nor calls
+reach them, so it survives the load, the unpacking and the next
+program's start), 13 messages by the next program and COMM's mode.  It
+cost about 370 bytes in every program (COMM 180 -> 17 bytes free) and
+put the game disk 9 blocks over; the user ruled it out ("if printing
+text to loading screen consumes too much memory then it have to be
+avoided") and chose the cheaper mix:
+
+- **Every load: the border blinks.**  The resident block's fast loader
+  (`res_c64.s` fl_sector, UQM64's only) sets the border from bit 3 of
+  the page being loaded at each sector's acknowledge, in place of its 3
+  NOPs (6 cycles; now 9, ATN goes high 3 cycles later): orange or black
+  every 2 KB, about once a second (no fast strobe; the error stays the
+  fast colour cycle).  A program ends at RES_LOW ($B180), so a switch
+  ends black.  The 4 bytes more came from the switch: `sta $D011` with
+  A 0 (the blank, $00), the SID's `lda #0` shared with kreload's.  The
+  screen stays blank (no bad lines).  A program's own loads blink too
+  (the freeze explained); `disk_c64.s` puts the border back after them
+  (LD_BLINK, 8 bytes a program).  MELEE64's resident is unchanged.
+- **The long work: a text.**  `ls_c64.s` ls_show (about 105 bytes, one
+  message each): ORBIT's planet_build ("Going into orbit": the
+  overlays' loads and the half map, in place of its bm_off; the
+  orbtopo overlay no longer blanks), LANDER from its start to its
+  screen ("Launching the lander"; it blanks before its bank switch).
+  The program's own screen set-up (bm_init, the lander's IRQ) replaces
+  it.  The bad lines cost about 5% of the CPU while it shows.
+
 ## 8. Data tools (new, in `c64/tools/`)
 
 | Tool | Input (`./uqm`) | Output (`c64/data/`) |

@@ -117,8 +117,12 @@ res_switch:
         lda #0
         sta $D01A                   ; raster IRQ off
         sta $D015                   ; sprites off
-        lda #$0B                    ; the screen blank: no bad lines while
-        sta $D011                   ; loading (each program turns it on)
+.ifdef FL81
+        sta $D011                   ; the screen blank: no bad lines while
+.else                               ; loading (each program turns it on)
+        lda #$0B
+        sta $D011
+.endif
         lda #$FF
         sta $D019
         sta $DD04                   ; CIA #2 timers A + B (B counting the
@@ -130,6 +134,15 @@ res_switch:
         lda #$11
         sta $DD0E
         inc RES_STATE + RS_SWITCHES
+.ifdef FL81                         ; (UQM64: two bytes for the loading
+kreload: lda #$36                   ; blink, fl_sector; the SID silenced
+        sta $01                     ; again after an error)
+        lda #0                      ; the SID silent
+        ldx #$18
+:       sta $D400,x
+        dex
+        bpl :-
+.else
         lda #0                      ; the SID silent
         ldx #$18
 :       sta $D400,x
@@ -137,7 +150,9 @@ res_switch:
         bpl :-
 kreload: lda #$36                   ; KERNAL + I/O in, BASIC out (UQM64:
         sta $01                     ; again after an error)
-        lda #0                      ; the KERNAL's variables cleared, $90-
+        lda #0
+.endif
+                                    ; the KERNAL's variables cleared, $90-
         ldx #$90                    ; $FF and $0200-$03FF: the old
 :       sta $00,x                   ; program's values there wedge the
         inx                         ; serial bus ($94 bit 7: LISTEN first
@@ -503,10 +518,11 @@ fl_sector:
         inc fptr + 1
 @ack:   lda faon                    ; acknowledge (ATN low: a 1581 goes
         sta $DD00                   ; busy within 4 microseconds; ATN high
-        nop                         ; 13 cycles later)
-        nop
-        nop
-        clc
+        lda fptr + 1                ; 16 cycles later).  The loading blink
+        and #$08                    ; meanwhile (the user's rule: a load
+        sta $D020                   ; shows): the border orange or black,
+        clc                         ; 2 KB each; black at the end of a
+                                    ; program (RES_LOW's page, $B1)
         bcc @free
 @end:   inc feof                    ; (the drive lets the lines go)
         lda #$40                    ; status: the end of the file, as the

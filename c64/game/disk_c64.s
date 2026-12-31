@@ -136,6 +136,10 @@ _disk_load:
         lda #1
         ldx _disk_device
         jsr SETLFS
+.ifdef LD_BLINK
+        lda $D020                   ; UQM64: the border as it was after
+        pha                         ; the loading blink (res_c64.s)
+.endif
         lda #0                      ; load, not verify
         ldx dl_addr
         ldy dl_addr+1
@@ -145,6 +149,10 @@ _disk_load:
 :       sta dl_err
         lda $90
         sta _disk_status
+.ifdef LD_BLINK
+        pla
+        sta $D020
+.endif
 
         sei
         lda #$35                    ; KERNAL out again (irq_c64.s)

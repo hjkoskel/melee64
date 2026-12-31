@@ -67,6 +67,13 @@ the game loads the next one each time you move between them.
 
 The game picks the loader by itself when it starts.
 
+**While it loads** the screen is black and, with the fast loader, its
+border slowly blinks orange and black: the game is busy, not stuck.
+Going into orbit and launching the lander take longer, because the
+game also builds the planet; meanwhile the screen says so ("Going into
+orbit", "Launching the lander"). With ordinary loading the screen stays
+black without the blink.
+
 > So far UQM64 has been tested in the VICE emulator only, including its
 > ordinary-loading fallback. The SD2IEC and Kung Fu Flash notes below
 > come from how the game and those devices work, not from tests on the
