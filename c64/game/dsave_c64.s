@@ -349,4 +349,4 @@ drv_bin:
         .incbin "drive81.bin"       ; (UQM64's disks are D81s)
 drv_bin_end:
 DRV_CHUNKS = (drv_bin_end - drv_bin + 31) / 32
-        .assert DRV_BASE + DRV_CHUNKS * 32 <= $0740, error, "the drive code over $0740 (its cache)"
+        .assert DRV_BASE + DRV_CHUNKS * 32 <= $07A0, error, "the drive code over $07A0 (its cache)"

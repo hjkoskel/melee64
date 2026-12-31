@@ -281,13 +281,29 @@ Campaign battles need more than SuperMelee battles (§7.11):
       the switch does, against `lzb.py`'s decode, and its cycles.
     - **Directory cache:** the 1581 code keeps the files it found
       (CRC-16 of the name, first track and sector; 176 entries in
-      $0740–$09FF), so a file loaded once is found again without
+      $0740–$09FF, 202 since the fill below), so a file loaded once is
+      found again without
       reading track 40. `tools/chkhash.py` checks at each D81 build
       that no two names on a disk (and no saved game's) share a hash.
       `make hseed` picks another seed if one ever does. The C64 sends a
       flag with each name: SLIDES's disk prompts and the error retry
       empty the cache; the saves' re-upload of the drive code empties it
       too.
+    - **The cache filled at once** (2026-12-31): a search cost about
+      0.75 s a file (track 40's sides read, seeks there and back), once
+      per file and again after each disk swap or save. Now the first
+      miss reads the whole directory and caches every file in it (the
+      first 202, in the directory's order, which puts the programs and
+      overlays first), then looks again; a file past them is searched
+      for as before and cached over the entries from the 40th on (the
+      first 40 stay). The hash is a subroutine for both names
+      (`hname`, `hash`), `cput` takes the entry's track and sector
+      itself. The cache's room: hash low bytes in buffer 1
+      ($0400–$04C9), the rest after the code ($07A0–$09FD); the code
+      grew to 666 bytes (the boot file 8 → 9 blocks; the game disk now
+      0 blocks free). ORBIT's entry on the trip disk went from 17.26 s
+      to 15.21 s (`orbtopo`'s load 1.52 → 0.82 s, `orbsph`'s 1.31 →
+      0.60 s, the system generator's 1.37 → 1.05 s).
     - **Measured** (VICE, true 1581, `make vice-trip`): the switches
       take 4.6–6.8 s (HYPER 6.3, SOLARSYS 6.6, ORBIT 6.1–6.5, LANDER
       4.6); they took 7.8–11.7 s. Through the KERNAL (`make

@@ -84,24 +84,31 @@ AHI      = 0
 FL_SIG:  .byte $46, $4C            ; $0503 ("FL"): res_load checks it
 FL_NAME: .res 16, $A0               ; $0505: the file name, $A0-padded
 .if DRIVE = 1581
-; The 1581's directory cache: the files found, by a 16-bit hash of
-; their names (tools/chkhash.py makes sure a disk's names have distinct
-; hashes), with their first track and sector, so a file found once
-; needs no directory search again (a search reads track 40's two sides
-; and seeks there and back: about 1 s).  The newest CMAX, in the
-; channels' buffers (no channel is open while this runs; the C64 sends
-; this code again after it wrote with the KERNAL, which empties it).
-; FL_FLAG bit 7 (the C64's res_state.fast): empty it first (another
-; disk may be in the drive).
+; The 1581's directory cache: the files, by a 16-bit hash of their
+; names (tools/chkhash.py makes sure a disk's names have distinct
+; hashes), with their first track and sector, so a file in it needs no
+; directory search (a search reads track 40's two sides and seeks there
+; and back: about 0.75 s each file).  The first miss fills it with the
+; whole directory's files in one pass (fill: the first CMAX, the
+; directory's order, which has the programs first), then looks again;
+; a file not in it then (past CMAX) is searched for and put in it,
+; over the entries from CKEEP on (the first CKEEP stay).  In buffer 1
+; and the channels' buffers (no channel is open while this runs; the
+; C64 sends this code again after it wrote with the KERNAL, which
+; empties it).  FL_FLAG bit 7 (the C64's res_state.fast): empty it
+; first (another disk may be in the drive).
         .include "hseed.inc"        ; HSEED
 FL_FLAG: .byte 0                    ; $0515
 ccount: .byte 0                     ; entries in the cache
 cnext:  .byte 0                     ; where the next goes
+filled: .byte 0                     ; bit 7: filled from the directory
 hl:     .byte 0                     ; the name's hash
 hh:     .byte 0
-CMAX     = 176
-CHLO     = $0740                    ; hash low bytes, high bytes, tracks,
-CHHI     = CHLO + CMAX              ; sectors
+CMAX     = 202
+CKEEP    = 40
+CODE_END = $07A0                    ; (32-byte chunks: the C64's M-W)
+CHLO     = $0400                    ; hash low bytes (buffer 1), high
+CHHI     = CODE_END                 ; bytes, tracks, sectors
 CTRK     = CHHI + CMAX
 CSEC     = CTRK + CMAX
         .assert CSEC + CMAX <= $0A00, error, "the cache over the BAM"
@@ -128,30 +135,9 @@ start:
         lda #0
         sta ccount
         sta cnext
-:       lda #<HSEED                 ; the name's hash: CRC-16 ($1021)
-        sta hl                      ; of its 16 bytes, from HSEED
-        lda #>HSEED                 ; (tools/chkhash.py)
-        sta hh
-        ldy #0
-@hash:  lda FL_NAME,y
-        eor hh
-        sta hh
-        ldx #8
-@bit:   asl hl
-        rol hh
-        bcc :+
-        lda hh
-        eor #$10
-        sta hh
-        lda hl
-        eor #$21
-        sta hl
-:       dex
-        bne @bit
-        iny
-        cpy #16
-        bne @hash
-        ldx ccount                  ; in the cache?
+        sta filled
+:       jsr hname                   ; the name's hash
+look:   ldx ccount                  ; in the cache?
 @look:  dex
         cpx #$FF
         beq @miss
@@ -167,7 +153,38 @@ start:
         tax
         pla
         jmp file
-@miss:
+@miss:  bit filled                  ; filled: a search
+        bmi dsrch
+        dec filled
+        lda #DIR_T                  ; the whole directory's files
+        ldx #DIR_S
+@fsec:  jsr readsec
+        bcs dsrch
+        ldx #0
+@fent:  lda ccount
+        cmp #CMAX
+        bcs @fend                   ; (full: the rest searched for)
+        lda BUF0 + 2,x              ; a closed file
+        bpl @fnxt
+        stx eoff
+        txa
+        adc #<(BUF0 + 5)            ; (C clear: the cmp)
+        jsr hash                    ; (its name in buffer 0)
+        ldx eoff
+        jsr cput
+        ldx eoff
+@fnxt:  txa
+        clc
+        adc #32
+        tax
+        bne @fent
+        lda BUF0                    ; the next directory sector
+        beq @fend
+        ldx BUF0 + 1
+        jmp @fsec
+@fend:  jsr hname                   ; (the name's hash again)
+        jmp look
+dsrch:
 .endif
         lda #DIR_T                  ; the directory
         ldx #DIR_S
@@ -186,13 +203,14 @@ dir:    jsr readsec
         cpy #16
         bne @cmp
         ldx eoff                    ; found: its first sector
+.if DRIVE = 1581
+        jsr cput
+.else
         lda BUF0 + 3,x
         pha
         lda BUF0 + 4,x
         tax
         pla
-.if DRIVE = 1581
-        jsr cput
 .endif
         jmp file
 @nomat: ldx eoff
@@ -214,12 +232,14 @@ fail:   lda #$FF                    ; error: count $FF
         jmp exit                    ; they would read as %00, $3F)
 
 .if DRIVE = 1581
-; into the cache: the name's hash, track A, sector X (both kept)
+; into the cache: the name's hash, the first track and sector of the
+; directory entry at buffer 0 + X: those in A and X
 cput:   ldy cnext
+        lda BUF0 + 4,x
+        sta CSEC,y
+        lda BUF0 + 3,x
         sta CTRK,y
         pha
-        txa
-        sta CSEC,y
         lda hl
         sta CHLO,y
         lda hh
@@ -227,13 +247,15 @@ cput:   ldy cnext
         iny
         cpy #CMAX
         bcc :+
-        ldy #0
+        ldy #CKEEP
 :       sty cnext
         lda ccount
         cmp #CMAX
         bcs :+
         inc ccount
-:       pla
+:       lda BUF0 + 4,x
+        tax
+        pla
         rts
 .endif
 
@@ -409,6 +431,42 @@ job:    sta JOB0
 
 .endif
 
+.if DRIVE = 1581
+; the hash of FL_NAME (hname) or of the 16 bytes at buffer 0 + A (hash):
+; CRC-16 ($1021) from HSEED (tools/chkhash.py), in hl, hh
+hname:  lda #<FL_NAME
+        ldx #>FL_NAME
+        .byte $2C                   ; (bit abs: ldx skipped)
+hash:   ldx #>BUF0
+        sta @src + 1
+        stx @src + 2
+        lda #<HSEED
+        sta hl
+        lda #>HSEED
+        sta hh
+        ldy #0
+@src:   lda FL_NAME,y
+        eor hh
+        sta hh
+        ldx #8
+@bit:   asl hl
+        rol hh
+        bcc :+
+        lda hh
+        eor #$10
+        sta hh
+        lda hl
+        eor #$21
+        sta hl
+:       dex
+        bne @bit
+        iny
+        cpy #16
+        bne @src
+        rts
+
+.endif
+
 ; the port's values of 2 bits p (b1 -> DATA, bit 1; b0 -> CLK, bit 3):
 ; tlo[n] of n's bits 1-0 (sent while ATN is low: ATNA as ALO), thi[n] of
 ; its bits 3-2 (while ATN is high: AHI).  (Written out: ca65's .define
@@ -419,7 +477,7 @@ thi:    .byte AHI|$00, AHI|$00, AHI|$00, AHI|$00, AHI|$08, AHI|$08, AHI|$08, AHI
         .byte AHI|$02, AHI|$02, AHI|$02, AHI|$02, AHI|$0A, AHI|$0A, AHI|$0A, AHI|$0A
 
 .if DRIVE = 1581
-        .assert * <= CHLO, error, "the drive code is over its cache"
+        .assert * <= CODE_END, error, "the drive code is over its cache"
 .else
         .assert * <= $0700, error, "the drive code is over $0700 (the BAM)"
 .endif
