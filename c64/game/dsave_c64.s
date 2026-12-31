@@ -19,8 +19,9 @@
 ;    the file name (PETSCII; a PRG with secondary address 1), its bytes
 ;    the parts' (address, length; a length of 0 ends the list) one
 ;    after the other; a part may be in the RAM under the KERNAL (each
-;    byte is read with it out).  Returns the drive's error number (0: OK), or
-;    $FF if the drive did not answer.
+;    byte is read with it out); then the 1581's track cache written to
+;    the disk (flush, below).  Returns the drive's error number (0: OK),
+;    or $FF if the drive did not answer.
 ;  ph_u8 __fastcall__ disk_cmd (const char *cmd):
 ;    the command ("" none) on channel 15, then the drive's error number
 ;    (0 OK, 1 files scratched, 62 file not found, ...).
@@ -103,7 +104,9 @@ _disk_write:
         ldy #1                      ; secondary address 1: a PRG to write
         jsr SETLFS
         jsr OPEN
-        bcs @out
+        bcc :+
+        jmp kout
+:
         ldx #2
         jsr CHKOUT
         bcs @close
@@ -155,7 +158,27 @@ _disk_write:
         lda #0                      ; the status: no command
         sta dw_len
         jsr status
+        lda dw_err                  ; written: the 1581's track cache
+        cmp #2                      ; to the disk now (flush), before
+        bcs @out                    ; the game asks for another disk
+        lda #<flush
+        sta dw_name
+        lda #>flush
+        sta dw_name+1
+        lda #flush_end - flush
+        sta dw_len
+        jsr status
 @out:   jmp kout
+
+; "U0" and the burst command $1C (the 1581's ROM, $BF02: the track
+; cache written back if it holds changes, done before the drive answers;
+; the cache is otherwise written only when another track is read or the
+; drive has idled a while, so a disk swapped at once lost the last
+; writes: the slot list's file left open, 0 blocks).  Its burst status
+; byte waits for the fast serial's clock, which never comes: the
+; status's TALK (ATN) ends that wait, as the ROM allows (LBF87).
+flush:  .byte $55, $30, $1C          ; "U0" (ASCII: ca65 would make "U" PETSCII $D5)
+flush_end:
 
 ; the command channel opened with dw_name (dw_len), the status read
 ; into dw_err (its two digits), closed

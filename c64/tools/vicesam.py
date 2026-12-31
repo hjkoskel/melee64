@@ -291,6 +291,11 @@ def main():
                 if ship(b, 1)[S_ACTIVE] and ship(b, 1)[S_TYPE] == B64_SAMATRA \
                         and vc.mem(s, 0xD015, 1)[0]:
                     break
+                # (here too: on a busy host a look is long, and the
+                # flagship died before it was parked: the battle lost)
+                fs = ship(b, 0)
+                if fs[S_ACTIVE] and fs[S_TYPE] == 25 and fs[S_CREW] < 40:
+                    vc.poke(s, gb + B_SHIP + S_CREW, [40])
             vc.cmd(s, "x")
         else:
             sys.exit("vicesam: no Sa-Matra in play")
@@ -394,8 +399,14 @@ def main():
                     vs.script(s, clbl, [IN_FIRE], at)
                     at += 1
                     asked[i] = True
-            # (the credits cut short once 8 of their screens were seen)
-            if len(titles) >= 8 and asked[0] and not skipped:
+            # (the credits cut short once 8 of their screens were seen,
+            # while a line of theirs is in the bottom row: their end
+            # scrolls 25 blank lines first, so the key cannot outlive
+            # them, the C64 stopped while it is looked at; a late key
+            # answered the disk 1 prompt with disk 2 still in, and the
+            # disk was then swapped during the load that followed)
+            if len(titles) >= 8 and asked[0] and not skipped \
+                    and rows[24].strip() and "Insert" not in joined:
                 vs.script(s, clbl, [IN_FIRE], at)
                 at += 1
                 skipped = True

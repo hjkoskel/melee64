@@ -1437,6 +1437,15 @@ reductions and how it is checked.
     zero page saved as for the KERNAL loads. The 1581's buffers that
     hold the fast loader's drive code may be used by the DOS for the
     write, so the code is sent again (`M-W`) after every command.
+  - **The 1581's track cache** (fixed 2026-12-31): the 1581 keeps the
+    last track's writes in its cache and writes them back only when it
+    reads another track or has idled a while, so a disk swapped at
+    the "Insert disk 1" prompt lost the slot list (`uqmsaves` left open,
+    0 blocks; `make vice-save` swaps at once and failed). After each
+    file `dsave_c64.s` sends "U0" and $1C (the ROM's burst command at
+    $BF02: the cache written back if it holds changes, before the
+    drive answers; sent as bytes, as ca65 would make the "U" PETSCII
+    $D5, a syntax error).
   - **Loading** is from the title or the menu: the header's checks
     (magic, version, size, sum, program), then the game is copied
     into the resident state and COMM switches to its program as if

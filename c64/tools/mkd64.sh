@@ -3,7 +3,7 @@
 # data/ships/s<nn>.spr), digitized sounds (D<nn>, data/digi/d<nn>, and
 # E<nn>, data/digi/e<nn>, for a race with more,
 # tools/mkdigi.py) and race code (R<nn>A / R<nn>B, ovl/), see race64.h.  Needs VICE's c1541.
-# usage: [MODE_PRGS="name=file ..."] tools/mkd64.sh [prg] [ovl dir] [d64]   (default melee64.prg ovl
+# usage: [MODE_PRGS="name=file ..."] [NO_PICS=1] tools/mkd64.sh [prg] [ovl dir] [d64]   (default melee64.prg ovl
 # melee64.d64; make d64 gives the packed melee64p.prg; the race
 # benchmark: melee64_rbench.prg ovl_rbench
 # melee64_rbench.d64)
@@ -29,7 +29,8 @@ for f in data/ships/s*.spr; do
     n=$(basename "$f" .spr)
     c1541 $D -write "$f" "$n" >/dev/null
 done
-for f in data/pics/p??; do         # loading-screen pictures (mkpic.py)
+for f in data/pics/p??; do         # loading-screen pictures (mkpic.py;
+    [ -z "$NO_PICS" ] || break      # NO_PICS: a BATTLE without them)
     melee "$f" || continue
     c1541 $D -write "$f" "$(basename "$f")" >/dev/null
 done

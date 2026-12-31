@@ -443,14 +443,16 @@ melee_t.prg: $(MELEE_SRC) $(GAME_HDR) prg.cfg
 	$(CL65) $(PRG_FLAGS) -DPRG_MELEE -DPRG_AUTOTEST --asm-define NO_BATTLE \
 	    -m melee_t.map -Ln melee_t.lbl -o $@ $(MELEE_SRC)
 	@rm -f game/*.o *.o
+# (no loading pictures, MELEE64_NOPIC: with them the disk was a block
+# over a D64's 664; they load in BATTLE, after the switch that is timed)
 battle_t.prg: $(BATTLE_SRC) $(GAME_HDR) prg.cfg
-	$(CL65) $(PRG_FLAGS) -DPRG_BATTLE -DPRG_AUTOTEST --asm-define RESIDENT \
-	    -m battle_t.map \
+	$(CL65) $(PRG_FLAGS) -DPRG_BATTLE -DPRG_AUTOTEST -DMELEE64_NOPIC \
+	    --asm-define RESIDENT -m battle_t.map \
 	    -Ln battle_t.lbl -o $@ $(BATTLE_SRC)
 	@rm -f game/*.o *.o
 melee64_switch.d64: bootp.prg melee_t.pk battle_t.pk $(OVL_DEP)
 	sh tools/mkovl.sh battle_t.lbl ovl_switch >/dev/null
-	MODE_PRGS="melee=melee_t.pk battle=battle_t.pk" \
+	MODE_PRGS="melee=melee_t.pk battle=battle_t.pk" NO_PICS=1 \
 	    sh tools/mkd64.sh bootp.prg ovl_switch $@ >/dev/null
 # SW_LIMIT_S: the slowest switch allowed.  Measured (phase 0, 1541,
 # fast loader, unpacking while loading): MELEE 25 blocks 5-7 s, BATTLE 81
