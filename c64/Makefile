@@ -690,7 +690,7 @@ define orb_ovl
 	cc65 -t c64 -Ors -I. -DPRG_ORBIT -o $(1)ovl/topo.s game/topo64.c
 	ca65 -t c64 -o $(1)ovl/topo.o $(1)ovl/topo.s
 	ca65 -t c64 -D TOPO_HALF -o $(1)ovl/topoa.o game/topo_c64.s
-	ca65 -t c64 -D RAND_FAST -D RAND_TAB=0xE000 -o $(1)ovl/rand.o game/rand_c64.s
+	ca65 -t c64 -D RAND_FAST -D RAND_TAB=0xE000 -D RAND_FUSED -o $(1)ovl/rand.o game/rand_c64.s
 	ca65 -t c64 -o $(1)ovl/otopoa.o game/orbtopo_c64.s
 	ld65 -C orbovl.cfg -m $(1)ovl/orbtopo.map -o $(1)ovl/orbtopo.raw \
 	    $(1)ovl/thdr.o $(1)ovl/otopo.o $(1)ovl/otopoa.o $(1)ovl/topo.o \

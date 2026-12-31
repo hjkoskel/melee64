@@ -2493,7 +2493,15 @@ entered and left):**
   - **The half map's speed-ups:** the faults stepped two rows at a time
     (`topo_faults_double`), the crater rows the half map leaves out not
     drawn (`topo_cr_skip`), a crater radius's walk done once
-    (`walked`), the rows packed in assembler (`orb_pack`).
+    (`walked`), the rows packed in assembler (`orb_pack`). Since
+    2026-12-31: the row's sum two cells a turn, the odd cell's only
+    added (`topo_compact` keeps the even cells, and a crater changes a
+    cell alone), biased as LANDER's (T = sum + 128, in range when its
+    high byte is 0); `TFB_Random` fused (`RAND_FUSED`, as LANDER's).
+    `orb_topo` 5.25M → 4.86M cycles; ORBIT's entry on the trip disk
+    15.21 → 14.83 s (it was 17.26 s before the 1581's directory cache
+    was filled at once, §4). The overlay's BSS ends at $FF6A (143 bytes
+    to $FFF9).
   - **Time:** from `orbtopo`'s start to the report 7.3M cycles (13.4M
     at first); with `orbtopo`'s load about 10 s on entering an orbit.
     Of it the 1581's sectors (about 50,000 cycles each) take about
@@ -2532,7 +2540,9 @@ entered and left):**
       moved over the monitor give the same game state.
     - **Left:** the switch (5.5 s, the 1581's sectors), the half map's
       faults and craters (about 2.9M of `orb_topo`'s 5.1M; `orbtopo`
-      has 78 bytes free for faster code).
+      had 78 bytes free for faster code). (2026-12-31: the sum and the
+      random numbers faster, above; LANDER's sorted fault groups would
+      need about 1 KB more than the overlay's 143 bytes.)
   - **Checks:** `make orbcheck` builds every world's planet (3,802)
     through the overlays' C and the model of the turn code
     (`tools/orbcheck/orbmodel.c`) and prints one CRC; `make vice-orbit`

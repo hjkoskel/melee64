@@ -146,6 +146,10 @@ _topo_asm_init:
         patch a_lo5
         patch s_lo
         patch s_lz
+        jsr patch1                  ; (the odd cells': + 1)
+        patch s_lo1
+        patch s_lz1
+        jsr unpatch1
 .endif
         patch c_lo
 .ifdef TOPO_HALF
@@ -160,6 +164,10 @@ _topo_asm_init:
         patch a_hi5
         patch s_hi
         patch s_hz
+        jsr patch1
+        patch s_hi1
+        patch s_hz1
+        jsr unpatch1
 .else
         inx                         ; their high bytes: a page on
 .endif
@@ -183,6 +191,21 @@ c_hi:   sta $FFFF,x
         cpx #$FF
         bne c_lo
         rts
+
+.ifdef TOPO_HALF
+; A/X + 1 (patch1), - 1 (unpatch1)
+patch1: clc
+        adc #1
+        bcc :+
+        inx
+:       rts
+unpatch1:
+        sec
+        sbc #1
+        bcs :+
+        dex
+:       rts
+.endif
 
 ; --- DeltaTopography's row ----------------------------------------------
 
@@ -980,27 +1003,45 @@ fx1:    lda fl
 fx2:    jmp fnext
 
 .ifdef TOPO_HALF
-        ; the row: the sums from the left, clamped (the sums cleared);
-        ; the high byte in Y
-sum:    ldy bas + 1
+        ; the row: the sums from the left, clamped (the sums cleared),
+        ; two cells a turn: the odd cell's sum only added (topo_compact
+        ; keeps the even cells; the craters change a cell alone).  T =
+        ; the sum + 128, its high byte in Y: in range when it is 0 (the
+        ; cell T's low byte - 128).  (C clear in the loop: cpx; after
+        ; the even cell's high byte, clc)
+sum:    clc
+        lda bas
+        adc #$80
+        sta blo
+        lda bas + 1
+        adc #0
+        tay
         ldx #0
-s_cell: clc
-s_lo:   lda $FFFF,x
-        adc bas
-        sta bas
+        clc
+s_cell: lda blo
+s_lo:   adc $FFFF,x
+        sta blo
         tya
 s_hi:   adc $FFFF,x
         tay
-        lda #0
+        bne s_cl
+        lda blo
+        eor #$80
+r_sum:  sta $FFFF,x
+s_odd:  lda #0
 s_lz:   sta $FFFF,x
 s_hz:   sta $FFFF,x
-        lda bas                     ; -128 .. 127: high + bit 7 = 0
-        asl a
+        clc
+        lda blo
+s_lo1:  adc $FFFF,x
+        sta blo
         tya
-        adc #0
-        bne s_cl
-        lda bas
-r_sum:  sta $FFFF,x
+s_hi1:  adc $FFFF,x
+        tay
+        lda #0
+s_lz1:  sta $FFFF,x
+s_hz1:  sta $FFFF,x
+        inx
         inx
         cpx #W
         bne s_cell
@@ -1008,12 +1049,12 @@ r_sum:  sta $FFFF,x
 a_lo5:  sta $FFFF,x
 a_hi5:  sta $FFFF,x
         rts
-s_cl:   tya
-        bmi :+
+s_cl:   bmi :+                      ; (Y's sign)
         lda #127
         bne r_sum
 :       lda #$80
         bne r_sum
+        .assert W .mod 2 = 0, error, "the sum's pairs"
 .else
         ; the row: the sums from the left, clamped (the sums cleared).
         ; T = the sum + 128, its high byte in Y: in range when it is 0
