@@ -5,10 +5,10 @@
  *
  *  ORBIT's hand-over (lander64.h lnd_ho, at LND_HO_AT) is taken first;
  *  then the world's map is made by the overlay lndtopo (game/topo64.c at
- *  TOPO_OVL, its work in $C000-$E8FF with the I/O out; its rows into
+ *  TOPO_OVL, its work in $C000-$DFFF with the I/O out; its rows into
  *  the characters' map, game/lnddraw64.c), the sprites come over it
- *  (lndsp1's 64 frames moved under the I/O to $D000, lndspr's to $E000;
- *  the three files packed, game/topunp_c64.s unpacks them), the
+ *  (lndspr: 64 frames under the I/O at $D000, the rest at $E000; both
+ *  files packed, game/topunp_c64.s unpacks them), the
  *  characters are made, and the lander lands.  The
  *  screen: game/lnd_c64.s.  A step of the rules is one of UQM's frames
  *  (35 a second), the screen shows 50: the steps are paced by the
@@ -55,9 +55,9 @@ void tfb_init (void);                       /* rand_c64.s (RAND_FAST) */
 unsigned char kb_scan (void);               /* kbd_c64.s */
 unsigned char in_keys (void);               /* keys_c64.s */
 ph_u8 __fastcall__ disk_load (const char *name, ph_u16 addr);
-/* the files lndtopo, lndsp1 and lndspr are packed (tools/toppack.py):
- * each unpacked to its place after its load (game/topunp_c64.s, at
- * $FE00: the switch puts it there) */
+/* the files lndtopo and lndspr are packed (tools/toppack.py): each
+ * unpacked to its place after its load (game/topunp_c64.s, at $FE00:
+ * the switch puts it there); lndspr in two parts, for $D000 and $E000 */
 void top_unpack (void);
 extern ph_u8 _LTOPBSS_RUN__[], _LTOPBSS_SIZE__[];  /* (prg.cfg) */
 /* the start's late part (prg.cfg LNDLATE: ld_chars, lnd_start,
@@ -122,6 +122,9 @@ static ph_u8 b_nodes[2];            /* its colour cells of the nodes   */
 static ph_u8 b_lava_n[2];
 #ifdef __CC65__
 #pragma bss-name (push, "LOWBSS")   /* (the SFX after it: LND_FLAGS) */
+/* game/lnddraw64.c's levels: LOWBSS's first, $0200, page aligned
+ * (game/lnd_c64.s ld_row; ld_begin fills it all) */
+ph_u8 ld_lev[256];
 #endif
 static ph_u16 b_lava_at[2][LAVA_MAX];
 static ph_u8 b_lava_ch[2][LAVA_MAX];
@@ -151,7 +154,6 @@ static const char nm_ho[] = "lndho";
 #endif
 #endif
 static const char nm_spr[] = "lndspr";
-static const char nm_sp1[] = "lndsp1";
 static const char nm_topo[] = "lndtopo";
 
 /* --- the panel ----------------------------------------------------------- */
@@ -522,28 +524,25 @@ main (void)
     memcpy (&lnd_w, &h->w, sizeof lnd_w);
     ((lnd_ho *) LND_HO_AT)->magic[0] = 0;   /* (taken) */
 
-    /* the map: the overlay's, with the RAM under the I/O */
+    /* the map: the overlay's, with the RAM under the I/O (ld_begin
+     * first: the overlay comes over its ENTRY part) */
+    ld_begin ((ph_i16) plan_topo[lnd_w.type][3]);
     while (disk_load (nm_topo, 0) != 0)
         ;
     top_unpack ();
-    ld_begin ((ph_i16) plan_topo[lnd_w.type][3]);
     __asm__ ("sei");
     *(volatile ph_u8 *) 1 = 0x34;
     TOPO_GEN (lnd_w.seed, lnd_w.type, TOPO_A, TOPO_B, ld_row);
     *(volatile ph_u8 *) 1 = 0x35;
     __asm__ ("cli");
-    /* the sprites over it */
-    while (disk_load (nm_sp1, 0) != 0)
-        ;
-    top_unpack ();
-    __asm__ ("sei");
-    *(volatile ph_u8 *) 1 = 0x34;
-    memcpy ((void *) 0xD000u, (const void *) 0xE000u, 4096);
-    *(volatile ph_u8 *) 1 = 0x35;
-    __asm__ ("cli");
+    /* the sprites over it (a part under the I/O: the RAM in) */
     while (disk_load (nm_spr, 0) != 0)
         ;
+    __asm__ ("sei");
+    *(volatile ph_u8 *) 1 = 0x34;
     top_unpack ();
+    *(volatile ph_u8 *) 1 = 0x35;
+    __asm__ ("cli");
     /* its RAM, the unpacker's with it, free: LTOPBSS's (prg.cfg) */
     memset (_LTOPBSS_RUN__, 0, (ph_u16) _LTOPBSS_SIZE__);
     /* the start's late part to its RAM, the pool as it was */

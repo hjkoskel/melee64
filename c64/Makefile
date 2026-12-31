@@ -759,9 +759,9 @@ orovl_t/ssgen1: orbit_t.prg $(SS_OVL_DEP)
 
 # LANDER (C64FULLUQMPORT.md §7.8): the lander on the surface of the world
 # ORBIT dispatched it to.  The map's generator is the overlay lndtopo
-# ($E900, lndovl.cfg: run once at the start, its work below it); the
-# sprites the files lndsp1 (for $D000, under the I/O: loaded to $E000
-# and moved) and lndspr ($E000)
+# ($E000, lndovl.cfg: run once at the start, its work below it); the
+# sprites the file lndspr: two parts, for $D000 (under the I/O) and $E000
+# (tools/toppack.py: two segments of one packed stream)
 LND_PRG_SRC = game/main_lander.c game/worlds64.c game/wlplay64.c game/lander64.c game/lndpick64.c \
               game/lnddraw64.c \
               game/physics64.c game/input_c64.c game/gstate64.c \
@@ -771,7 +771,8 @@ LND_PRG_SRC = game/main_lander.c game/worlds64.c game/wlplay64.c game/lander64.c
               game/sqrt_c64.s game/topunp_c64.s game/ls_c64.s
 LND_HDR     = $(LANDER_DEP) game/topo64.h data/plan64.h
 LND_FLAGS   = -DPRG_LANDER -DPH_C -DLNDSPR_AT=0xD000 -DRAND_FAST \
-              --asm-define RAND_FAST --asm-define NO_BATTLE $(NO_MUS) \
+              --asm-define RAND_FAST --asm-define RAND_FUSED \
+              --asm-define NO_BATTLE $(NO_MUS) \
               --asm-define RESIDENT --asm-include-dir game \
               --asm-define LSM_LANDER
 # the game's LANDER plays music (MUS_MODE, C64FULLUQMPORT.md section
@@ -835,14 +836,16 @@ lndtopo_m.prg: lander_m.prg game/topo64.c game/topo64.h game/topo_c64.s \
 	$(call lnd_ovl,lander_m)
 lndsp1.prg: data/lndspr.bin
 	$(PYTHON) -c "d = open('data/lndspr.bin', 'rb').read(); \
-	    open('$@', 'wb').write(bytes([0, 0xE0]) + d[:4096])"
+	    open('$@', 'wb').write(bytes([0, 0xD0]) + d[:4096])"
 lndspr.prg: data/lndspr.bin
 	$(PYTHON) -c "d = open('data/lndspr.bin', 'rb').read(); \
 	    open('$@', 'wb').write(bytes([0, 0xE0]) + d[4096:])"
-# LANDER's own files on the disks packed (lndtopo*, lndsp1, lndspr): its
+# LANDER's own files on the disks packed (lndtopo*, lndspr): its
 # unpacker at $FE00 (game/topunp_c64.s) unpacks each after its load
 %.lz: %.prg tools/toppack.py tools/lzb.py
 	$(PYTHON) tools/toppack.py $< $@
+lndspr.lz: lndsp1.prg lndspr.prg tools/toppack.py tools/lzb.py
+	$(PYTHON) tools/toppack.py lndsp1.prg lndspr.prg $@
 
 # HYPER (C64FULLUQMPORT.md §7.3, §7.4): hyperspace and QuasiSpace.  The
 # physics in C (PH_C): math_c64.s would bring MELEE's battle with it
@@ -944,7 +947,7 @@ UQM_PRGS = hyper=hyper.pk hyhi=hyper_hi.prg \
            $(SS_OVLS) $(OR_OVLS) orbtopo=orbitovl/orbtopo \
            orbsph=orbitovl/orbsph $(if $(ORB_GEV),gevo=orbitovl/gevo) \
            lander=lander.pk lndtopo=lndtopo.lz \
-           lndsp1=lndsp1.lz lndspr=lndspr.lz slides=slides.pk
+           lndspr=lndspr.lz slides=slides.pk
 # (and BATTLE: battlec, the campaign's battles, with all 26 ships' files
 # and the campaign overlay, ovlc/: tools/mkd81.sh BATTLE_OVL; COMM, the
 # dialogue, with its scripts' overlays, commovl/, and its text, commtext/)
@@ -954,7 +957,7 @@ UQM_DISK_DEP = hyper.pk hyper_hi.prg gev/gevh gev/gevs gev/spnl gev/hymus gev/qu
            solarsys.pk ssovl/ssfl1 orbit.pk orovl/ssgen1 orbitovl/orbtopo \
            battlec.pk ovlc \
            comm.pk commovl/stamp commovl/sb commovl/mn commtext/stamp sbpic ydpic ydicon ydtune odpic odicon \
-           lander.pk lndtopo.lz lndsp1.lz lndspr.lz lrep/stamp \
+           lander.pk lndtopo.lz lndspr.lz lrep/stamp \
            slides.pk tools/mkd81.sh
 # (the credits, lrep/credits: on disk 2, uqm64s.d81)
 LREP_DISK = $(foreach f,$(wildcard lrep/lrep?),$(notdir $(f))=$(f))
@@ -999,9 +1002,9 @@ orbit_trip.prg: $(ORBIT_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg
 orovl_trip/ssgen1: orbit_trip.prg $(SS_OVL_DEP)
 	sh tools/mkssovl.sh orbit_trip.lbl orovl_trip ssgen 0xC400 0xC00 $(OR_FLAGS)
 # (ORBIT's trip build lands: LANDER's plays)
-LND_TRIP_FILES = lander_trip.pk lndtopo_trip.lz lndsp1.lz lndspr.lz
+LND_TRIP_FILES = lander_trip.pk lndtopo_trip.lz lndspr.lz
 LND_TRIP_DISK = lander=lander_trip.pk lndtopo=lndtopo_trip.lz \
-                lndsp1=lndsp1.lz lndspr=lndspr.lz
+                lndspr=lndspr.lz
 uqm64_trip.d81: uqmbootp.prg hyper.pk hyper_hi.prg gev/gevh gev/hymus gev/qumus \
                 solarsys_trip.pk ssovl_trip/ssfl1 gev/gevs_trip gev/spnl_trip orbit_trip.pk \
                 orovl_trip/ssgen1 orbit_tripovl/orbtopo $(LND_TRIP_FILES) \
@@ -1131,10 +1134,10 @@ uqmbldp.prg: uqmbld.prg tools/pack.py tools/unpack_c64.s game/unpack.inc
 .PHONY: lndho.prg
 lndho.prg: test_lander
 	./test_lander -w $(LND_WORLD) -o $@ > /dev/null
-uqm64_l.d81: uqmbldp.prg lander_t.pk lndtopo_t.lz lndsp1.lz lndspr.lz \
+uqm64_l.d81: uqmbldp.prg lander_t.pk lndtopo_t.lz lndspr.lz \
              lndho.prg tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmbldp.prg lander=lander_t.pk \
-	    lndtopo=lndtopo_t.lz lndsp1=lndsp1.lz lndspr=lndspr.lz \
+	    lndtopo=lndtopo_t.lz lndspr=lndspr.lz \
 	    lndho=lndho.prg
 vice-lander: uqm64_l.d81 test_lander
 	$(PYTHON) tools/vicelander.py uqm64_l.d81 lander_t.lbl ./test_lander \
@@ -1150,10 +1153,10 @@ lander_m.prg: $(LND_PRG_SRC) $(LND_HDR) $(GAME_HDR) prg.cfg \
 	    game/music_c64.s game/lndmus_c64.s
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ lander_m.map $(RES_LOW)
-uqm64_lm.d81: uqmbldp.prg lander_m.pk lndtopo_m.lz lndsp1.lz lndspr.lz \
+uqm64_lm.d81: uqmbldp.prg lander_m.pk lndtopo_m.lz lndspr.lz \
               lndho.prg tools/mkd81.sh
 	sh tools/mkd81.sh $@ uqmbldp.prg lander=lander_m.pk \
-	    lndtopo=lndtopo_m.lz lndsp1=lndsp1.lz lndspr=lndspr.lz \
+	    lndtopo=lndtopo_m.lz lndspr=lndspr.lz \
 	    lndho=lndho.prg
 vice-lndmus: uqm64_lm.d81
 	$(PYTHON) tools/vicelndmus.py uqm64_lm.d81 lander_m.lbl
@@ -1405,15 +1408,21 @@ randtest.prg: $(SYS_DIR)/randtest64.c game/rand_c64.s
 randtestf.prg: $(SYS_DIR)/randtest64.c game/rand_c64.s
 	$(CL65) -t c64 -Ors -DRAND_FAST --asm-define RAND_FAST -o $@ $^
 	@rm -f game/*.o $(SYS_DIR)/*.o
+# (and RAND_FUSED's TFB_Random, LANDER's)
+randtestu.prg: $(SYS_DIR)/randtest64.c game/rand_c64.s
+	$(CL65) -t c64 -Ors -DRAND_FAST -DRAND_FUSED --asm-define RAND_FAST \
+	    --asm-define RAND_FUSED -o $@ $^
+	@rm -f game/*.o $(SYS_DIR)/*.o
 # (and RAND_SHIFT's, SOLARSYS's)
 randtests.prg: $(SYS_DIR)/randtest64.c game/rand_c64.s
 	$(CL65) -t c64 -Ors -DRAND_FAST --asm-define RAND_FAST \
 	    --asm-define RAND_SHIFT -o $@ $^
 	@rm -f game/*.o $(SYS_DIR)/*.o
-vice-rand: randtest.prg randtestf.prg randtests.prg randtest
+vice-rand: randtest.prg randtestf.prg randtests.prg randtestu.prg randtest
 	sh tools/vicerand.sh randtest.prg ./randtest
 	sh tools/vicerand.sh randtestf.prg ./randtest
 	sh tools/vicerand.sh randtests.prg ./randtest
+	sh tools/vicerand.sh randtestu.prg ./randtest
 
 # every day of every scenario the same on both sides (the diff shows the
 # first difference); the hashes go to $(EV_DIR)/expect.txt

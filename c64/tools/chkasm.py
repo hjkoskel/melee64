@@ -271,6 +271,7 @@ TABLE = {
     "UG_SEED": "offsetof (uqm_game, seed)",
     # the surface's rows (topo64.c): topo_c64.s
     "topo_c64.s:W": "MAP_WIDTH", "topo_c64.s:H": "MAP_HEIGHT",
+    "topo_c64.s:ACC_LO": "0xC000u + TOPO_WORK_A",   # (main_lander.c TOPO_B)
     "topo_c64.s:DITHER": "1 << (6 - 3)", "topo_c64.s:NONE": "=topo64.c:NONE",
     # the IP groups' icons (ipdraw64.h): ssr_c64.s
     "ssr_c64.s:SSR_X0": "SSR_X0", "ssr_c64.s:SS_W": "SS_W",
@@ -319,6 +320,7 @@ HEADERS = """#include <stddef.h>
 #include "game/hyper64.h"
 #include "game/hyrender64.h"
 #include "game/lnddraw64.h"
+#include "game/topo64.h"
 #include "data/lander64.h"
 #include "game/ipdraw64.h"
 #include "game/ss64.h"

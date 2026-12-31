@@ -34,13 +34,22 @@
 #define TOPO_SIZE ((unsigned) MAP_WIDTH * MAP_HEIGHT)
 
 /* the work areas' sizes: A the faults (12 + 1 bytes each), B the
- * difference array, the craters (6 bytes each), their spans, a row */
+ * difference array, the craters (6 bytes each), their spans (each radius
+ * once: 336 bytes at most, make topo-check), a row.  The C64's (the
+ * LANDER program's overlay, game/topo_c64.s): A the faults' chunks of
+ * 256 (10 pages each); the sums' low bytes a page, their high bytes the
+ * next (ACC_LO: work B's start, page aligned) */
 #define TOPO_MAX_FAULTS  500
 #define TOPO_MAX_CRATERS 200
-#define TOPO_SPANS       2048
+#define TOPO_SPANS       512
+#ifdef __CC65__
+#define TOPO_WORK_A ((TOPO_MAX_FAULTS + 255) / 256 * 2560u)
+#define TOPO_ACC    512u
+#else
 #define TOPO_WORK_A (TOPO_MAX_FAULTS * 13u)
-#define TOPO_WORK_B ((MAP_WIDTH + 1) * 2u + TOPO_MAX_CRATERS * 6u \
-        + TOPO_SPANS + MAP_WIDTH)
+#define TOPO_ACC    ((MAP_WIDTH + 1) * 2u)
+#endif
+#define TOPO_WORK_B (TOPO_ACC + TOPO_MAX_CRATERS * 6u + TOPO_SPANS + MAP_WIDTH)
 #define TOPO_WORK (TOPO_WORK_A + TOPO_WORK_B)
 
 /* row (y, cells): a row of the map, MAP_WIDTH cells */
@@ -61,7 +70,7 @@ ph_i16 topo_base (ph_u8 type);
 /* the C64 (the LANDER program): the overlay lndtopo (lndovl.cfg), its
  * entry at TOPO_OVL topo_generate (topo_base: the program's own, which
  * has plan_topo) */
-#define TOPO_OVL 0xE900u
+#define TOPO_OVL 0xE000u
 
 /* the spans' bytes the last map used */
 extern ph_u16 topo_spans_used;

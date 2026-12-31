@@ -649,9 +649,9 @@ assembler modules and the overlays' maps import, pointers in data).
   (unpacked to $E300 by the switch; the KERNAL out first, so `main`
   reads it after `irq_install`).
   - `ld_begin` and `lnd_terrain` (1,208 bytes, `ENTCODE`/`ENTDATA`)
-    run where they are, before the map is made: the map's overlay
-    starts at $E900 and its generator then takes $C000–$E8FF (a link
-    check in `game/lnd_c64.s`).
+    run where they are, before the map's overlay is loaded: the
+    overlay starts at $E000, over them (`ld_begin` is done with by
+    then), and its generator's work takes $C000–$DFFF.
   - `ld_chars`, `lnd_start`, `list_init`, `ld_nodes` and their tables
     (`lnd_lava`, `fill`, 1,939 bytes: code `LNDLATE`, tables
     `LNDLATERO`) need `lnd` and the nodes' tables in `LTOPBSS`, so they
@@ -1017,26 +1017,47 @@ reductions and how it is checked.
   - **The surface:** `game/topo64.c` is UQM's `gentopo.c`
     (`DeltaTopography`, `MakeCrater`, `DitherMap`, `ValidateMap`) in
     integers. It makes the map a row at a time, so the elevations are
-    never held whole. On the C64 it is the overlay `lndtopo` ($E900,
-    its work under the I/O), with the rows' work in
-    `game/topo_c64.s`. The faults are kept as page-aligned fields with
-    each line's step in 8 bits (q, r and g, checked against UQM's DDA
-    on all 484 × 484 lines). `TFB_Random` has a fast path
-    (`rand_c64.s` `RAND_FAST`, a 768-byte table of b × 16807 and UQM's
-    quirk kept). A world's map took 95.6 s in C; now it takes 9.9 s
-    (a cratered world, 200 faults) to 10.6 s (500 faults).
+    never held whole. On the C64 it is the overlay `lndtopo` ($E000,
+    loaded after `ld_begin`, which it overwrites; its work in
+    $C000–$DFFF), with the rows' work in `game/topo_c64.s`. The faults
+    are kept as page-aligned fields with each line's step in 8 bits
+    (q, r and g, checked against UQM's DDA on all 484 × 484 lines).
+    `TFB_Random` has a fast path (`rand_c64.s` `RAND_FAST`, a 768-byte
+    table of b × 16807 and UQM's quirk kept; LANDER's `RAND_FUSED`
+    also reads the seed in place and returns without the wrapper when
+    no correction is due). A world's map took 95.6 s in C, then about
+    10 s; since 2026-12-31 it takes 7.75 s (the check world, type 16;
+    it was 10.43 s), all exact (`make vice-lander-all`: the 50 worlds
+    match). How:
+    - each chunk's faults sorted into 8 groups by their kind (which
+      lines are steep, which side, the depth's sign), each group's row
+      loop with its kind's code fixed, no tests per fault;
+    - the row's sum biased by 128, so its loop needs no carry fix;
+    - each crater radius walked once, its spans kept (`walked[]`, as
+      the half-size map did), the walk in 16 bits;
+    - `ld_row` (a row to the screen's characters) with the map row's
+      address and the level table patched in (`ld_lev` page-aligned
+      at $0200), about 62 cycles a column instead of 96.
   - **The screen** (`game/lnddraw64.c`, `game/lnd_c64.s`): multicolour
     characters, each 2 × 2 of the map's cells (121 × 38 characters for
     the world), in three elevation colours that `tools/mklander.py`
     fits to UQM's colour tables (YUV, in order of brightness). The
     playfield scrolls both ways in hardware and double-buffers; an FLD
     split holds the panel still. The lander, the creatures, the shots
-    and the disasters are sprites (`lndsp1` under the I/O, `lndspr`);
+    and the disasters are sprites (`lndspr`: a part under the I/O);
     lava spots and the nodes are characters.
-  - **Its files packed (later, for disk room):** `lndtopo`, `lndsp1`
-    and `lndspr` (66 blocks) are lzb-packed by `tools/toppack.py` (27
-    blocks). Each loads to end at $FE00 and is unpacked in place after
-    its load by `game/topunp_c64.s` (`top_unpack`). That unpacker
+  - **Its files packed (later, for disk room):** `lndtopo` and
+    `lndspr` are lzb-packed by `tools/toppack.py` (27 blocks). Each
+    loads to end at $FE00 and is unpacked in place after its load by
+    `game/topunp_c64.s` (`top_unpack`). The sprites were two files,
+    `lndsp1` and `lndspr`, until 2026-12-31; now `lndspr` holds both
+    parts as two segments of one stream (13 blocks, was 14), the
+    first for $D000 (under the I/O: LANDER unpacks it with the RAM
+    in), the second for $E000. In `lndtopo` the faults' field patcher
+    (`patch_fields`, 170 sites, 152 of them in the sorted groups'
+    loops) is made at the map's start from a table of a byte a site
+    (`pf_make`, `pf_tab`) instead of being stored as 510 bytes of
+    code: 15 blocks back to 14. That unpacker
     lives at $FE00–$FF1F, above the map's work and the sprites (which
     take all of $C000–$FDBF): it is a part of the packed program
     (`prg.cfg` TOPCODE, `tools/pack.py --top`), which the resident

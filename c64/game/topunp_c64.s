@@ -1,5 +1,5 @@
 ;
-;  topunp_c64.s - LANDER's unpacker for its own files (lndtopo, lndsp1,
+;  topunp_c64.s - LANDER's unpacker for its own files (lndtopo,
 ;  lndspr: tools/toppack.py), at $FE00 (prg.cfg TOPCODE: a segment of
 ;  the packed program, tools/pack.py --top, which the resident block's
 ;  switch unpacks there).  The world's map and the sprites take the
@@ -11,7 +11,8 @@
 ;  (words).  top_unpack unpacks the file loaded last in place
 ;  (game/unlzb.inc; toppack.py checks that the writing never overtakes
 ;  the reading).  $01 as LANDER keeps it ($35: the RAM under the
-;  KERNAL); cc65's scratch zero page (the lander's interrupts are not on
+;  KERNAL; $34 for lndspr, whose first part goes under the I/O, with
+;  interrupts off); cc65's scratch zero page (the lander's interrupts are not on
 ;  yet, and the music's player has its own).
 ;
         .export _top_unpack

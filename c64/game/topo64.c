@@ -240,12 +240,14 @@ faults_row (void)
 
 /* a crater's spans: MakeCrater's walk (A = B: a circle), each row's
  * half width and rim pixels kept by its distance y from the centre (the
- * row above and the one below get the same) */
+ * row above and the one below get the same).  In 16 bits (MakeCrater's
+ * are 32): for A 0 .. 17 (crater_size) every value is in -8,598 ..
+ * 13,872, so the same */
 static ph_u8
 crater_walk (crater *c, ph_u16 at)
 {
     ph_i16 x, y, A;
-    ph_i32 Asq, TwoAsq, d, dx, dy;
+    ph_i16 Asq, TwoAsq, d, dx, dy;
     ph_u8 rim_pixels, *sp;
 
     A = c->half;
@@ -255,7 +257,7 @@ crater_walk (crater *c, ph_u16 at)
     sp = topo_spans + at;
     x = 0;
     y = A;
-    Asq = (ph_i32) A * A;
+    Asq = (ph_i16) (A * A);
     TwoAsq = Asq << 1;
     dx = 0;
     dy = TwoAsq * A;
@@ -448,10 +450,11 @@ crater_size (ph_u16 w)
 
 #define NONE 0xFF
 
-#ifdef TOPO_HALF_ONLY
-/* each crater radius's spans (crater_size: 17 at most), + 1 */
+/* each crater radius's spans (crater_size: 17 at most), + 1: a radius
+ * walked once (its spans depend on it alone).  The same map: the spans
+ * were walked for each crater, and no world of the game filled
+ * TOPO_SPANS (make topo-check), so none was left out */
 static ph_u16 walked[(H >> 2) + 1];
-#endif
 
 /* TFB_SeedRandom (game/sysgen64.c's: the LANDER program's overlay has
  * no generator to take it from) */
@@ -573,7 +576,7 @@ generate (ph_u32 seed, ph_u8 type, void *work_a, void *work_b,
 #else
     topo_inc = (ph_u8 *) (topo_flt + TOPO_MAX_FAULTS);
     topo_acc = (ph_i16 *) work_b;
-    topo_crt = (crater *) (topo_acc + W + 1);
+    topo_crt = (crater *) ((ph_u8 *) work_b + TOPO_ACC);
     topo_spans = (ph_u8 *) (topo_crt + TOPO_MAX_CRATERS);
     topo_row = (ph_s8 *) (topo_spans + TOPO_SPANS);
 #endif
@@ -599,9 +602,7 @@ generate (ph_u32 seed, ph_u8 type, void *work_a, void *work_b,
     memset (topo_first, NONE, sizeof topo_first);
     n_craters = (ph_u8) t[2];
     at = 0;
-#ifdef TOPO_HALF_ONLY
     memset (walked, 0, sizeof walked);
-#endif
     for (i = 0, c = topo_crt; i < n_craters; ++i, ++c)
     {
         lo = LOWORD (TFB_Random ());
@@ -612,13 +613,9 @@ generate (ph_u32 seed, ph_u8 type, void *work_a, void *work_b,
         c->half = (ph_u8) (cw >> 1);
         c->a = (ph_u8) (cx + c->half);
         c->b = (ph_u8) (cy + c->half);
-#ifdef TOPO_HALF_ONLY
-        /* (ORBIT: a radius walked before, its spans again; no world of
-         * the game's fills TOPO_SPANS without) */
-        if (walked[c->half])
+        if (walked[c->half])        /* (a radius walked before) */
             c->span = (ph_u16) (walked[c->half] - 1);
         else
-#endif
         {
             if (crater_walk (c, at))
             {
@@ -626,9 +623,7 @@ generate (ph_u32 seed, ph_u8 type, void *work_a, void *work_b,
                 c->half = 0xFF;     /* (left out) */
                 continue;
             }
-#ifdef TOPO_HALF_ONLY
             walked[c->half] = (ph_u16) (at + 1);
-#endif
             at = (ph_u16) (at + ((c->half + 1) << 1));
         }
         c->next = topo_first[cy];

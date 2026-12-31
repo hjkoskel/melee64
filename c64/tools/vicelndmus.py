@@ -4,7 +4,14 @@ vice-lndmus; C64FULLUQMPORT.md section 7.16): the lander check's boot
 (uqmbldp: LANDER first) with lander_m, the game's LANDER (MUS_MODE) that
 takes its hand-over from the disk (LND_MUSCHK, as the check's).  It runs
 with no one steering for SECONDS and is looked at once a second: the
-frames go on (ld_frames) and the music plays (mus_busy).
+frames go on (ld_frames) and the music plays (mus_busy).  Unsteered,
+the landing ends after a fixed time (the lander lost: a switch to
+ORBIT), so the looks start soon after LANDER's frames do: no warp, and
+its start looked for 4 times a second, as 3 looks in a row with the
+frames counting at the screen's rate (before LANDER is in, the boot has
+already made it the next program and its counter's byte holds anything;
+in warp, the monitor's first connection alone was some game seconds,
+and the looks' start varied with the loading's speed).
 
 usage: tools/vicelndmus.py D81 LANDER_LBL [SECONDS]   (run from c64/)
 """
@@ -27,27 +34,29 @@ def main():
     hold = vc.label(lbl, "_mus_hold")
     pri = vc.label(lbl, "sfx_pri")
     vice = subprocess.Popen(
-        ["x64sc", "-pal", "-default", "-warp", "+sound", "-drive8type",
+        ["x64sc", "-pal", "-default", "+sound", "-drive8type",
          "1581", "-remotemonitor", "-remotemonitoraddress",
          "ip4://127.0.0.1:%d" % vc.PORT, "-autostart", d81],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     bad = 0
     try:
         t0 = time.time()
+        prev, ticks = None, 0
         while True:                     # LANDER running: its frames
-            time.sleep(1)
+            time.sleep(0.25)
             s = vc.connect()
             r = vc.state(s)
             f = vc.mem(s, frames, 1)[0]
             vc.cmd(s, "x")
-            if r[vc.RS_NEXT] == 7 and f:
+            ok = (r[vc.RS_NEXT] == 7 and prev is not None
+                  and 5 <= (f - prev) & 255 <= 30)
+            ticks = ticks + 1 if ok else 0
+            prev = f
+            if ticks == 3:
                 break
-            if time.time() - t0 > 120:
+            if time.time() - t0 > 180:
                 sys.exit("vicelndmus: LANDER never ran")
         print("vicelndmus: LANDER running after %d s" % (time.time() - t0))
-        s = vc.connect()
-        vc.cmd(s, "warp off")
-        vc.cmd(s, "x")
         t1 = time.time()
         looks, playing, last = 0, 0, None
         moved, fx, fx_seen, k = 0, 0, set(), 0

@@ -3,7 +3,9 @@
  *  the step of edge seeds and of 20000 others (a 32-bit LCG's), a
  *  CRC-16 of the results.  On the host it prints the CRC; on the C64
  *  (tools/vicesys.sh's first part) it stores 'R' 'N' and the CRC at
- *  $C000.  Strict C89.
+ *  $C000.  RAND_FUSED (LANDER's): each step TFB_Random's, on the seed
+ *  in g_uqm (res64.h RES_GAME + gstate64.h's offset: rand_c64.s SEED),
+ *  which must hold what it returns.  Strict C89.
  */
 
 #ifndef __CC65__
@@ -15,6 +17,10 @@ typedef unsigned long u32;
 #ifdef __CC65__
 u32 __fastcall__ tfb_step (u32 s);
 void tfb_init (void);               /* (RAND_FAST: its table) */
+#ifdef RAND_FUSED
+u32 TFB_Random (void);
+#define SEED (*(volatile u32 *) (0xB6E0u + 863u))
+#endif
 #else
 static u32
 tfb_step (u32 s)
@@ -54,7 +60,14 @@ crc8 (unsigned char v)
 static void
 step (u32 s)
 {
+#ifdef RAND_FUSED
+    SEED = s;
+    s = TFB_Random ();
+    if (SEED != s)
+        crc ^= 0x5A5A;              /* (not the seed: a wrong CRC) */
+#else
     s = tfb_step (s);
+#endif
     crc8 ((unsigned char) s);
     crc8 ((unsigned char) (s >> 8));
     crc8 ((unsigned char) (s >> 16));

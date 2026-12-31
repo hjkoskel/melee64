@@ -202,11 +202,7 @@ at_hi:      .res MAX_OBJ
 ys:         .res 1                  ; the frame's scroll
 xs:         .res 1
 black_at:   .res 1
-half:       .res 1                  ; ld_row: the bottom half
-last:       .res 1                  ; ... the map's last row
-outx:       .res 1                  ; ... the character
-cy:         .res 1                  ; ... the cell
-tq:         .res 1
+tq:         .res 1                  ; ld_row: t
 cl_end:     .res 1
 row:        .res 1
 wrap:       .res 1
@@ -448,10 +444,8 @@ _lnd_at:
         ; (the start's late part waits in the pool: main_lander.c)
         .import __LNDLATE_RUN__, __LNDLATERO_RUN__, __LNDLATERO_SIZE__
 .assert __LNDLATERO_RUN__ + __LNDLATERO_SIZE__ - __LNDLATE_RUN__ <= MAX_OBJ * OBJ_SIZE, lderror, "LNDLATE: over the pool"
-        ; (ENTRY's ENTCODE, ENTDATA before it: ld_begin, run after the map's
-        ; overlay is in, from $E900: lndovl.cfg)
-        .import __LNDLATE_LOAD__
-.assert __LNDLATE_LOAD__ <= $E900, lderror, "ENTCODE, ENTDATA: over lndtopo"
+        ; (ENTRY's ENTCODE, ENTDATA before it: ld_begin, run before the
+        ; map's overlay comes over them, from $E000: lndovl.cfg)
 .endif
 _lnd_at_init:
         lda #<_lnd_obj_pool
@@ -996,58 +990,68 @@ _ld_row:
         stx ptr1 + 1
         jsr popa
         tax
-        and #1
-        sta half
-        lda #0
-        cpx #74                     ; MAP_HEIGHT - 1
-        bne :+
-        lda #1
-:       sta last
-        txa
-        lsr a
-        tax
-        lda rows_lo,x
-        sta ptr2
-        lda rows_hi,x
-        sta ptr2 + 1
-        lda #0
-        sta outx
+        lsr a                       ; the map's row: into the stores
         tay
-@cell:  lda (ptr1),y                ; t
-        tax
-        lda _ld_lev,x
+        lda rows_lo,y
+        sta lr_m0 + 1
+        sta lr_m2 + 1
+        sta lr_m3 + 1
+        lda rows_hi,y
+        sta lr_m0 + 2
+        sta lr_m2 + 2
+        sta lr_m3 + 2
+        txa
+        ldx #0                      ; X the character, Y the cell
+        ldy #0
+        lsr a
+        bcs lr_bot
+        cmp #74 / 2                 ; MAP_HEIGHT - 1
+        beq lr_last
+        ; (each cell's level: ld_lev page aligned, the cell its low byte)
+lr_top: lda (ptr1),y
+        sta lr_a0 + 1
+        iny
+        lda (ptr1),y
+        sta lr_b0 + 1
+        iny
+lr_a0:  lda _ld_lev
         sta tq
         asl a
         adc tq                      ; (C clear: levels 0..2)
-        sta tq
+lr_b0:  adc _ld_lev
+        sta tq                      ; t
+        asl a
+        asl a
+        asl a
+        adc tq                      ; 9 t
+lr_m0:  sta $FFFF,x
+        inx
+        cpy #2 * COLS
+        bne lr_top
+        rts
+lr_last:                            ; 10 t: the row's 9 t, then + t
+        jsr lr_top
+        ldx #0
+        ldy #0
+        ; (on into lr_bot)
+lr_bot: lda (ptr1),y
+        sta lr_a2 + 1
         iny
         lda (ptr1),y
-        tax
-        lda _ld_lev,x
-        adc tq
-        sta tq
+        sta lr_b2 + 1
         iny
-        sty cy
-        ldy outx
-        ldx half
-        bne @bot
-        asl a                       ; 9 t
-        asl a
+lr_a2:  lda _ld_lev
+        sta tq
         asl a
         adc tq
-        ldx last
-        beq :+
-        adc tq
-:       sta (ptr2),y
-        jmp @next
-@bot:   clc
-        adc (ptr2),y
-        sta (ptr2),y
-@next:  inc outx
-        ldy cy
+lr_b2:  adc _ld_lev             ; t (C clear after: 8 at most)
+lr_m2:  adc $FFFF,x
+lr_m3:  sta $FFFF,x
+        inx
         cpy #2 * COLS
-        bne @cell
+        bne lr_bot
         rts
+.assert <_ld_lev = 0, lderror, "ld_lev: not page aligned (main_lander.c)"
 
 ; void __fastcall__ lnd_under_io (ph_u8 *dst, const ph_u8 *src): a
 ; sprite's 63 bytes, with the I/O out (game/lander64.c: the collisions'

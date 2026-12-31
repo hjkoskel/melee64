@@ -36,6 +36,11 @@
 ;  RAND_TAB (with RAND_FAST; ORBIT's overlay orbtopo: its own room
 ;  full): the table at RAND_TAB (3 pages) instead of in the BSS.
 ;
+;  RAND_FUSED (with RAND_FAST, the table; LANDER: the map's dither, a
+;  number for 4 cells): TFB_Random on the seed itself, the usual case
+;  alone (about 230 cycles, not 330): s < 2^31 and r's top byte 1 ..
+;  $7C (r = u, below LIM, not 0: 97% of them); else the step above.
+;
 ;  RAND_SHIFT (with RAND_FAST; SOLARSYS: no room for the table): A * s
 ;  by shifts and adds, A = 2^14 + 2^8 + 2^7 + 2^5 + 2^2 + 2 + 1: s and
 ;  s << 8 at once, then s shifted on, added at its bits (bit 14: s << 6
@@ -126,7 +131,85 @@ RES_GAME = $B6E0                    ; g_uqm (game/res64.h)
 UG_SEED  = 863                      ; its seed (gstate64.h)
 SEED     = RES_GAME + UG_SEED
 
+.ifdef RAND_FUSED
+.ifdef RAND_SHIFT
+.error "rand_c64.s: RAND_FUSED needs the table"
+.endif
 _TFB_Random:
+        ldy SEED+3
+        bpl :+
+        jmp tr_gen                  ; s >= 2^31
+:       ldx SEED                    ; P = s * A: s0, s1's rows
+        lda mtl,x
+        sta FP
+        ldy SEED+1
+        lda mtm,x
+        clc
+        adc mtl,y
+        sta FP+1
+        lda mth,x
+        adc mtm,y
+        sta FP+2
+        lda mth,y
+        adc #0
+        sta FP+3
+        ldx SEED+2                  ; s2, s3's
+        ldy SEED+3
+        clc
+        lda FP+2
+        adc mtl,x
+        sta FP+2
+        lda FP+3
+        adc mtm,x
+        sta FP+3
+        lda mth,x
+        adc #0
+        sta FP+4
+        clc
+        lda FP+3
+        adc mtl,y
+        sta FP+3
+        lda FP+4
+        adc mtm,y
+        sta FP+4
+        lda mth,y
+        adc #0
+        asl FP+3                    ; hi = P >> 31 (15 bits) into FA:
+        rol FP+4                    ; P5 a bit up, P4's top bit in
+        rol a
+        sta FA+1
+        lda FP+4
+        sta FA
+        lsr FP+3                    ; P & M: P3 without bit 7
+        clc                         ; u = (P & M) + hi
+        lda FP
+        adc FA
+        sta FP
+        lda FP+1
+        adc FA+1
+        sta FP+1
+        bcc :+
+        inc FP+2
+        bne :+
+        inc FP+3
+:       lda FP+3                    ; 1 .. $7C: r = u, t = r, not 0
+        beq tr_gen
+        cmp #<(LIM >> 24)
+        bcs tr_gen
+        sta SEED+3
+        sta sreg+1
+        lda FP+2
+        sta SEED+2
+        sta sreg
+        ldx FP+1
+        stx SEED+1
+        lda FP
+        sta SEED
+        rts
+tr_gen:                             ; (the seed as it was)
+.else
+_TFB_Random:
+.endif
         lda SEED+2
         sta sreg
         lda SEED+3
