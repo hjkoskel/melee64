@@ -107,8 +107,11 @@ def main():
                 print("  step %d: C64 %04x, host %04x  DIFFER"
                       % (step, c, ref["marks"][step]))
         print("  %d marks on the way compared" % marks)
-        r = vc.mem(s, vc.label(lbl, "_g_lnd_rate"), 6)
+        r = vc.mem(s, vc.label(lbl, "_g_lnd_rate"), 10)
         dr, fr, lost = r[0] | r[1] << 8, r[2] | r[3] << 8, r[4] | r[5] << 8
+        cp, same = r[6] | r[7] << 8, r[8] | r[9] << 8
+        print("vicelander: the view copied in %d of %d draws; the one "
+              "shown kept in %d (its view)" % (cp, dr, same))
         c = vc.mem(s, vc.label(lbl, "_g_lnd_cyc"), 16)
         chk, stc, drc = (int.from_bytes(bytes(c[i:i + 4]), "little")
                          for i in (0, 4, 8))

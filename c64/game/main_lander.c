@@ -80,7 +80,7 @@ extern const unsigned char lnd_tune[];      /* lndmus_c64.s */
 void ld_irq_on (void);
 void __fastcall__ ld_copy (ph_u8 buf);
 extern volatile ph_u8 ld_frames, ld_flip;
-extern ph_u8 ld_show, ld_ys, ld_xs, ld_bg[3];
+extern ph_u8 ld_show, ld_ys, ld_xs, ld_bg[3], ld_ptrs;
 extern ph_u8 ld_sx[8], ld_sy[8], ld_sc[8], ld_sxh, ld_sen, ld_sxx, ld_syx;
 extern ph_u8 ld_cl_lo[2 * LD_CL_N], ld_cl_hi[2 * LD_CL_N];
 extern ph_u8 ld_cl_c[2 * LD_CL_N], ld_cl_n[2];
@@ -139,7 +139,7 @@ unsigned char g_lnd_out[12 + RCHK_MARKS * 2];
  * cycles (game/lnd_c64.s's lnd_cyc: CIA 2's timers): 0 the check's own
  * (its autopilot, its sums), 1 the steps' (lnd_step, events), 2 the
  * draws' (after the wait for the blank), 3 the rest */
-ph_u16 g_lnd_rate[3];
+ph_u16 g_lnd_rate[5];
 void lnd_cyc_start (void);
 void __fastcall__ lnd_cyc (ph_u8 k);
 #define CYC(k) lnd_cyc (k)
@@ -332,7 +332,28 @@ lava (ph_u8 cc, ph_s8 cr, ph_u8 n)
     return n;
 }
 
-/* the frame drawn into the back buffer, shown at the next blank */
+/* a lava spot among the elements (drawn as characters) */
+static ph_u8
+lava_any (void)
+{
+    ph_u8 i;
+    const lnd_obj *o;
+
+    for (i = lnd_head; i != LND_NONE; i = o->next)
+    {
+        o = LND_AT (i);
+        if (o->kind == LK_LAVA)
+            return 1;
+    }
+    return 0;
+}
+
+/* the frame drawn into the back buffer, shown at the next blank.  If the
+ * back buffer's view is old and the one shown has the new view (its
+ * characters: the view crossed a character a frame ago), the shown one
+ * stays (no copy: about 9,400 cycles), unless lava spots (characters)
+ * are drawn: the sprites go into the back buffer, the interrupt copies
+ * their pointers to the shown one at the blank (ld_ptrs) */
 static void
 draw (void)
 {
@@ -360,9 +381,28 @@ draw (void)
 
     if (!b_ok[back] || b_cc[back] != cc || b_cr[back] != cr)
     {
+        i = (ph_u8) (back ^ 1);     /* (the one shown) */
+        if (b_ok[i] && b_cc[i] == cc && b_cr[i] == cr && !b_lava_n[i]
+                && !lava_any ())
+        {
+            sprites (back);
+            ld_ys = ys;
+            ld_xs = xs;
+            ld_show = i;
+            ld_ptrs = 1;
+            ld_flip = 1;
+#ifdef LND_RCHK
+            ++g_lnd_rate[4];
+#endif
+            CYC (2);
+            return;
+        }
         ld_cc = cc;
         ld_cr = cr;
         ld_copy (back);
+#ifdef LND_RCHK
+        ++g_lnd_rate[3];            /* (the views copied; [4]: those */
+#endif                              /* shown again instead) */
         b_ok[back] = 1;
         b_cc[back] = cc;
         b_cr[back] = cr;

@@ -24,6 +24,7 @@
 
         .export _ld_irq_on, _ld_copy, _lnd_under_io, _ld_row
         .export _ld_frames, _ld_flip, _ld_show, _ld_ys, _ld_xs, _ld_bg
+        .export _ld_ptrs
 .ifdef MUS_MODE
         .import _mus_tick           ; music_c64.s
 .endif
@@ -125,6 +126,8 @@ SP_LAST    = 215                    ; ... LAST_LINE
 _ld_frames: .res 1
 _ld_flip:   .res 1                  ; 1: show _ld_show at the next blank
 _ld_show:   .res 1
+_ld_ptrs:   .res 1                  ; 1: _ld_show is the buffer shown;
+                                    ; the sprites' pointers from the other
 _ld_ys:     .res 1                  ; its scroll (0..7)
 _ld_xs:     .res 1
 _ld_bg:     .res 3                  ; $D021, $D022, $D023
@@ -292,7 +295,23 @@ irq_top:
         asl a
         ora #$02
         sta $D018
-        ldx #7
+        lda _ld_ptrs                ; (main_lander.c draw: the view shown
+        beq @spr                    ; again, its sprites drawn into the
+        ldx #7                      ; other buffer)
+        lda cur
+        bne @p1
+@p0:    lda $C7F8,x
+        sta $C3F8,x
+        dex
+        bpl @p0
+        bmi @pd
+@p1:    lda $C3F8,x
+        sta $C7F8,x
+        dex
+        bpl @p1
+@pd:    lda #0
+        sta _ld_ptrs
+@spr:   ldx #7
         ldy #14
 :       lda _ld_sx,x
         sta $D000,y

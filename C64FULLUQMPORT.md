@@ -2364,9 +2364,26 @@ entered and left):**
       `lc_scan` on 4,000 element lists, `mm_rows` on 46,248 places (a
       changed constant gives tens to thousands of differences).
     - Memory: LANDER 3,583 bytes free (108 bytes used).
+  - **Third round** (2026-12-31; the simulation untouched: `make
+    vice-lander` and `vice-lander-all` the host's): the two screen
+    buffers each got the view copied (`ld_copy`, about 9,400 cycles)
+    after the view crossed a character, the second one with the view
+    already on the screen: `vice-lander` counted 423 copies in 808
+    draws, 188 of them such.  Now, when the back buffer's view is old
+    and the shown one has the new view, the shown buffer stays (no copy,
+    no swap): the sprites go into the back buffer and the raster
+    interrupt copies their 8 pointers to the shown one at the blank
+    (`ld_ptrs`), with the scroll and the sprites' registers as always.
+    Not when lava spots (characters drawn each frame) are on either.
+    The check: 240 copies in 930 draws, 691 with the shown buffer kept;
+    a draw 8,326 cycles (was 12,197); 25.4 Hz with the check's own
+    cycles (was 21.5), **31.4 Hz** without them (was 26.4), the steps
+    falling behind 75 times (127).  LANDER 5,419 bytes free.
   - **Left:** `build_object_list` (about 5,000 cycles a step: the
     elements' steps, animation, lightning) and `shot_collide`, if the
-    steps should go faster still.
+    steps should go faster still; the raster interrupt's split (about
+    20 lines a frame waited, its bad-line trick) and, in the game, the
+    music's tick.
 - **ORBIT's turning planet** (2026-12-26; a new picture, so not exact
   to UQM, but the C64 is the host's model):
   - **What it is:** a 35 x 33 sphere of fat pixels (70 x 66 screen
