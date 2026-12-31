@@ -13,7 +13,7 @@ D81=$1
 LBL=$2
 TEST=$3
 PORT=${SM_PORT:-$(python3 tools/freeport.py)}   # (a port of its own: tools/freeport.py)
-N=12                                # SM_TEST_RENDERS (smtest64.h)
+N=14                                # SM_TEST_RENDERS (smtest64.h)
 
 L=$(awk '$3 == "._g_sm_out" { print $2 }' "$LBL")
 [ -n "$L" ] || { echo "no _g_sm_out in $LBL"; exit 2; }

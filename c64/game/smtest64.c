@@ -13,6 +13,7 @@
 
 #include "starmap64.h"
 #include "smtest64.h"
+#include "data/stars64.h"
 
 /* the search's text is ASCII (cc65 would make the literals PETSCII) */
 #ifdef __CC65__
@@ -40,6 +41,7 @@ sm_selftest (void (*rendered) (ph_u8 n, const char *name))
         "new_zoom0", "new_zoom1", "new_zoom2", "new_zoom3", "new_zoom4"
     };
     ph_u8 i, z, n = 0;
+    ph_u16 k;
     ph_i16 ox, oy;
 
     uqm_new_game ();
@@ -83,5 +85,18 @@ sm_selftest (void (*rendered) (ph_u8 n, const char *name))
     sm_draw ();
     rendered (n++, "y2159_zoom0");
     sm_zoom_by (1);
-    rendered (n, "y2159_zoom1");
+    rendered (n++, "y2159_zoom1");
+
+    /* the autopilot's path: from the ship to a star far off (zoom 1),
+     * then from a system's star (Sol) at zoom 2 */
+    g_uqm.autopilot_x = (ph_i16) star_table[300].x;
+    g_uqm.autopilot_y = (ph_i16) star_table[300].y;
+    sm_draw ();
+    rendered (n++, "autopilot");
+    g_uqm.activity = IN_INTERPLANETARY;
+    for (k = 0; k < NUM_STARS; ++k)
+        if (star_table[k].x == 1752 && star_table[k].y == 1450)  /* Sol */
+            g_uqm.cur_star = (ph_u16) (k + 1);
+    sm_zoom_by (1);
+    rendered (n, "autopilot_system");
 }

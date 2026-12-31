@@ -417,6 +417,7 @@ main (void)
                 g_uqm.autopilot_x = sm_cux;
                 g_uqm.autopilot_y = sm_cuy;
             }
+            sm_draw ();                 /* (its path: UQM draws it anew) */
             place = 1;
         }
         fire_was = joy & IN_FIRE;

@@ -423,6 +423,71 @@ draw_stars (void)
     }
 }
 
+/* the autopilot's path (pstarmap.c DrawAutoPilot): every other point of
+ * a line from the ship (in a system: its star) to the target, Bresenham's
+ * steps as UQM's; the spheres' priority, drawn before them (a cell of a
+ * sphere keeps its colour; one of a star its own, the dot in it) */
+static void
+draw_autopilot (void)
+{
+    static ph_i16 x, y, dx, dy, xe, ye, cycle;
+    static ph_u16 delta;
+    static ph_s8 xi, yi;
+    ph_u16 cur = g_uqm.cur_star;
+
+    if (g_uqm.autopilot_x == NO_AUTOPILOT
+            || g_uqm.autopilot_y == NO_AUTOPILOT)
+        return;
+    if ((g_uqm.activity & 0xFF) != IN_HYPERSPACE && cur != CUR_NONE
+            && cur <= NUM_STARS)
+    {
+        x = sm_disp_x ((ph_i16) star_table[cur - 1].x);
+        y = sm_disp_y ((ph_i16) star_table[cur - 1].y);
+    }
+    else
+    {
+        x = sm_disp_x (sm_shx);
+        y = sm_disp_y (sm_shy);
+    }
+    dx = sm_disp_x (g_uqm.autopilot_x) - x;
+    xi = 1;
+    if (dx < 0)
+    {
+        xi = -1;
+        dx = -dx;
+    }
+    dx <<= 1;
+    dy = sm_disp_y (g_uqm.autopilot_y) - y;
+    yi = 1;
+    if (dy < 0)
+    {
+        yi = -1;
+        dy = -dy;
+    }
+    dy <<= 1;
+    cycle = dx >= dy ? dx : dy;
+    xe = ye = cycle >> 1;
+    delta = (ph_u16) (xe & ~1);
+
+    bm_fgs = (ph_u8) (C_LTBLUE << 4);
+    bm_pr = SM_PRIO_SPHERE;
+    while (delta--)
+    {
+        if (!(delta & 1))
+            star_dot (x, y);
+        if ((xe -= dx) <= 0)
+        {
+            x += xi;
+            xe += cycle;
+        }
+        if ((ye -= dy) <= 0)
+        {
+            y += yi;
+            ye += cycle;
+        }
+    }
+}
+
 static void
 draw_spheres (void)
 {
@@ -502,6 +567,7 @@ sm_draw (void)
         draw_fuel ();
     PROF (2);
     draw_stars ();
+    draw_autopilot ();
     PROF (3);
     if (!q)
         draw_spheres ();
