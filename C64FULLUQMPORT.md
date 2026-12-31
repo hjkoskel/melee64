@@ -890,6 +890,18 @@ reductions and how it is checked.
       types at 0.1 s a key).
     - **Cost:** STARMAP 90 to 98 blocks (the game disk: 6 blocks
       free), its free RAM 5,846 to 2,720 bytes.
+  - **The autopilot's path (2026-12-31), as UQM's** (`pstarmap.c`
+    DrawAutoPilot): every other point of a Bresenham line, UQM's steps,
+    from the ship (in a system: its star, `cur_star`) to the target, in
+    light blue (UQM's 0x04, 0x04, 0x1F). The cells' one colour: the
+    line has the spheres' priority and is drawn before them, so a cell
+    of a sphere keeps its colour, and a star's cell its own (the dot
+    in it). Setting or clearing the target draws the map again (UQM
+    does too: about 1.2 s, as a zoom). `make vice-starmap` has two
+    renders more (a target far off; one from a system's star), the
+    C64's as the host's; STARMAP's free RAM 2,105 bytes.
+  - **Not done, by choice (2026-12-31):** the spheres' growing
+    animation (the user: not needed).
 
 ### 7.6 Solar system (IP)
 
@@ -1088,6 +1100,20 @@ reductions and how it is checked.
   list if they need more than 9 rows), chosen with up/down and fire. The
   conversation summary (`DoConvSummary`) and replay (`DoLastReplay`)
   are kept: the summary pages back through the last phrases.
+  **As built (2026-12-31):** in the response list, LEFT (UQM's replay)
+  or RUN/STOP (its summary; not after the last battle) shows the
+  alien's words since the player's last response again (UQM's track:
+  `StopTrack` empties it at a response), in the same window, paged by
+  fire. `main_comm.c` logs what `comm_say` gets: a phrase as its index
+  (2 bytes, bit 7 set; `commglue64.c` sets `comm_say_index`), a name or
+  a number as its text; 255 bytes in the low RAM (a longer speech: its
+  start). Room for it: `commglue64.c`'s buffers moved to the low RAM
+  (`LOWBSS`, zeroed by `main`; a link check keeps it below the sound
+  effects at $0580), and the music player's 1,015 bytes travel in the
+  file's `ENTRY` part (prg.cfg `MUSCODE`, moved to $CC00 by the start-up
+  with the ROMs out) instead of COMM's main file: COMM 180 bytes free.
+  `make vice-camp` (`vicecamp.py --history`) checks it at the Ilwrath's
+  first response list. **Pacing:** fire only (the user, 2026-12-31).
 - **Music:** each race's MOD converted by `mod2sid.py` (≤ 2.5 KB),
   loaded with the script.
 - **Checks:**
@@ -1888,6 +1914,8 @@ with the battle checksums unchanged unless the phase says so.
   - a cursor move costs about 20,000 cycles (about a frame).
 - **Not done / deferred:**
   - Search by name, the autopilot path line, the sphere animation.
+    (Since: the search and the path line done, the animation dropped:
+    §7.5.)
   - The controls were not tried by hand (VICE's monitor cannot hold
     keys): play `make run-uqm64` once.
   - Faster drawing: make the stars' base coordinates at build time.
@@ -3035,6 +3063,6 @@ loader and the main mode switches.
    use the same per-phase profiling.
 9. **Licence of each new asset** (the cutscenes, the conversation
    MODs): confirm them per file, as MELEE64 did for Maru (M§10.3).
-10. **Open:** whether to keep speech-free conversations paced by fire
-   only or also by a timer (try both in Phase 5). (The intro keeps
+10. **Settled (2026-12-31):** speech-free conversations are paced by
+   fire only (the user's choice; no timer). (The intro keeps
    all of UQM's pictures: they fill a second disk, Phase 9.)

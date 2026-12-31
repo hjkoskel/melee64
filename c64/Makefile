@@ -1068,6 +1068,7 @@ vice-camp: uqm64_v.d81 test_starbase
 	$(PYTHON) tools/vicecamp.py uqm64_v.d81 solarsys.lbl
 	$(PYTHON) tools/vicecamp.py --solo uqm64_v.d81 solarsys.lbl
 	$(PYTHON) tools/vicecamp.py --talk uqm64_v.d81 solarsys.lbl
+	$(PYTHON) tools/vicecamp.py --history uqm64_v.d81 solarsys.lbl
 	$(PYTHON) tools/vicecamp.py --starbase uqm64_v.d81 solarsys.lbl
 	$(PYTHON) tools/vicecamp.py --outfit uqm64_v.d81 solarsys.lbl
 	$(PYTHON) tools/vicecamp.py --orbit uqm64_v.d81 solarsys.lbl SHOT_orbit.png

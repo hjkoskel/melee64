@@ -98,8 +98,11 @@ void comm_no_hail (LOCDATA *loc);
  * in UQM: SpliceTrack appends it) */
 const char *comm_text (COUNT index);
 ph_u8 comm_joins (COUNT index);
-/* the alien's words: a new subtitle, or more of the last one */
+/* the alien's words: a new subtitle, or more of the last one
+ * (comm_say_index: the phrase's index, set just before by the glue, or
+ * 0: a string of its own, e.g. a name; main_comm.c's history) */
 void comm_say (const char *s, ph_u8 join);
+extern COUNT comm_say_index;
 /* AlienTalkSegue: what was said so far is shown (and waited for) */
 void comm_segue (void);
 /* the player picks one of the comm_n_resp responses (shown, then the

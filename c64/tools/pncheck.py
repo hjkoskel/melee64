@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """pncheck.py - SOLARSYS's flight panel picture (game/sspanel_c64.s, the
 file spnl) on the C64 against this model of it (make vice-panel): the
-trip's disk run to SOLARSYS's ssr_init (the picture drawn, the view not
-yet), the game state and the bitmap read, then
+trip's disk run to SOLARSYS's first ip_date (the picture drawn; the date
+again after the next), the game state and the bitmap read, then
 another day set and the date's row read; the model draws the picture
 from data/panel64.inc and the state as pn_draw does, and every byte of
 its cells (32..39, rows PN_CY..24) and their colours must match, but
 the gauges' numbers' cells (ipdraw64.c's font: only some pixels there).
 
-usage: pncheck.py D81 LABELS  (the labels: unused, kept for the Makefile)
+usage: pncheck.py D81 LABELS  (SOLARSYS's: ip_date)
 """
 import os
 import re
@@ -104,6 +104,20 @@ def model(c, d, g):
     return bm, col
 
 
+def run_to(s, addr, times=1):
+    """the C64 run until it executes addr (times calls), then stopped
+    there (a fixed wait failed under a busy host: warp is slower)"""
+    vc.cmd(s, "break exec %04x" % addr)
+    for _ in range(times):
+        s.sendall(b"x\n")
+        vc._running[0] = True
+        out = vc._read(s, rb"Stop on", 120)
+        vc._running[0] = False
+        if "Stop on" not in out:
+            sys.exit("pncheck: never at $%04x" % addr)
+    vc.cmd(s, "delete")
+
+
 def main():
     d81, lbl = sys.argv[1], sys.argv[2]
     lab = {}
@@ -131,9 +145,8 @@ def main():
             vc.cmd(s, "x")
             if time.time() - t0 > 200:
                 sys.exit("pncheck: no SOLARSYS")
-        vc.cmd(s, "x")
-        time.sleep(1)
-        vc.cmd(s, "r")
+        # the panel drawn: at the flight's first ip_date
+        run_to(s, lab["_ip_date"])
         vc.cmd(s, "bank ram")
         gs = vc.mem(s, RES_GAME, 2300)
         bmp = vc.mem(s, 0xE000, 8000)
@@ -142,9 +155,7 @@ def main():
         day = gs[UG["day"]] % 28 + 1
         vc.poke(s, RES_GAME + UG["day"], [day])
         vc.cmd(s, "bank cpu")
-        vc.cmd(s, "x")
-        time.sleep(1)
-        vc.cmd(s, "r")
+        run_to(s, lab["_ip_date"], 2)       # (the new day drawn)
         vc.cmd(s, "bank ram")
         dbm = vc.mem(s, 0xE000 + PN_DATE * 320 + CX0 * 8, 64)
     finally:

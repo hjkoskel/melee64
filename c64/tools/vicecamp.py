@@ -30,7 +30,9 @@ for now a new game, HYPER to SOLARSYS, the result not taken).
 
 --comm: the hand-over goes to COMM, as SOLARSYS's camp_call makes it
 (g_uqm.comm COMM_SHIPS): COMM, a test's (RBF_AUTO), attacks at once and
-goes to BATTLE.  --talk: COMM converses with the Ilwrath first (RBF_TALK:
+goes to BATTLE.  --history: as --talk, and at its first response list
+the alien's words shown again (history_check).  --talk: COMM converses
+with the Ilwrath first (RBF_TALK:
 the responses by rule; they stay hostile), then the battle.  A shot of
 COMM's screen is taken as it talks (SHOT_comm.png).
 
@@ -116,6 +118,68 @@ def bm_rows(bm, y0, y1):
     return ["".join(f.get(tuple(bm[(y * 40 + x) * 8 + 1:(y * 40 + x) * 8
                                    + 6]), ".") for x in range(40))
             for y in range(y0, y1 + 1)]
+
+
+def history_check(s):
+    """--talk: the alien's words again (main_comm.c history: left in the
+    response list, the pages by fire): at COMM's first comm_choose, its
+    auto_play off for that choice; the window's text noted, a mark put in
+    its spare column; left, then fire for each page ('>' in its corner);
+    the same text in the end, the mark gone (the window drawn again).
+    Then fire picks the first response and auto_play goes on.  Returns 0
+    when it passed; the C64 left running"""
+    choose = label("comm.lbl", "_comm_choose")
+    auto = label("comm.lbl", "_auto_play")
+    keys = label("comm.lbl", "_comm_script")
+    split = label("comm.lbl", "_comm_split")
+    cmd(s, "break exec %04x" % choose)
+    t0 = time.time()
+    while time.time() - t0 < 120:
+        s.sendall(b"x\n")
+        _running[0] = True
+        out = _read(s, rb"Stop on", 60)
+        _running[0] = False
+        r = state(s)
+        if "Stop on" in out and len(r) == 96 and r[RS_NEXT] == 6:
+            break
+    else:
+        print("vicecamp: FAIL: no response list in COMM")
+        return 1
+    cmd(s, "delete")
+    poke(s, auto, [0])
+    cmd(s, "x")
+    time.sleep(3)
+    s = connect()
+    top, bot = (14, 19) if mem(s, split, 1) == [1] else (2, 15)
+
+    def window():
+        b = mem(s, 0xC000 + top * 40, (bot - top + 1) * 40)
+        return [b[i * 40 + 1:i * 40 + 39] for i in range(bot - top + 1)], b
+    before, _ = window()
+    poke(s, 0xC000 + top * 40 + 39, [0x18])     # (an X: the mark)
+    poke(s, keys, [IN_LEFT, 0])
+    at, pages, ok = 1, 0, False
+    t0 = time.time()
+    while time.time() - t0 < 60:
+        cmd(s, "x")
+        time.sleep(1)
+        s = connect()
+        now, raw = window()
+        if raw[(bot - top) * 40 + 39] & 0x7F == 0x3E:      # '>': more
+            poke(s, keys + at, [IN_FIRE, 0])
+            at += 1
+            pages += 1
+            continue
+        if raw[39] & 0x7F != 0x18 and now == before:
+            ok = True
+            break
+    print("vicecamp: the alien's words again (left): %d page%s, %s"
+          % (pages + 1, "" if pages == 0 else "s",
+             "as before" if ok else "NOT as before"))
+    poke(s, auto, [1])
+    poke(s, keys + at, [IN_FIRE, 0])
+    cmd(s, "x")
+    return 0 if ok else 1
 
 
 def watch_comm(shot, done, limit=120, titles=()):
@@ -271,6 +335,7 @@ START_ENCOUNTER = 0x0400
      "res_battle.killed"])
 
 ILWRATH = 14
+IN_LEFT, IN_FIRE = 0x04, 0x10        # (game/input64.h)
 SHIP_COST_ILWRATH = 1000
 
 
@@ -558,8 +623,11 @@ def main():
     solo = "--solo" in args or strong
     if "--solo" in args:
         args.remove("--solo")
-    talk = "--talk" in args
-    if talk:
+    history = "--history" in args
+    if history:
+        args.remove("--history")
+    talk = "--talk" in args or history
+    if "--talk" in args:
         args.remove("--talk")
     comm = "--comm" in args or talk
     if "--comm" in args:
@@ -661,10 +729,14 @@ def main():
         t1 = time.time()
         shot_mid = re.sub(r"\.png$", "", shot) + "_mid.png"
         mid = False
+        if history:
+            talk_bad += history_check(s)
         if comm:
-            seen = watch_comm(shot if talk else None,
+            seen = watch_comm(shot if talk and not history else None,
                               lambda r: r[RS_NEXT] != 6)
-            if talk and len(seen) < 3:
+            if history:
+                pass                # (the conversation cut short there)
+            elif talk and len(seen) < 3:
                 print("vicecamp: FAIL: no conversation seen")
                 talk_bad = 1
             if talk and not music_ok():

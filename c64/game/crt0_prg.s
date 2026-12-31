@@ -49,9 +49,11 @@
 .endif
 .ifdef MUS_HIGH
         .import __MUSCODE_LOAD__, __MUSCODE_RUN__, __MUSCODE_SIZE__
-        ; the music player (prg.cfg MUSCODE): from over the BSS to its
-        ; RAM, before the BSS is cleared (whole pages: the bytes after
-        ; it in its RAM are free)
+        ; the music player (prg.cfg MUSCODE): from the file's ENTRY part
+        ; (under the KERNAL: the ROMs out meanwhile) to its RAM (whole
+        ; pages: the bytes after it in its RAM are free)
+        lda #$35
+        sta $01
         ldx #>(__MUSCODE_SIZE__ + 255)
         ldy #0
 @mu:    lda __MUSCODE_LOAD__,y
@@ -62,6 +64,8 @@
         inc @mu_to + 2
         dex
         bne @mu
+        lda #$36
+        sta $01
 .endif
 .ifdef SFX_HIGH
         .import __SFXCODE_LOAD__, __SFXCODE_RUN__, __SFXCODE_SIZE__

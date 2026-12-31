@@ -47,6 +47,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vicecamp as vc                # noqa: E402  (its monitor helpers)
 
 RES_STATE, RES_GAME, RES_SWITCH = vc.RES_STATE, vc.RES_GAME, vc.RES_SWITCH
+# the waits' limit in seconds: generous (a run takes about 22 s; on a
+# busy host warp is slower and each look stops the emulation a while)
+LIMIT = 400
 
 
 def cdefine(path, name):
@@ -171,7 +174,7 @@ def pc(s):
     return int(m.group(1), 16) if m else -1
 
 
-def wait_screen(title, limit=120):
+def wait_screen(title, limit=LIMIT):
     """COMM's text screen with a row that has title; the monitor left
     stopped there"""
     t0 = time.time()
@@ -194,7 +197,7 @@ def trap(s):
     return orig
 
 
-def wait_switch(orig, nxt, limit=120):
+def wait_switch(orig, nxt, limit=LIMIT):
     """the switch to nxt caught: the monitor stopped at it, the state
     read; res_switch made itself again"""
     t0 = time.time()
@@ -261,7 +264,7 @@ def attach(s, img):
     vc.cmd(s, 'attach "%s" 8' % img)
 
 
-def game_disk_back(clbl, game, at, more=(), limit=120):
+def game_disk_back(clbl, game, at, more=(), limit=LIMIT):
     """the game's prompt after the save disk's work (at: the keys given
     before): the game's disk put in, fire, then more; the C64 running"""
     s, rows = wait_screen("Insert disk 1", limit)
@@ -282,7 +285,7 @@ def title_load(s, clbl, game, saves):
     return orig
 
 
-def menu_from_hyper(hlbl, limit=60):
+def menu_from_hyper(hlbl, limit=LIMIT):
     """HYPER flying: its kb_scan answers M; the switch to COMM caught"""
     t0 = time.time()
     while time.time() - t0 < limit:

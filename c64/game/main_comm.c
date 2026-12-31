@@ -611,12 +611,80 @@ ph_u8 comm_joins (COUNT index)
             && !(entry (index)[0] & 0x80));
 }
 
+/* --- the alien's words since the last response ------------------------ */
+
+/* comm.c's conversation summary (DoConvSummary, cancel) and replay
+ * (SelectReplay, left): the track's subtitles, the alien's words since
+ * the player's last response (StopTrack empties it), shown again in the
+ * window, paged by fire.  The log: strings, each with its NUL: a phrase's
+ * index as two bytes with bit 7 set (7 bits each), or the words
+ * themselves (a name, a number); a speech longer than LOG_SIZE: its
+ * start */
+extern ph_u8 _LOWBSS_RUN__[], _LOWBSS_SIZE__[];     /* (prg.cfg) */
+#ifndef COMM_AUTO
+#define LOG_SIZE 255
+#pragma bss-name (push, "LOWBSS")
+static char log_buf[LOG_SIZE];
+#pragma bss-name (pop)
+static ph_u8 log_len;
+static ph_u8 log_off;               /* (full, or shown again: no more) */
+
+static void log_add (const char *s)
+{
+    static char code[3];
+    static ph_u8 n;
+
+    if (comm_say_index)
+    {
+        code[0] = (char) (0x80 | comm_say_index >> 7);
+        code[1] = (char) (0x80 | (comm_say_index & 0x7F));
+        s = code;
+        comm_say_index = 0;
+    }
+    if (log_off)
+        return;
+    n = (ph_u8) (strlen (s) + 1);
+    if (n > (ph_u8) (LOG_SIZE - log_len))
+    {
+        log_off = 1;
+        return;
+    }
+    memcpy (log_buf + log_len, s, n);
+    log_len += n;
+}
+
+static void history (void)
+{
+    static ph_u8 i;
+    static const char *s;
+    static COUNT ix;
+
+    log_off = 1;
+    win_clear ();
+    for (i = 0; i < log_len; i += (ph_u8) (strlen (s) + 1))
+    {
+        s = log_buf + i;
+        if (*s & 0x80)
+        {
+            ix = (COUNT) ((s[0] & 0x7F) << 7 | (s[1] & 0x7F));
+            comm_say (comm_text (ix), comm_joins (ix));
+        }
+        else
+            comm_say (s, 1);
+    }
+    win_flush ();
+}
+#endif
+
 /* --- the runtime's other hooks (commrt64.h) --------------------------- */
 
 void comm_say (const char *s, ph_u8 join)
 {
 #ifdef COMM_AUTO
     crc_text (s);
+    comm_say_index = 0;
+#else
+    log_add (s);
 #endif
     if (!join)
         win_paragraph ();
@@ -777,6 +845,13 @@ ph_u8 comm_choose (void)
             SFX (SFX_OK);           /* (UQM's comm.c menu sounds) */
             break;
         }
+        if ((j & IN_LEFT) || ((j & IN_BACK)
+                && (g_uqm.activity & 0xFF) != WON_LAST_BATTLE))
+        {   /* the alien's words again (comm.c: replay, summary) */
+            history ();
+            wait_release ();
+            continue;
+        }
         if (j & (IN_UP | IN_DOWN))
         {
             if (!held || held > 12)
@@ -801,6 +876,9 @@ ph_u8 comm_choose (void)
 picked:
 #endif
     clear_rows (RESP_TOP, RESP_BOT);
+#ifndef COMM_AUTO
+    log_len = log_off = 0;          /* (StopTrack: a new speech) */
+#endif
     /* the player's words, then the alien's again */
     win_clear ();
     j = win_color;
@@ -890,6 +968,9 @@ static ph_u8 init_communication (ph_u8 which)
     ph_u8 status;
     LOCDATA *loc;
 
+#ifndef COMM_AUTO
+    log_len = log_off = 0;          /* (a new conversation) */
+#endif
     if (which > INVALID_CONVERSATION)
         which = INVALID_CONVERSATION;
     if (which == URQUAN_DRONE_CONVERSATION)
@@ -1473,6 +1554,9 @@ int main (void)
     if (g_res.switches && g_res.switches <= RES_LOG_N)
         memcpy (g_res.sw_log[g_res.switches - 1], g_res.sw_time, 4);
     irq_install ();
+    /* the low RAM's variables (LOWBSS: irq_install zeroes it only with
+     * the battles' code) */
+    memset (_LOWBSS_RUN__, 0, (ph_u16) _LOWBSS_SIZE__);
     in_init ();
     screen_init ();
 #ifdef COMM_AUTO

@@ -239,7 +239,7 @@ shows:
 | Control | What it does |
 |---|---|
 | the stick, cursor keys | move the cursor (faster while held) |
-| fire, RETURN | set the autopilot's target at the cursor (again on the same spot: clear it) |
+| fire, RETURN | set the autopilot's target at the cursor (again on the same spot: clear it); a dotted line shows the way from your ship to it |
 | + and − (or Z and X) | zoom in and out |
 | / | search for a star by name (not in QuasiSpace) |
 | RUN/STOP | back to hyperspace |
@@ -377,6 +377,7 @@ are below.
 | fire | more of the alien's words (when **>** shows in the corner) |
 | up / down | choose your reply (an arrow at the top or a **<** at the bottom: more replies that way) |
 | fire | say the chosen reply |
+| left, RUN/STOP | the alien's last words again (since your last reply), page by page with fire |
 
 What you say matters: conversations decide the story, and some end in
 a battle.

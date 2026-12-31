@@ -8,6 +8,11 @@
 ;
         .export _comm_sb_tune, _comm_alert_tune
 
+        ; (COMM's LOWBSS, main_comm.c and commglue64.c: below the
+        ; sound effects' code, SFXCODE; the linker does not see them meet)
+        .import __LOWBSS_RUN__, __LOWBSS_SIZE__, __SFX_RUN__
+.assert __LOWBSS_RUN__ + __LOWBSS_SIZE__ <= __SFX_RUN__, lderror, "COMM: LOWBSS over the sound effects"
+
         .segment "MUSCODE"
 _comm_sb_tune:
         .incbin "uqmmusic/starbase.bin"

@@ -21,7 +21,14 @@
 #endif
 
 LOCDATA CommData;
+#ifdef __CC65__
+/* (COMM's low RAM, $0200-: main_comm.c zeroes it) */
+#pragma bss-name (push, "LOWBSS")
+#endif
 UNICODE shared_phrase_buf[SHARED_PHRASE_BUF];
+#ifdef __CC65__
+#pragma bss-name (pop)
+#endif
 BOOLEAN comm_instant_victory;
 ph_u8 comm_glob_flags;
 
@@ -32,12 +39,19 @@ const ph_u8 comm_element_worth[NUM_ELEMENT_CATEGORIES] =
 };
 
 ph_u8 comm_n_resp;
+COUNT comm_say_index;               /* (commrt64.h) */
+#ifdef __CC65__
+#pragma bss-name (push, "LOWBSS")
+#endif
 RESPONSE_REF comm_resp_ref[COMM_MAX_RESPONSES];
 RESPONSE_FUNC comm_resp_func[COMM_MAX_RESPONSES];
 UNICODE *comm_resp_str[COMM_MAX_RESPONSES];
 
 /* DISABLE_PHRASE: UQM empties the phrase in its loaded table */
 static ph_u8 phrase_off[COMM_MAX_PHRASES / 8];
+#ifdef __CC65__
+#pragma bss-name (pop)
+#endif
 
 ph_u8 comm_enabled (int p)
 {
@@ -92,8 +106,11 @@ void NPCPhrase_cb (int index, TFB_TrackCB cb)
                 }
             }
             else
+            {
+                comm_say_index = (COUNT) index;
                 comm_say (comm_text ((COUNT) index),
                         comm_joins ((COUNT) index));
+            }
             break;
     }
 }
@@ -101,7 +118,10 @@ void NPCPhrase_cb (int index, TFB_TrackCB cb)
 void NPCPhrase_splice (int index)
 {
     if (index > 0)
+    {
+        comm_say_index = (COUNT) index;
         comm_say (comm_text ((COUNT) index), comm_joins ((COUNT) index));
+    }
 }
 
 /* (fmt: NULL, "%d", or "%0Nd": slyland.c's "%03d") */
