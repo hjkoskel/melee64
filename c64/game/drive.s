@@ -226,7 +226,18 @@ dir:    jsr readsec
 
 fail:   lda #$FF                    ; error: count $FF
         jsr send1
+.if DRIVE = 1581
+; The last pair stays until the C64 has read it: 18 cycles after its ATN
+; change, but a bad line and sprites may come between (about 60 cycles
+; more), and the lines freed read as %00, $3F: a count of $3F, then
+; garbage (the DOS answers its ATN changes) up past $FFFF into $0000-1
+; (BASIC in: a crash; seen as a load meant to fail, ssfl2 on the save
+; disk, with its screen on).  So 320 cycles (160 microseconds), also
+; after the end's 0 (done).
+        ldx #64
+.else
         ldx #8                      ; the last pair stays until the C64
+.endif
 :       dex                         ; has read it (18 cycles after its
         bne :-                      ; ATN change; exit frees the lines:
         jmp exit                    ; they would read as %00, $3F)
@@ -313,7 +324,11 @@ file:   jsr readsec
         ldx BUF0 + 1
         jmp file
 done:   lda #0                      ; the end: count 0
+.if DRIVE = 1581
+        jmp fail + 2                ; (its send, then fail's wait)
+.else
         jsr send1
+.endif
 exit:   lda #AHI                    ; all lines free, ATN interrupt back
         sta PORT
 .if DRIVE = 1581

@@ -552,7 +552,14 @@ static ph_u8 *rec (ph_u8 slot)
     return ix + SV_INDEX_HDR + slot * SV_REC;
 }
 
-/* the slot list from the disk (none, or not ours: all empty) */
+/* the slot list from the disk (none, or not ours: all empty).  (Its
+ * header copied, not stored byte by byte: cc65 2.18's optimizer stored
+ * those through ptr1, which only the comparisons' path had set to ix; a
+ * failed load (a blank save disk) left it at index_name, so the first
+ * save there named the list "UI\4SAVES" and Load Game found nothing:
+ * tools/viceplay.py) */
+static const ph_u8 ix_head[SV_INDEX_HDR] = { 0x55, 0x49, SV_VERSION };
+
 static void read_index (void)
 {
     ph_u8 r;
@@ -562,12 +569,10 @@ static void read_index (void)
 #else
     r = disk_load (index_name, (ph_u16) ix);
 #endif
-    if (r || ix[0] != 0x55 || ix[1] != 0x49 || ix[2] != SV_VERSION)
+    if (r || memcmp (ix, ix_head, SV_INDEX_HDR))
     {
         memset (ix, 0, (SV_INDEX - 2));
-        ix[0] = 0x55;
-        ix[1] = 0x49;
-        ix[2] = SV_VERSION;
+        memcpy (ix, ix_head, SV_INDEX_HDR);
     }
 }
 

@@ -319,6 +319,22 @@ Campaign battles need more than SuperMelee battles (§7.11):
       program loads keep the screen on, and the resident block has no
       byte free), sending straight from the 1581's track cache (about
       0.4 s, on the ROM's internals) and a denser format.
+  - **The last count's hold** (fixed 2027-01-01, found by `make
+    vice-play`): after a file's last count (0, the end; $FF, not found)
+    the drive left its code at once (after $FF: 20 microseconds). The
+    C64 reads the last pair 18 cycles after its ATN change, but a bad
+    line and sprites can come between, with the screen on (the menus'
+    and the credits' loads). It then read the freed lines: $FF became
+    $3F, a count, and its next ATN changes made the 1581's DOS answer
+    on the lines: garbage without end, stored past $FFFF into $0000
+    (the CPU port's direction: BASIC in, a crash in its ROM). The
+    directory cache made it show: a miss used to read the directory
+    (0.75 s), now it fails within a few hundred microseconds. Seen
+    about once in 40 swaps to the save disk (`ssfl2`, which is meant to
+    fail there), and as a crash at the end of the credits (the game
+    disk asked for while the story disk is in). The 1581's code now
+    holds the last pair 160 microseconds after both counts (no byte
+    more; `drive.bin`, the 1541's, unchanged).
   - **Two drives:** the ATN-clocked transfer needs every other device on
     the bus to ignore ATN, because a second drive pulls DATA in answer.
     The second drive has to be silenced (its own small drive code)
@@ -539,6 +555,14 @@ the program build on the same disk.
   signed variable before using it that way, or cast it (`(ph_i16) (x +
   w)`). Phase 3 found it: a planet left of the screen collided with
   everything (`ss_intersect`).
+- **cc65 2.18's optimizer can store through a pointer set on one path
+  only** (2026-12-31): after `if (r || p[0] != x ...)` it stored
+  `p[0] = ...` through `ptr1`, which only the comparisons had loaded with
+  `p`; the path of `r` left `ptr1` at whatever the last call put there
+  (§7.14, the blank save disk). Bytes stored to a constant address after
+  such a condition: copy them (`memcpy`) or store them in a function of
+  their own. The release builds were scanned for the pattern (a
+  `(ptrN),y` reached on a path without a store to `ptrN`): none left.
 
 ### 5.6 RAM: where more can come from (investigation, 2026-12-30)
 
@@ -1462,6 +1486,20 @@ reductions and how it is checked.
     $BF02: the cache written back if it holds changes, before the
     drive answers; sent as bytes, as ca65 would make the "U" PETSCII
     $D5, a syntax error).
+  - **A blank save disk's first save** (fixed 2026-12-31, found by
+    `make vice-play`): `read_index` (`game/menuovl64.c`) stored the
+    new slot list's header byte by byte; cc65 2.18's optimizer stored
+    them through `ptr1`, which only the path of a list that loaded had
+    pointed at the list. A blank disk has none, so `ptr1` still held
+    the name `disk_load` was given: the header went into the string
+    `"uqmsaves"`, and the list was written as `"UI\x04SAVES"`. Load Game
+    then said "No saved games" for every save on a disk that began
+    blank (`make vice-save` starts from a disk with a list, so it never
+    saw it). The header is now copied (`memcmp`, `memcpy` from a
+    constant). A scan of every C module of the release programs and
+    the overlays (239 files of cc65's output) for a pointer used
+    through `(ptrN),y` on a path where it was never set found no other
+    case (§5.5).
   - **Loading** is from the title or the menu: the header's checks
     (magic, version, size, sum, program), then the game is copied
     into the resident state and COMM switches to its program as if
@@ -1851,7 +1889,7 @@ deterministic.**
 | `vice-hyper`, `vice-lander` (new) | HYPER and LANDER match the host step for step |
 | `make prgs` (new) | builds every mode program, reports each one's free RAM, and fails if one overlaps the resident block |
 | `vice-sys` (new) | a sample of systems generated on the C64 matches the oracle |
-| `vice-play` (new) | a scripted playthrough from a save: Sol → starbase → hyperspace → a system → landing → a conversation → a battle → save. Checks the state checksum after each mode switch and the time of each switch (fast loader and KERNAL fallback) |
+| `vice-play` (built 2026-12-31) | a playthrough of the release disks in one VICE, from the title to the end's title, the game carried through: the intro, the starbase's opening played by UQM's responses (Mercury's radioactives, the Moon base, the Ilwrath's conversation and battle, the alliance named), Fwiffo on Pluto, a save to a blank save disk, hyperspace, the load (the same bytes), then a debug jump to the Sa-Matra, the last battle, the ending, the credits and the title (§11, Phase 9) |
 | `make sanitize` (extended) | all of the above on the host with ASan/UBSan |
 | `chkasm` (extended) | constants shared by C and 6502 code in the new modes |
 
@@ -3128,7 +3166,64 @@ host, the last battle won on the C64 and on to the end's title):**
   continuous
   playthrough on the C64 (the steps between a new game and the
   Sa-Matra are checked on the host: `evcheck`, `commwalk`, the story
-  landings, `test_camp`).
+  landings, `test_camp`). *Since 2026-12-31:* `make vice-play` below.
+
+**The playthrough** (`make vice-play`, `tools/viceplay.py`, 2026-12-31):
+the release disks (`uqm64.d81`, `uqm64s.d81`) and a blank save disk in
+one VICE (warp, a 1581 with its true drive), about 190 s, from the title
+to the end's title with the game carried from step to step (no saved
+game made on the host until the last step's jump).
+
+- **The input is a player's:** each program's `in_joy` patched to answer
+  a byte (`lda #v / ldx #0 / rts`, put in only when the CPU is out of it
+  and no return address on the stack points into it: `in_joy` begins
+  with `jsr pusha`), COMM's `comm_script` (its read index, the static
+  after it, set back for each choice), `kb_scan` for RETURN (LANDER) and
+  M (HYPER), the menus' and SLIDES's keys. VICE's binary monitor's
+  joystick command was tried: VICE took it, the game never saw it.
+- **The conversations** are picked by UQM's response names: at each
+  `comm_choose` (a breakpoint, or the list on the screen when VICE
+  misses it) the refs (`comm_resp_ref`) named from the script's
+  `strings.h`, the script known by its overlay's first word; a list of
+  names to prefer, else a goodbye, else one not said before. The
+  commander's three visits go: "no, but we'll help" / "ok, I will get
+  radioactives"; "we will transfer now", who we are, "we will take care
+  of the base"; "the base was abandoned" (the Ilwrath come: their
+  conversation, the battle), "cook their butts", the name "NAFS" (the
+  alliance; the allied commander: goodbye; the starbase's menu: Leave).
+  Fwiffo: every question first, then "join us" (he comes: a Spathi
+  escort of 1).
+- **The debug jumps** (Phase 9 allows them for speed): the flights
+  (SOLARSYS taken into an orbit as its flight arrives, as
+  `tools/vicecamp.py` does; out of Sol by `END_INTERPLANETARY`), the
+  lander put on the nodes it is to take (Mercury's radioactive ones
+  first; back to the ship below 4 crew), the battles flown by the
+  computer on both sides (`RBF_AUTO`, off again after each), the
+  flagship's crew kept up; at the end the Sa-Matra's star copied from
+  `test_save -w samatra` into the game, `CHMMR_BOMB_STATE` 3, the
+  escorts left behind, the switch made COMM's, then
+  `tools/vicesam.py`'s steps (its generators destroyed, the flagship
+  put in the gate). The ending runs as a player has it: SLIDES asks
+  for the story disk, COMM for disk 2 (credits) and disk 1.
+- **Checked:** each step's game states (`STARBASE_VISITED`,
+  `RADIOACTIVES_PROVIDED`, `WILL_DESTROY_BASE`, `MOONBASE_DESTROYED`,
+  `STARBASE_AVAILABLE`, `FOUND_PLUTO_SPATHI` 2), radioactives aboard,
+  the Ilwrath battle won, Fwiffo aboard, the menu leaving the game as it
+  was, the fast loader on after the save, the loaded game byte for byte
+  the saved one, the last battle won, the ending's slides, disks and
+  credits, the title with no game.
+- **Found:** the blank save disk's first save (§7.14); a crash now and
+  then when a load fails with the screen on (the 1581's last count,
+  §4: the fast loader); and a test's own flakes (an `in_joy` patch
+  while a call from it was on the stack; the Sa-Matra's flagship hit on
+  its way into the gate).
+- **Repeated:** 9 runs before the drive fix (2 stuck at the end's
+  credits: the crash above); a disk asked for again now fails the run
+  (as a finding) and a wait that runs out shows the screen.
+- Shots: `play_*.png` (the title, Sol, the landers, the Ilwrath battle,
+  the starbase's menu, the ship's menu, hyperspace, the Sa-Matra, the
+  end's title). `PLAY_UNTIL=starbase|mercury|moon|alliance|pluto|load`
+  stops after a step; `PLAY_LIMIT` (s) the waits.
 
 
 The **first vertical slice** (phases 0–2, 3 for Sol, 5 for the

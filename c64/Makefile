@@ -1103,6 +1103,15 @@ vice-end: uqm64.d81 uqm64s.d81 test_save
 vice-samatra: uqm64.d81 uqm64s.d81 test_save
 	$(PYTHON) tools/vicesam.py uqm64.d81 uqm64s.d81 comm.lbl battlec.lbl sam.png
 
+# a playthrough (tools/viceplay.py, Phase 9's exit): the release disks
+# and a blank save disk in one VICE, from the title to the end's title,
+# the game carried through: the intro, the starbase's opening (Mercury's
+# radioactives, the Moon base, the Ilwrath, the alliance), Fwiffo on
+# Pluto, a save, hyperspace, the load, then (a debug jump) the Sa-Matra,
+# the ending, the credits, the title
+vice-play: uqm64.d81 uqm64s.d81 test_save
+	$(PYTHON) tools/viceplay.py uqm64.d81 uqm64s.d81 play
+
 # the rare game events' files (tools/vicegev.py): a saved game in HYPER,
 # then one in Sol's system, the Yehat's rebellion due the next day: the
 # file loaded, the event run, the screen drawn again
@@ -1800,7 +1809,7 @@ clean:
 	      melee64_fps.d64 melee64_rchk.d64 \
 	      ovl/* ovlc/* ovl_rbench1/* ovl_rbench2/* ovl_melee64_*/*
 
-.PHONY: all test prg prgs ovl d64 vice-samatra vice-gev vice-slides slides vice-switch vice-switch-kernal run vice-test vice-bench vice-fps vice-rchk vice-race vice-race-rchk gfx font music digi pics clean c64check \
+.PHONY: all test prg prgs ovl d64 vice-samatra vice-play vice-gev vice-slides slides vice-switch vice-switch-kernal run vice-test vice-bench vice-fps vice-rchk vice-race vice-race-rchk gfx font music digi pics clean c64check \
         fuzz chkasm chkdata sanitize vice-pack uqm64 run-uqm64 evcheck evexpect \
         vice-ev vice-starmap vice-starmap-prof vice-hyper vice-hyper-speed \
         vice-hyper-prof         uqm-test uqm-data commwalk vice-comm \

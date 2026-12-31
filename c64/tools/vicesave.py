@@ -187,6 +187,12 @@ def wait_screen(title, limit=LIMIT):
             if any(title in ln for ln in rows):
                 return s, rows
         vc.cmd(s, "x")
+    s = vc.connect()
+    r = state(s)
+    print("vicesave: after %d s: next %s, pc %04x:%s" % (
+        limit, r and r[vc.RS_NEXT], pc(s), "".join(
+            "\n    | " + ln for ln in vc.screen_rows(vc.mem(s, 0xC000, 1000))
+            if ln.strip())))
     sys.exit("vicesave: no %r screen" % title)
 
 
