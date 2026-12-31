@@ -159,7 +159,8 @@ Campaign battles need more than SuperMelee battles (§7.11):
   - The fast loader therefore needs a second drive code for the 1581
     (its CIA bus port and job queue differ). Phase 3 wrote it (below).
   - The 1541 D64 sides below become an optional build (Phase 10).
-    MELEE64 keeps its D64.
+    MELEE64 keeps its D64. (2026-12-31: `C64D64PLAN.md` replans them
+    from the real files: 7 sides, a 1541 sector reader of its own.)
 - **Disk layout for the optional D64 build** (checked by `chkdata`):
   - *Side 1 "Ship"*: boot, resident block, all mode programs, star and system
     data, mode music, the flagship and the 25 battle ships. Most of the
