@@ -25,6 +25,7 @@
 
 #include "game/commrt64.h"
 #include "game/ship64.h"
+#include "game/elemcol64.h"
 #include "game/save64.h"
 #include "game/worlds64.h"
 #include "game/sis64.h"
@@ -107,10 +108,7 @@ static const char *const element_name[NUM_ELEMENT_CATEGORIES] =
     "Precious", "Radioactive", "Exotic"
 };
 static const ph_u8 element_color[NUM_ELEMENT_CATEGORIES] =
-{
-    C_LTBLUE, C_RED, C_LTGREY, C_CYAN, C_GREEN, C_YELLOW, C_ORANGE,
-    C_LTRED
-};
+        ELEMENT_COLORS;             /* (elemcol64.h: the scan's, the lander's) */
 static const char month_name[12 * 3 + 1] =
     "JanFebMarAprMayJunJulAugSepOctNovDec";
 

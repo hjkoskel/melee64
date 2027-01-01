@@ -14,6 +14,7 @@
 #include "orbr64.h"
 #include "bitmap64.h"
 #include "text64.h"
+#include "elemcol64.h"
 #include "side64.h"
 
 #define WIN_X1 (SSR_X0 + SSR_W)
@@ -207,12 +208,8 @@ static const ph_u8 scan_tint[NUM_SCAN_TYPES] =
 };
 
 /* the mineral nodes' colours by the element's category (COMMON ..
- * EXOTIC) */
-static const ph_u8 cat_color[NUM_ELEMENT_CATEGORIES] =
-{
-    C_LTBLUE, C_ORANGE, C_LGREY, C_CYAN, C_PURPLE, C_YELLOW, C_LTGREEN,
-    C_LTRED
-};
+ * EXOTIC: elemcol64.h, the cargo menu's and the lander's) */
+static const ph_u8 cat_color[NUM_ELEMENT_CATEGORIES] = ELEMENT_COLORS;
 
 void
 orbr_menu (ph_u8 lit)

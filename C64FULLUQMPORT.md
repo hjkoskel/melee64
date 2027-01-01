@@ -1124,14 +1124,20 @@ reductions and how it is checked.
     node alone in its character has its dot in the character's middle
     (at most half a cell from its place) in a box a pixel wider each
     way (`lnddraw64.c` `ld_nodes`, `lnd_c64.s` `ld_ring`, checked by
-    `tools/lndcheck.py`). A character has one colour of its own, so a
-    black box cannot hold a coloured dot: the box is the darkest level
-    if the dot, in its element's colour, is 3 steps brighter (`luma`,
-    0 black .. 8 white) and that level is no lighter than red; else
-    the box is black (the character's own colour) and the dot the
-    brightest level. The 7 light world types (selenic, lanthanide,
-    purple, fluorescent, xenolithic, magnetic, telluric) have black
-    boxes only. Two nodes in a character keep their plain dots.
+    `tools/lndcheck.py`). A character has one colour of its own (the
+    dot's, its element's), so the box is one of the ground's levels:
+    the one whose colour is furthest in brightness (`luma`, 0 black ..
+    8 white) from both the dot and the ground under the node (the
+    least of the two the most; `ld_box`, 27 bytes made by `ld_begin`).
+    Two nodes in a character keep their plain dots.
+  - **One palette for the elements (2027-01-01, the user):** the cargo
+    menu, ORBIT's scan and the lander's dots use `text64.h`
+    `ELEMENT_COLORS`: common blue, corrosive red, base metal white,
+    noble gas cyan, rare earth green, precious and radioactive yellow,
+    exotic purple. A multicolour character's own colour is one of the
+    first 8, so UQM's orange (radioactive) and the menus' light blue,
+    light grey and light red had no match on the surface; 7 colours
+    show on black boxes and ground, so two categories share one.
   - **Its files packed (later, for disk room):** `lndtopo` and
     `lndspr` are lzb-packed by `tools/toppack.py` (27 blocks). Each
     loads to end at $FE00 and is unpacked in place after its load by

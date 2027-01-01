@@ -9,6 +9,7 @@
 #define PLAN64_TOPO                 /* (the topo overlay's, too) */
 #endif
 #include "lnddraw64.h"
+#include "elemcol64.h"
 #include "data/lander64.h"
 
 #ifdef __CC65__
@@ -19,13 +20,13 @@
 ph_u8 ld_map[LD_ROWS * LD_COLS];
 #endif
 ph_u8 ld_col[3];
-/* the nodes' boxes (ld_begin, ld_nodes): the darkest level's pattern, the
- * brightest's; the least brightness of a dot kept in its colour in a
- * box of the darkest (9: none, a light world) */
-static ph_u8 ld_dpat, ld_bpat, ld_keep;
+/* the nodes' boxes (ld_begin, ld_nodes): by the dot's colour (the
+ * categories', then the energy's) and the ground's level at the node,
+ * the level whose colour is furthest in brightness from both (the least
+ * of the two the most), as its pattern */
+static ph_u8 ld_box[9 * 3];
 /* (game/lnd_c64.s ld_ring's) the dot's size, the box's pattern, the
- * dot's: "11" in a box of the darkest level; the brightest's in a box of
- * "11", black */
+ * dot's ("11": its element's colour, the colour RAM's) */
 #ifdef __CC65__
 extern ph_u8 ld_rsz, ld_rpat, ld_rdot;
 void __fastcall__ ld_ring (ph_u8 *p);
@@ -45,10 +46,9 @@ static ph_u8 ld_ground[LD_NODE_N];
 #pragma bss-name (pop)
 #endif
 
-/* the categories' colours (ORBIT's scan, game/orbr64.c, in the colour
- * RAM's eight): light blue, orange, light grey, cyan, purple, yellow,
- * light green, light red */
-const ph_u8 ld_cat_col[8] = { 6, 2, 1, 3, 4, 7, 5, 2 };
+/* the categories' colours (elemcol64.h: the cargo menu's, ORBIT's scan's),
+ * then the energy's */
+const ph_u8 ld_cat_col[9] = { ELEMENT_COLOR_LIST, LD_ENERGY_COL };
 
 /* a cell's elevation (-128..127) to its level (the C64's ld_row:
  * game/lnd_c64.s) */
@@ -93,24 +93,35 @@ ld_begin (ph_i16 base)
     ld_col[0] = t[2];
     ld_col[1] = t[3];
     ld_col[2] = t[4];
-    /* the darkest level (d) and the brightest (b) by the colours'
-     * brightness (0 black .. 8 white) */
+    /* the nodes' boxes (the colours' brightness, 0 black .. 8 white) */
     {
-        ph_u8 d = 0, b = 0, l;
+        ph_u8 k, g, l, c, s, best, *o = ld_box;
+        ph_s8 e;
 
-        for (l = 1; l < 3; ++l)
+        for (k = 0; k < 9; ++k)
         {
-            if (luma[t[2 + l]] < luma[t[2 + d]])
-                d = l;
-            if (luma[t[2 + l]] > luma[t[2 + b]])
-                b = l;
+            c = luma[ld_cat_col[k]];
+            for (g = 0; g < 3; ++g, ++o)
+            {
+                best = 0;
+                for (l = 0; l < 3; ++l)
+                {
+                    e = (ph_s8) (luma[t[2 + l]] - c);
+                    s = (ph_u8) (e < 0 ? -e : e);
+                    e = (ph_s8) (luma[t[2 + l]] - luma[t[2 + g]]);
+                    if (e < 0)
+                        e = (ph_s8) -e;
+                    if ((ph_u8) e < s)
+                        s = (ph_u8) e;
+                    if (s > best || !l)
+                    {
+                        best = s;
+                        *o = (ph_u8) (l * 0x55);
+                    }
+                }
+            }
         }
-        ld_dpat = (ph_u8) (d * 0x55);
-        ld_bpat = (ph_u8) (b * 0x55);
-        /* a dot kept in its colour 3 steps brighter than the box; a
-         * light world (its darkest no darker than red): none */
-        l = luma[t[2 + d]];
-        ld_keep = (ph_u8) (l > 2 ? 9 : l + 3);
+        ld_rdot = 0xFF;
     }
 }
 #ifdef LND_START_SEGS
@@ -237,17 +248,14 @@ ld_nodes (ph_u8 *set)
             continue;
         m = ld_map + (ph_u16) (n->y >> 1) * LD_COLS + (n->x >> 1);
         ch = *m;
-        c = scan == MINERAL_SCAN
-                ? ld_cat_col[plan_elem_cat[n->type] & 7] : LD_ENERGY_COL;
-        if (luma[c] < ld_keep)
-            c = 0;                  /* (too dark on its box: black) */
+        c = (ph_u8) (scan == MINERAL_SCAN ? plan_elem_cat[n->type] & 7 : 8);
         j = (ph_u8) (scan == MINERAL_SCAN ? (n->size > 2 ? 2 : n->size) : 1);
         if (ch < LD_NODE)
         {
             /* a new character: the ground's, then the dot in its middle
              * (at most a cell's half from its place) in a box a pixel
-             * wider each way: of the darkest level, or black with the
-             * dot the brightest level: seen on any ground */
+             * wider each way: the level that stands out most from both
+             * the dot and the ground under it (ld_box) */
             if (ld_n_ch == LD_NODE_N)
                 continue;           /* (none left: not drawn) */
             ld_ground[ld_n_ch] = ch;
@@ -256,19 +264,14 @@ ld_nodes (ph_u8 *set)
             memcpy (m, set + (ph_u16) ch * 8, 8);
             ch = (ph_u8) (LD_NODE + ld_n_ch++);
             ld_rsz = j;
-            ld_rpat = ld_dpat;
-            ld_rdot = 0xFF;
-            if (!c)
-            {
-                ld_rpat = 0xFF;
-                ld_rdot = ld_bpat;
-            }
+            ld_rpat = ld_box[c * 3 + ld_level ((ph_i16) (n->x << 2),
+                    (ph_i16) (n->y << 2))];
             ld_ring (m);
         }
         else                        /* (another's: its dot in its cell) */
             dot (set + (ph_u16) ch * 8, (ph_u8) (n->x & 1),
                     (ph_u8) (n->y & 1), j);
-        ld_ncol[ch - LD_NODE] = c;
+        ld_ncol[ch - LD_NODE] = ld_cat_col[c];
         ld_node_ch[k] = ch;
     }
 }

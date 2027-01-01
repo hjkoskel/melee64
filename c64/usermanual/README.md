@@ -350,9 +350,11 @@ at most).
 | RETURN | take off, back to orbit |
 
 - **Minerals:** drive over a mineral deposit to pick it up. Each
-  deposit is a dot in a small dark box: the dot shows the element's
-  colour, or on light ground (and where the colour would not show) a
-  bright dot in a black box.
+  deposit is a dot in its element's colour, in a small box of the
+  ground colour that stands out most. The colours are the cargo
+  menu's: common blue, corrosive red, base metal white, noble gas
+  cyan, rare earth green, precious and radioactive yellow, exotic
+  purple.
 - **Life forms:** stun one first, then drive over it.
 - **Energy finds:** drive over them too.
 - **Dangers:** the world's quakes, lightning, hot spots and some life

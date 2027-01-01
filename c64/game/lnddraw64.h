@@ -77,8 +77,8 @@ ph_u8 ld_take (ph_u8 k);
 /* the ground's level (0..2) at a point (lander units) */
 ph_u8 ld_level (ph_i16 x, ph_i16 y);
 
-/* the elements' categories' colours (the deposits) and the energy's */
-extern const ph_u8 ld_cat_col[8];
+/* the elements' categories' colours (the deposits), then the energy's */
+extern const ph_u8 ld_cat_col[9];
 #define LD_ENERGY_COL 1
 
 #endif
