@@ -134,6 +134,8 @@ def main():
            "",
            "/* (SPHERE64_HROW: sph_hrow alone, game/orbtopo64.c's) */",
            "#if defined (SPHERE64_DATA) || defined (SPHERE64_HROW)"]
+    # (in order, the last the highest: game/orbtopo64.c's topo_h)
+    assert hrow == sorted(hrow), "sph_hrow out of order"
     out += carr("sph_hrow", hrow)
     out += ["#else", "extern const ph_u8 sph_hrow[%d];" % SY, "#endif", "",
             "#ifdef SPHERE64_DATA"]

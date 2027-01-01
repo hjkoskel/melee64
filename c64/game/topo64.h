@@ -88,6 +88,9 @@ extern ph_u16 topo_spans_used;
  * its caller's) */
 extern const ph_u16 *topo_t;
 extern ph_s8 *topo_row;
+/* (... and the map's rows it makes: up to the last half row the caller
+ * keeps; nothing after that row changes the rows before) */
+extern ph_u8 topo_h;
 #endif
 
 #define TOPO_HW (MAP_WIDTH / 2)             /* 121 cells a row        */

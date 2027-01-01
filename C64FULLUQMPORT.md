@@ -635,8 +635,8 @@ all the events (5 KB) only for the debug keys' days; it needs no room.
   buffers are all at $C400 and up): `orbtopo`'s variables (655 bytes)
   could go there and leave the overlay 779 bytes of code room (124
   now), as could the sorted fault groups' tables (about 1 KB) that
-  would speed the half map's faults (48% of it). Not done: nothing
-  needs it yet.
+  would speed the half map's faults (48% of it). Tried the same day:
+  not worth it as it stands (§11, "ORBIT's turning planet").
 - **The disk:** the race code and the solar systems' generator overlays
   (`ssfl*`, `ssgen*`) still pack to 57% (about 75 and 25 blocks); the
   text, the portraits and the programs are packed already.
@@ -2604,6 +2604,28 @@ entered and left):**
     (its check world, type 16, fewer craters: 7.66 s). `make
     vice-orbit` and `vice-lander-all` (50 worlds) match the host. The
     overlay's BSS ends at $FF7D.
+  - **The craters in assembler, the rows after the last kept
+    (2027-01-01, exact):** `topo_c64.s` `topo_craters_init` makes the
+    craters' sizes, places and first-row list (LANDER's map and the half
+    map alike; a radius not walked before goes to the C's `topo_walk`),
+    which replaces `topo_mod8`; the trip world's craters 420k → 245k
+    cycles (most of the rest is `crater_walk`, in C, once a radius).
+    The half map stops after the last half row the sphere shows
+    (`sph_hrow`'s last, 35: the map's row 70; `topo_h`): a row's work
+    changes no row before it, and the seed is put back after. `orb_topo`
+    4.52M → 4.18M cycles; LANDER's check world (type 16, fewer craters)
+    7.66 → 7.55 s. Both overlays are smaller (`orbtopo` 6,503 bytes,
+    21 blocks; `lndtopo` 6,379, 14 blocks). `make vice-orbit` (the host
+    makes all 75 rows) and `vice-lander-all` match.
+  - **Tried, not kept: LANDER's sorted fault groups in the half map,
+    in ORBIT's free main RAM** (the groups' loops, 1,606 bytes, a
+    second part of `orbtopo` at $A940, above `orbit_t`'s BSS). Exact,
+    and the faults' rows went 58k → 48.5k cycles each, but sorting the
+    faults (swaps of 10 fields) took about 135k and `orbtopo` grew 3
+    blocks (about 150k cycles more to load): 0.07 s in all. It would pay
+    with the 8 loops made at the start from one (the file no bigger) and
+    an out-of-place sort (the faults' 2.5 KB in main RAM, with `orbit_t`
+    taking its events as `gevo` too).
   - **Where the time goes now** (the trip disk, back from the lander,
     14.9 s to the report): the switch 5.3 s, the system's generator
     1.1 s, the set-up 0.6 s, `orbtopo`'s load 1.1 s, the half map

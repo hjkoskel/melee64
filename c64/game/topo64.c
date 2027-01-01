@@ -37,13 +37,11 @@ void topo_faults_double (void);
 void topo_compact (void);
 extern ph_u8 topo_cr_skip;
 #endif
-/* v % d by subtraction (the craters' sizes and places: v / d is small;
- * cc65's modulo a 16-bit division) */
-ph_u8 __fastcall__ topo_mod8 (ph_u8 v, ph_u8 d);
-#define MOD8(v, d) topo_mod8 ((ph_u8) (v), (ph_u8) (d))
+/* the craters' sizes, places and list (generate's loop; topo_walk
+ * below for a radius not walked before): 1 if one was left out */
+ph_u8 __fastcall__ topo_craters_init (ph_u8 n);
 #else
 #define SHARED static
-#define MOD8(v, d) ((ph_u8) ((ph_u8) (v) % (ph_u8) (d)))
 #endif
 
 #define W MAP_WIDTH
@@ -86,6 +84,7 @@ SHARED ph_u8 *topo_spans;
 SHARED ph_s8 *topo_row;
 #ifdef TOPO_HALF_ONLY
 const ph_u16 *topo_t;
+ph_u8 topo_h;
 #endif
 SHARED ph_u16 topo_nf;
 SHARED ph_u8 topo_depth;
@@ -436,22 +435,24 @@ validate_row (void)
 /* --- GeneratePlanetSurface ------------------------------------------ */
 
 /* a crater's size (GeneratePlanetSurface) */
+#ifndef TOPO_ASM
 static ph_u8
 crater_size (ph_u16 w)
 {
     switch (HIBYTE (w) & 31)
     {
         case 0:
-            return (ph_u8) (MOD8 (LOBYTE (w), H >> 2) + (H >> 2));
+            return (ph_u8) (LOBYTE (w) % (H >> 2) + (H >> 2));
         case 1:
         case 2:
         case 3:
         case 4:
-            return (ph_u8) (MOD8 (LOBYTE (w), H >> 3) + (H >> 3));
+            return (ph_u8) (LOBYTE (w) % (H >> 3) + (H >> 3));
         default:
             return (ph_u8) (LOBYTE (w) % (H >> 4) + 4);
     }
 }
+#endif
 
 #define NONE 0xFF
 
@@ -459,7 +460,24 @@ crater_size (ph_u16 w)
  * walked once (its spans depend on it alone).  The same map: the spans
  * were walked for each crater, and no world of the game filled
  * TOPO_SPANS (make topo-check), so none was left out */
-static ph_u16 walked[(H >> 2) + 1];
+SHARED ph_u16 topo_walked[(H >> 2) + 1];
+#define walked topo_walked
+
+#ifdef TOPO_ASM
+SHARED ph_u16 topo_at;              /* the spans' next place          */
+
+/* a radius not walked before (topo_c64.s topo_craters_init): its spans
+ * at topo_at; 1 if they do not fit (the crater left out) */
+ph_u8 __fastcall__
+topo_walk (crater *c)
+{
+    if (crater_walk (c, topo_at))
+        return 1;
+    walked[c->half] = (ph_u16) (topo_at + 1);
+    topo_at = (ph_u16) (topo_at + ((c->half + 1) << 1));
+    return 0;
+}
+#endif
 
 /* TFB_SeedRandom (game/sysgen64.c's: the LANDER program's overlay has
  * no generator to take it from) */
@@ -557,15 +575,17 @@ generate (ph_u32 seed, ph_u8 type, void *work_a, void *work_b,
 #endif
     ph_u8 algo = (ph_u8) t[4];
     ph_u32 old_seed;
-    ph_u16 lo, at;
-    ph_u8 i, y, cw, cx, cy;
+    ph_u16 at;
+    ph_u8 y;
     ph_u8 bad = 0;
 #ifndef TOPO_ASM
+    ph_u16 lo;
+    ph_u8 i, cw, cx, cy;
     ph_u8 top, k, dist;
     ph_s8 rim;
     const ph_u8 *sp;
-#endif
     crater *c;
+#endif
 
     topo_flt = (fault *) work_a;
 #ifdef TOPO_HALF_ONLY
@@ -606,15 +626,20 @@ generate (ph_u32 seed, ph_u8 type, void *work_a, void *work_b,
     /* the craters (each its two random numbers), listed by first row */
     memset (topo_first, NONE, sizeof topo_first);
     n_craters = (ph_u8) t[2];
-    at = 0;
     memset (walked, 0, sizeof walked);
+#ifdef TOPO_ASM
+    topo_at = 0;
+    bad = topo_craters_init (n_craters);
+    at = topo_at;
+#else
+    at = 0;
     for (i = 0, c = topo_crt; i < n_craters; ++i, ++c)
     {
         lo = LOWORD (TFB_Random ());
         cw = crater_size (lo);
         lo = LOWORD (TFB_Random ());
-        cx = MOD8 (HIBYTE (lo), W - cw);
-        cy = MOD8 (LOBYTE (lo), H - cw);
+        cx = (ph_u8) (HIBYTE (lo) % (W - cw));
+        cy = (ph_u8) (LOBYTE (lo) % (H - cw));
         c->half = (ph_u8) (cw >> 1);
         c->a = (ph_u8) (cx + c->half);
         c->b = (ph_u8) (cy + c->half);
@@ -634,6 +659,7 @@ generate (ph_u32 seed, ph_u8 type, void *work_a, void *work_b,
         c->next = topo_first[cy];
         topo_first[cy] = i;
     }
+#endif
     topo_spans_used = at;
 
 #ifndef TOPO_ASM
@@ -641,7 +667,11 @@ generate (ph_u32 seed, ph_u8 type, void *work_a, void *work_b,
 #endif
     topo_dith_i = 0;
     topo_nact = 0;
+#ifdef TOPO_HALF_ONLY
+    for (y = 0; y < topo_h; ++y)
+#else
     for (y = 0; y < H; ++y)
+#endif
     {
         if (topo_nf)
         {

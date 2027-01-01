@@ -135,6 +135,11 @@ orb_topo_main (void)
 #ifdef __CC65__
     topo_t = s->topo;
     topo_row = orb_row;
+    /* the rows up to the last half row the sphere shows (sph_hrow, in
+     * order: tools/mksphere.py): a map row's work changes no row before
+     * it (the row's cells go to take alone; ValidateMap and the dither's
+     * random numbers run forward), and the seed is put back after */
+    topo_h = (ph_u8) (sph_hrow[SPH_SY - 1] * 2 + 1);
 #endif
     s->ok = (ph_u8) !topo_half (s->seed, t, WORK_A, WORK_B, take);
 #ifdef __CC65__

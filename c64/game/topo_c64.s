@@ -24,9 +24,12 @@
 ;      4 cells, its bytes from the lowest).
 ;  void topo_validate_row (void): ValidateMap's row (topo_last: the cell
 ;      before).
-;  ph_u8 __fastcall__ topo_mod8 (ph_u8 v, ph_u8 d): v % d (d > 0), by
-;      subtraction (topo64.c's craters: their sizes' v / d up to 28, their
-;      places' up to 6; cc65's % is a 16-bit division).
+;  ph_u8 __fastcall__ topo_craters_init (ph_u8 n): generate's craters
+;      (each its two TFB_Randoms: its size, its place), topo_crt's n
+;      records, listed by first row (topo_first, NONE already); a radius
+;      walked once (topo_walked, topo_at; topo64.c topo_walk for a new
+;      one).  1 if one was left out (its half $FF, not listed).  The
+;      modulos by subtraction (v / d up to 28).
 ;  void __fastcall__ topo_craters_row (ph_u8 y): MakeCrater's spans of
 ;      row y: the craters starting there join topo_act, each one's span
 ;      (topo_spans, its distance from the centre's row) rim, inner, rim,
@@ -46,7 +49,7 @@
 ;  (RAND_FAST) uses ptr1 .. tmp3 too (the callers keep nothing there).
 ;
         .importzp ptr1, ptr2, ptr3, ptr4, tmp1, tmp2, tmp3, tmp4, sreg, sp
-        .import incsp1
+        .import _topo_walked, _topo_walk
         .import _topo_flt, _topo_row, _topo_nf, _topo_depth
         .import _topo_base0, _topo_last, _topo_acc
         .import _topo_dith_i, _topo_dith_r
@@ -54,7 +57,7 @@
         .import _TFB_Random
         .export _topo_asm_init, _topo_faults_init, _topo_faults_row
         .export _topo_dither_row
-        .export _topo_validate_row, _topo_craters_row, _topo_mod8
+        .export _topo_validate_row, _topo_craters_row, _topo_craters_init
 .ifdef TOPO_HALF
         .export _topo_faults_double, _topo_compact, _topo_cr_skip
 .endif
@@ -1532,15 +1535,143 @@ pf_end:
 pf_code: .res 1 + nsites * 3 + NFLD + 1
 .endif
 
-; ph_u8 __fastcall__ topo_mod8 (ph_u8 v, ph_u8 d): v % d by subtraction
+; --- the craters' sizes and places -----------------------------------------
+
+; (generate's loop: crater_size, its place; topo64.c)
+        .bss
+cn:     .res 1                      ; the craters
+cw:     .res 1                      ; ... this one's size
+cpx_:   .res 1                      ; ... its place
+cpy_:   .res 1
+chf:    .res 1                      ; ... its half size
+cbad:   .res 1                      ; 1: one left out
+crp:    .res 2                      ; its record
+
         .code
-_topo_mod8:
-        sta tmp1
-        ldy #0
-        lda (sp),y
-@m:     cmp tmp1
-        bcc @d
-        sbc tmp1                    ; (C set: v >= d, and after)
-        bcs @m
-@d:     ldx #0
-        jmp incsp1
+_topo_craters_init:
+        sta cn
+        lda #0
+        sta ci
+        sta cbad
+        lda _topo_crt
+        sta crp
+        lda _topo_crt + 1
+        sta crp + 1
+ci_next:
+        lda ci
+        cmp cn
+        bne :+
+        lda cbad
+        ldx #0
+        rts
+:       jsr _TFB_Random             ; crater_size (its low word)
+        sta q0
+        txa
+        and #31
+        beq cs_q                    ; 0: % (H >> 2) + (H >> 2)
+        cmp #5
+        bcc cs_e                    ; 1 .. 4: % (H >> 3) + (H >> 3)
+        lda q0                      ; else % (H >> 4) + 4
+        and #(H >> 4) - 1
+        clc
+        adc #4
+        bne cs_d                    ; (always)
+cs_q:   ldx #H >> 2
+        bne :+
+cs_e:   ldx #H >> 3
+:       stx q1
+        lda q0
+        jsr mod8
+        clc
+        adc q1
+cs_d:   sta cw
+        lsr a
+        sta chf
+        jsr _TFB_Random             ; its place (its low word)
+        sta q0
+        lda #W                      ; x: the high byte % (W - size)
+        sec
+        sbc cw
+        sta q1
+        txa
+        jsr mod8
+        sta cpx_
+        lda #H                      ; y: the low byte % (H - size)
+        sec
+        sbc cw
+        sta q1
+        lda q0
+        jsr mod8
+        sta cpy_
+        jsr ci_rec
+        ldy #CHALF
+        lda chf
+        sta (ptr1),y
+        clc                         ; its centre
+        lda cpx_
+        adc chf
+        ldy #CA
+        sta (ptr1),y
+        clc
+        lda cpy_
+        adc chf
+        ldy #CB
+        sta (ptr1),y
+        lda chf                     ; its radius walked before: its spans
+        asl a
+        tax
+        lda _topo_walked,x
+        ora _topo_walked + 1,x
+        beq ci_walk
+        sec
+        lda _topo_walked,x
+        sbc #1
+        ldy #CSPAN
+        sta (ptr1),y
+        lda _topo_walked + 1,x
+        sbc #0
+        iny
+        sta (ptr1),y
+        jmp ci_list
+ci_walk:
+        lda ptr1                    ; (topo_walk: the C's)
+        ldx ptr1 + 1
+        jsr _topo_walk
+        tax
+        jsr ci_rec
+        txa
+        beq ci_list
+        sta cbad                    ; (1) left out: not listed
+        lda #$FF
+        ldy #CHALF
+        sta (ptr1),y
+        bne ci_on                   ; (always)
+ci_list:
+        ldx cpy_                    ; listed by its first row
+        lda _topo_first,x
+        ldy #CNEXT
+        sta (ptr1),y
+        lda ci
+        sta _topo_first,x
+ci_on:  inc ci
+        clc
+        lda crp
+        adc #6                      ; (topo64.c's crater: 6 bytes)
+        sta crp
+        bcc :+
+        inc crp + 1
+:       jmp ci_next
+
+; ptr1 = the record (TFB_Random, topo_walk use ptr1)
+ci_rec: lda crp
+        sta ptr1
+        lda crp + 1
+        sta ptr1 + 1
+        rts
+
+; A % q1 (q1 > 0) by subtraction
+mod8:   cmp q1
+        bcc :+
+        sbc q1                      ; (C set: A >= q1, and after)
+        bcs mod8
+:       rts
