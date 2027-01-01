@@ -26,7 +26,11 @@ tools/lnd_host.s's binary:
     explosion or gone, whose box meets the lander's) on random element
     lists and boxes (values in -64..63), with bm_dx, bm_dy;
   mm_rows: lander64.c masks_meet's loop (a pixel in both masks, b's
-    shifted by dx, dy) on random masks, every dx -23..23, dy -20..20.
+    shifted by dx, dy) on random masks, every dx -23..23, dy -20..20;
+  ld_ring: lnddraw64.c's (a node's character: a box of ld_rpat's
+    pixels, ld_rdot's dot in its middle) on random characters, every
+    size, the boxes of each level with "11" dots and the "11" boxes
+    with each level's dots.
 
 usage: tools/lndcheck.py lnd_host.bin lnd_host.lbl
 """
@@ -39,8 +43,8 @@ import m6502    # noqa: E402
 
 BASE = 0x1000                           # tools/lnd_host.cfg's
 (LD_COPY, REL_X, BM_SET, BM_MEETS, RAND_MOD, AT, AT_INIT, BM_NEAR,
- NODE_SCAN, OBJ_STEP, SPRITES, LC_SCAN, MM_ROWS) = (BASE + 8 * i
-                                                   for i in range(13))  # lnd_host.s's
+ NODE_SCAN, OBJ_STEP, SPRITES, LC_SCAN, MM_ROWS, LD_RING) = (
+    BASE + 8 * i for i in range(14))   # lnd_host.s's
 MAP, LND, LND_WORLD, POOL = 0x4000, 0x5800, 0x5A00, 0x6000  # its places
 LND_X = 2                               # offsetof (lnd_state, x)
 L_GONE = 75                             # offsetof (lnd_state, node_gone)
@@ -617,12 +621,53 @@ def mm_rows(h, lab):
     return bad
 
 
+RING_AT = 0x7F00
+
+
+def ring_model(ch, size, pat, dot):
+    """lnddraw64.c ld_ring's (the host's C)"""
+    p = bytearray(ch)
+    b = 0xFF if size else 0xFC
+    y0, y1 = (1 if size else 2), (6 if size == 2 else 5)
+    for y in range(y0, y1 + 1):
+        p[y] = (p[y] & ~b & 0xFF) | (pat & b)
+    b = 0x3C if size else 0x30
+    for y in range(y0 + 1, y1):
+        p[y] = (p[y] & ~b & 0xFF) | (dot & b)
+    return bytes(p)
+
+
+def ld_ring(h, lab):
+    rnd = random.Random(88)
+    bad = n = 0
+    for size in range(3):
+        for pat, dot in ((0x00, 0xFF), (0x55, 0xFF), (0xAA, 0xFF),
+                         (0xFF, 0x00), (0xFF, 0x55), (0xFF, 0xAA)):
+            for _ in range(50):
+                ch = bytes(rnd.getrandbits(8) for _ in range(8))
+                h.mem[RING_AT - 1] = h.mem[RING_AT + 8] = 0xA5
+                h.mem[RING_AT:RING_AT + 8] = ch
+                h.mem[lab["_ld_rsz"]] = size
+                h.mem[lab["_ld_rpat"]] = pat
+                h.mem[lab["_ld_rdot"]] = dot
+                h.call(LD_RING, RING_AT & 0xFF, RING_AT >> 8)
+                n += 1
+                if (bytes(h.mem[RING_AT:RING_AT + 8])
+                        != ring_model(ch, size, pat, dot)
+                        or h.mem[RING_AT - 1] != 0xA5
+                        or h.mem[RING_AT + 8] != 0xA5):
+                    bad += 1
+    print("lndcheck: ld_ring: %d characters, %d different" % (n, bad))
+    return bad
+
+
 def main():
     h = Host(open(sys.argv[1], "rb").read())
     lab = labels(sys.argv[2])
     bad = (ld_copy(h, lab) + rel_x(h) + boxes(h, lab) + near(h, lab)
            + node_scan(h, lab) + obj_step(h) + rand_mod(h) + at(h)
-           + sprites(h, lab) + lc_scan(h, lab) + mm_rows(h, lab))
+           + sprites(h, lab) + lc_scan(h, lab) + mm_rows(h, lab)
+           + ld_ring(h, lab))
     sys.exit(1 if bad else 0)
 
 

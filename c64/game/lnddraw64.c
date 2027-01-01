@@ -19,6 +19,19 @@
 ph_u8 ld_map[LD_ROWS * LD_COLS];
 #endif
 ph_u8 ld_col[3];
+/* the nodes' boxes (ld_begin, ld_nodes): the darkest level's pattern, the
+ * brightest's; the least brightness of a dot kept in its colour in a
+ * box of the darkest (9: none, a light world) */
+static ph_u8 ld_dpat, ld_bpat, ld_keep;
+/* (game/lnd_c64.s ld_ring's) the dot's size, the box's pattern, the
+ * dot's: "11" in a box of the darkest level; the brightest's in a box of
+ * "11", black */
+#ifdef __CC65__
+extern ph_u8 ld_rsz, ld_rpat, ld_rdot;
+void __fastcall__ ld_ring (ph_u8 *p);
+#else
+static ph_u8 ld_rsz, ld_rpat, ld_rdot;
+#endif
 /* (the nodes': ld_nodes's, after the start) */
 #if defined (__CC65__) && defined (PRG_LANDER)
 #pragma bss-name (push, "LTOPBSS")  /* (prg.cfg LTOPRAM: after the start) */
@@ -48,6 +61,11 @@ extern ph_u8 ld_lev[256];
 static ph_u8 level[256];
 #endif
 
+/* the C64's colours' brightness (0 black .. 8 white) */
+static const ph_u8 luma[16] = {
+    0, 8, 2, 6, 3, 5, 1, 7, 3, 1, 5, 2, 4, 7, 4, 6
+};
+
 #if defined (__CC65__) && defined (PRG_LANDER)
 /* (the start's: ld_begin before the map is made, prg.cfg ENTCODE; ld_chars,
  * ld_nodes after the files are in, LNDLATE: game/main_lander.c) */
@@ -75,6 +93,25 @@ ld_begin (ph_i16 base)
     ld_col[0] = t[2];
     ld_col[1] = t[3];
     ld_col[2] = t[4];
+    /* the darkest level (d) and the brightest (b) by the colours'
+     * brightness (0 black .. 8 white) */
+    {
+        ph_u8 d = 0, b = 0, l;
+
+        for (l = 1; l < 3; ++l)
+        {
+            if (luma[t[2 + l]] < luma[t[2 + d]])
+                d = l;
+            if (luma[t[2 + l]] > luma[t[2 + b]])
+                b = l;
+        }
+        ld_dpat = (ph_u8) (d * 0x55);
+        ld_bpat = (ph_u8) (b * 0x55);
+        /* a dot kept in its colour 3 steps brighter than the box; a
+         * light world (its darkest no darker than red): none */
+        l = luma[t[2 + d]];
+        ld_keep = (ph_u8) (l > 2 ? 9 : l + 3);
+    }
 }
 #ifdef LND_START_SEGS
 #pragma code-name (pop)
@@ -166,11 +203,29 @@ dot (ph_u8 *p, ph_u8 qx, ph_u8 qy, ph_u8 size)
 #pragma code-name (push, "LNDLATE")
 #pragma rodata-name (push, "LNDLATERO")
 #endif
+#ifndef __CC65__
+/* (the C64's: game/lnd_c64.s, tools/lndcheck.py) a node's character p
+ * alone in it: a box of ld_rpat's pixels, its dot of ld_rdot's in the
+ * middle */
+static void
+ld_ring (ph_u8 *p)
+{
+    ph_u8 b = (ph_u8) (ld_rsz ? 0xFF : 0xFC), y;
+    ph_u8 y0 = (ph_u8) (ld_rsz ? 1 : 2), y1 = (ph_u8) (ld_rsz == 2 ? 6 : 5);
+
+    for (y = y0; y <= y1; ++y)
+        p[y] = (ph_u8) ((p[y] & (ph_u8) ~b) | (ld_rpat & b));
+    b = (ph_u8) (ld_rsz ? 0x3C : 0x30);
+    for (y = (ph_u8) (y0 + 1); y < y1; ++y)
+        p[y] = (ph_u8) ((p[y] & (ph_u8) ~b) | (ld_rdot & b));
+}
+#endif
+
 void
 ld_nodes (ph_u8 *set)
 {
     const lnd_node *n;
-    ph_u8 k, j, ch, scan;
+    ph_u8 k, j, ch, scan, c;
     ph_u8 *m;
 
     ld_n_ch = 0;
@@ -182,22 +237,38 @@ ld_nodes (ph_u8 *set)
             continue;
         m = ld_map + (ph_u16) (n->y >> 1) * LD_COLS + (n->x >> 1);
         ch = *m;
+        c = scan == MINERAL_SCAN
+                ? ld_cat_col[plan_elem_cat[n->type] & 7] : LD_ENERGY_COL;
+        if (luma[c] < ld_keep)
+            c = 0;                  /* (too dark on its box: black) */
+        j = (ph_u8) (scan == MINERAL_SCAN ? (n->size > 2 ? 2 : n->size) : 1);
         if (ch < LD_NODE)
         {
-            /* a new character: the ground's, then the dot */
+            /* a new character: the ground's, then the dot in its middle
+             * (at most a cell's half from its place) in a box a pixel
+             * wider each way: of the darkest level, or black with the
+             * dot the brightest level: seen on any ground */
             if (ld_n_ch == LD_NODE_N)
                 continue;           /* (none left: not drawn) */
-            j = ld_n_ch++;
-            ld_ground[j] = ch;
-            memcpy (set + (ph_u16) (LD_NODE + j) * 8, set + (ph_u16) ch * 8,
-                    8);
-            ch = (ph_u8) (LD_NODE + j);
-            *m = ch;
+            ld_ground[ld_n_ch] = ch;
+            *m = (ph_u8) (LD_NODE + ld_n_ch);
+            m = set + (ph_u16) (LD_NODE + ld_n_ch) * 8;
+            memcpy (m, set + (ph_u16) ch * 8, 8);
+            ch = (ph_u8) (LD_NODE + ld_n_ch++);
+            ld_rsz = j;
+            ld_rpat = ld_dpat;
+            ld_rdot = 0xFF;
+            if (!c)
+            {
+                ld_rpat = 0xFF;
+                ld_rdot = ld_bpat;
+            }
+            ld_ring (m);
         }
-        ld_ncol[ch - LD_NODE] = scan == MINERAL_SCAN
-                ? ld_cat_col[plan_elem_cat[n->type] & 7] : LD_ENERGY_COL;
-        dot (set + (ph_u16) ch * 8, (ph_u8) (n->x & 1), (ph_u8) (n->y & 1),
-                scan == MINERAL_SCAN ? (n->size > 2 ? 2 : n->size) : 1);
+        else                        /* (another's: its dot in its cell) */
+            dot (set + (ph_u16) ch * 8, (ph_u8) (n->x & 1),
+                    (ph_u8) (n->y & 1), j);
+        ld_ncol[ch - LD_NODE] = c;
         ld_node_ch[k] = ch;
     }
 }

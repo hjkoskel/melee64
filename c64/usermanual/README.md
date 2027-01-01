@@ -349,7 +349,10 @@ at most).
 | fire | shoot the stun gun (at life forms) |
 | RETURN | take off, back to orbit |
 
-- **Minerals:** drive over a mineral deposit to pick it up.
+- **Minerals:** drive over a mineral deposit to pick it up. Each
+  deposit is a dot in a small dark box: the dot shows the element's
+  colour, or on light ground (and where the colour would not show) a
+  bright dot in a black box.
 - **Life forms:** stun one first, then drive over it.
 - **Energy finds:** drive over them too.
 - **Dangers:** the world's quakes, lightning, hot spots and some life

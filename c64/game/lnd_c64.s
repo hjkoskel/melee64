@@ -444,6 +444,12 @@ _lnd_at:
         ; (the start's late part waits in the pool: main_lander.c)
         .import __LNDLATE_RUN__, __LNDLATERO_RUN__, __LNDLATERO_SIZE__
 .assert __LNDLATERO_RUN__ + __LNDLATERO_SIZE__ - __LNDLATE_RUN__ <= MAX_OBJ * OBJ_SIZE, lderror, "LNDLATE: over the pool"
+.ifdef SFX_HIGH
+        ; (the low RAM's: the effects' code after it, Makefile's
+        ; __SFX_RUN__; apart memory areas, so ld65 would not see it)
+        .import __LOWBSS_RUN__, __LOWBSS_SIZE__, __SFX_RUN__
+.assert __LOWBSS_RUN__ + __LOWBSS_SIZE__ <= __SFX_RUN__, lderror, "LOWBSS: over the effects' code"
+.endif
         ; (ENTRY's ENTCODE, ENTDATA before it: ld_begin, run before the
         ; map's overlay comes over them, from $E000: lndovl.cfg)
 .endif
@@ -1672,3 +1678,57 @@ rows_hi:
         .repeat ROWS, I
         .byte >(_ld_map + I * COLS)
         .endrepeat
+
+; void __fastcall__ ld_ring (ph_u8 *p): a node's character at p alone in
+; it (game/lnddraw64.c ld_nodes): a box of ld_rpat's pixels (a pattern
+; in all four: a level's, or "11"), pixels 0..3 (0..2 the smallest's),
+; its dot of ld_rdot's in the middle, pixels 1..2 (1), a row less each
+; way; ld_rsz the dot's size (0..2).  (In the main RAM: the start's late part, LNDLATE, is
+; full.)
+        .export _ld_ring, _ld_rsz, _ld_rpat, _ld_rdot
+        .bss
+_ld_rsz:  .res 1
+_ld_rpat: .res 1
+_ld_rdot: .res 1
+        .code
+_ld_ring:
+        sta ptr1
+        stx ptr1 + 1
+        ldx _ld_rsz
+        lda rg_b,x                  ; the box's pixels, theirs
+        and _ld_rpat
+        sta tmp2
+        lda rg_b,x
+        eor #$FF
+        sta tmp1
+        ldy rg_y,x
+:       lda (ptr1),y
+        and tmp1
+        ora tmp2
+        sta (ptr1),y
+        iny
+        tya
+        cmp rg_y1,x
+        bne :-
+        ldy rg_y,x                  ; the dot
+        iny
+        lda rg_d,x
+        and _ld_rdot
+        sta tmp2
+        lda rg_d,x
+        eor #$FF
+        sta tmp1
+:       lda (ptr1),y
+        and tmp1
+        ora tmp2
+        sta (ptr1),y
+        iny
+        tya
+        cmp rg_y1d,x
+        bne :-
+        rts
+rg_b:   .byte $FC, $FF, $FF         ; the box's pixels, size 0..2
+rg_y:   .byte 2, 1, 1               ; ... its rows
+rg_y1:  .byte 6, 6, 7
+rg_d:   .byte $30, $3C, $3C         ; the dot's pixels
+rg_y1d: .byte 5, 5, 6               ; ... its rows: rg_y + 1 .. here - 1
