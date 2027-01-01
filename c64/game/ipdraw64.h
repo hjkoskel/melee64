@@ -54,8 +54,9 @@ void ip_panel (ph_u8 planet);
 
 /* SS_PANEL (the game's SOLARSYS): the panel as UQM's status panel.
  * ip_panel draws its rows above PN_CY (the place, the captain, the
- * ship's name); the file spnl (game/sspanel64.c pn_draw) its picture
- * from row PN_CY on, kept by the view's redraws (bitmap64.c
+ * ship's name, the landers: ip_landers); the file spnl
+ * (game/sspanel64.c pn_draw) its picture from row PN_CY on, kept by
+ * the view's redraws (bitmap64.c
  * BM_KEEP_PANEL); ip_date the date in row PN_DATE when it changed (or
  * after ip_panel) */
 #define PN_CY   9
@@ -64,6 +65,10 @@ void ip_panel (ph_u8 planet);
                                      * margin) */
 #ifdef SS_PANEL
 void ip_date (void);
+/* the landers in the row above the picture (game/ssr_c64.s): each
+ * 3 x 3, 2 pixels apart, centred on a black strip, as sis.c
+ * DrawLanders */
+void ip_landers (void);
 #endif
 
 #endif

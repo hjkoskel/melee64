@@ -78,7 +78,8 @@ const ph_u8 *hr_sprmem;
 #define P_FUEL    6
 #define P_CREW    8                 /* the flagship's crew */
 #define P_ESC     9                 /* how many escorts */
-#define P_DATE    10
+#define P_LAND    10                /* how many landers (P_ESC + 1) */
+#define P_DATE    11
 #define P_AUTO    12
 #define P_MSG     14
 
@@ -153,6 +154,12 @@ static void text_at (ph_u8 col, ph_u8 row, const char *s, ph_u8 w,
     }
 }
 
+/* a whole row of the panel (its 10 columns): fewer bytes a call */
+static void line_at (ph_u8 row, const char *s, ph_u8 ink)
+{
+    text_at (P_COL, row, s, 10, ink);
+}
+
 /* v (< 10^n, n <= 5) as n digits at p (zero: with leading zeros, else
  * spaces), by subtraction (no divisions) */
 #ifndef __CC65__
@@ -222,7 +229,7 @@ static void draw_coord (ph_u8 row, char c, ph_i16 u)
     fmt_u (b + 3, (ph_u16) u, 4, 1);
     b[7] = b[6];
     b[6] = '.';
-    text_at (P_COL, row, b, 10, INK_TEXT);
+    line_at (row, b, INK_TEXT);
 }
 
 
@@ -332,7 +339,7 @@ static void draw_fuel (ph_u8 ink)
     memcpy (b, "     .00  ", 11);
     fmt_u (b, q, 5, 0);
     fmt_u (b + 6, r, 2, 1);
-    text_at (P_COL, P_FUEL + 1, b, 10, ink);
+    line_at (P_FUEL + 1, b, ink);
 }
 
 /* the fuel that changed (as draw_fuel would): down by less than its
@@ -365,7 +372,7 @@ static void draw_date (void)
     fmt_u (b, g_uqm.day_index, 2, 1);
     fmt_u (b + 3, g_uqm.month_index, 2, 1);
     fmt_u (b + 6, g_uqm.year_index, 4, 1);
-    text_at (P_COL, P_DATE, b, 10, INK_CREW);
+    line_at (P_DATE, b, INK_CREW);
 }
 
 #ifdef __CC65__
@@ -383,27 +390,32 @@ static void name_at (ph_u8 row, const char *s, ph_u8 ink)
     for (i = 0; i < 10 && (c = (ph_u8) s[i]) != 0; ++i)
         b[i] = (char) (c >= 0xC1 && c <= 0xDA ? c - 0x80 : c);
     b[i] = 0;
-    text_at (P_COL, row, b, 10, ink);
+    line_at (row, b, ink);
 }
 
 static void draw_panel (void)
 {
     char b[5];
+    ph_u8 i;
 
-    text_at (P_COL, P_TITLE, last_side >= 2 ? "QUASISPACE" : "HYPERSPACE",
-            10, INK_LABEL);
-    text_at (P_COL, P_CAPT, "CAPTAIN", 10, INK_CAPT);
+    line_at (P_TITLE, last_side >= 2 ? "QUASISPACE" : "HYPERSPACE",
+            INK_LABEL);
+    line_at (P_CAPT, "CAPTAIN", INK_CAPT);
     name_at (P_CAPT + 1, g_uqm.captain_name, INK_TEXT);
     name_at (P_CAPT + 2, g_uqm.ship_name, INK_LABEL);
-    text_at (P_COL, P_FUEL, "FUEL", 10, INK_LABEL);
-    /* the crew and the escorts: as they are until a switch (an
-     * encounter's battle, the starbase) */
+    line_at (P_FUEL, "FUEL", INK_LABEL);
+    /* the crew, the escorts and the landers: as they are until a switch
+     * (an encounter's battle, the starbase) */
     text_at (P_COL, P_CREW, "CREW", 5, INK_CREW);
     text_at (P_COL + 5, P_CREW, fmt_u (b, g_uqm.crew_enlisted, 5, 0), 5,
             INK_TEXT);
-    text_at (P_COL, P_ESC, "ESCORTS", 7, INK_LABEL);
-    text_at (P_COL + 7, P_ESC, fmt_u (b, g_uqm.n_escorts, 3, 0), 3,
-            INK_TEXT);
+    for (i = 0; i < 2; ++i)         /* the escorts', the landers' rows */
+    {
+        text_at (P_COL, P_ESC + i, "ESCORTSLANDERS" + (i ? 7 : 0), 7,
+                INK_LABEL);
+        text_at (P_COL + 7, P_ESC + i, fmt_u (b, i ? g_uqm.landers
+                : g_uqm.n_escorts, 3, 0), 3, INK_TEXT);
+    }
     draw_coords ();
     draw_fuel (INK_TEXT);
     draw_date ();
@@ -418,9 +430,9 @@ static void draw_panel (void)
 void hr_message (const char *l1, const char *l2, const char *l3)
 {
     static const char none[] = "";
-    text_at (P_COL, P_MSG, l1 ? l1 : none, 10, INK_TEXT);
-    text_at (P_COL, P_MSG + 1, l2 ? l2 : none, 10, INK_TEXT);
-    text_at (P_COL, P_MSG + 2, l3 ? l3 : none, 10, INK_TEXT);
+    line_at (P_MSG, l1 ? l1 : none, INK_TEXT);
+    line_at (P_MSG + 1, l2 ? l2 : none, INK_TEXT);
+    line_at (P_MSG + 2, l3 ? l3 : none, INK_TEXT);
 }
 #ifdef __CC65__
 #pragma code-name (pop)
@@ -1102,7 +1114,7 @@ void hr_frame (ph_u8 events)
     if (autop != last_auto)
     {
         last_auto = autop;
-        text_at (P_COL, P_AUTO, autop ? "AUTOPILOT" : "", 10, INK_AUTO);
+        line_at (P_AUTO, autop ? "AUTOPILOT" : "", INK_AUTO);
     }
 
     PROF_LAP (6);

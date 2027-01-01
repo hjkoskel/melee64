@@ -193,6 +193,10 @@ TABLE = {
     "UG_ESCRACE": "offsetof (uqm_game, escort_race)",
     "UG_FUEL": "offsetof (uqm_game, fuel)",
     "UG_CREW": "offsetof (uqm_game, crew_enlisted)",
+    "UG_LANDERS": "offsetof (uqm_game, landers)",
+    "ssr_c64.s:MAX_LANDERS": "MAX_LANDERS",
+    "ssr_c64.s:PN_CY": "PN_CY", "ssr_c64.s:PN_X": "PN_X",
+    "ssr_c64.s:C_LAND": "C_WHITE << 4 | C_BLACK",
     "sspanel_c64.s:N_DRIVE": "NUM_DRIVE_SLOTS",
     "sspanel_c64.s:N_JET": "NUM_JET_SLOTS",
     "sspanel_c64.s:N_MODULE": "NUM_MODULE_SLOTS",
@@ -325,6 +329,7 @@ HEADERS = """#include <stddef.h>
 #include "game/ipdraw64.h"
 #include "game/ss64.h"
 #include "game/orbsph64.h"
+#include "game/sis64.h"
 #include "data/sphere64.h"
 """
 

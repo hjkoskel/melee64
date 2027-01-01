@@ -862,3 +862,82 @@ _ss_box:
 @yes:   lda #1
         ldx #0
         rts
+
+.ifdef PN_SIZE
+; void ip_landers (void): the landers (sis.c DrawLanders) in the panel's
+; row above its picture, on a black strip (UQM's 50 pixels: 48, cells
+; 33..38): each 3 x 3 (.#. ### ###), 2 pixels apart, centred in the
+; boxes (x 32: the first's left pixel 33 - 5 n / 2, n <= 10: 8..31)
+        .export _ip_landers
+        .importzp tmp4
+RES_GAME    = $B6E0                 ; game/res64.h g_uqm
+UG_LANDERS  = 2237                  ; offsetof (uqm_game, landers)
+MAX_LANDERS = 10                    ; game/sis64.h
+PN_CY       = 9                     ; game/ipdraw64.h
+PN_X        = 256
+LND_ROW     = $E000 + (PN_CY - 1) * 320 + PN_X + 3  ; its pixel row 3
+C_LAND      = $10                   ; C_WHITE << 4 | C_BLACK
+
+_ip_landers:
+        ldx #47                     ; the strip
+        lda #0
+:       sta LND_ROW - 3 + 8,x
+        dex
+        bpl :-
+        ldx #5
+        lda #C_LAND
+:       sta $C000 + (PN_CY - 1) * 40 + PN_X / 8 + 1,x
+        dex
+        bpl :-
+        lda RES_GAME + UG_LANDERS
+        beq @done
+        cmp #MAX_LANDERS + 1
+        bcc :+
+        lda #MAX_LANDERS
+:       sta tmp1                    ; the landers left
+        asl a
+        asl a
+        adc tmp1                    ; 5 n (no carry)
+        lsr a
+        eor #$FF
+        sec
+        adc #33
+        sta tmp2                    ; the column's x
+@land:  lda #0
+        jsr @col                    ; (rows 1, 2)
+        lda #1
+        jsr @col                    ; (rows 0..2)
+        lda #0
+        jsr @col
+        inc tmp2
+        inc tmp2
+        dec tmp1
+        bne @land
+@done:  rts
+
+; column tmp2 (then the next x): rows 1 and 2, row 0 too if A is not 0
+@col:   sta tmp3
+        lda tmp2
+        and #7
+        tay
+        lda tmp2
+        and #$F8
+        tax
+        lda lnd_bit,y
+        sta tmp4
+        ora LND_ROW + 1,x
+        sta LND_ROW + 1,x
+        lda tmp4
+        ora LND_ROW + 2,x
+        sta LND_ROW + 2,x
+        lda tmp3
+        beq :+
+        lda tmp4
+        ora LND_ROW,x
+        sta LND_ROW,x
+:       inc tmp2
+        rts
+
+lnd_bit:
+        .byte $80, $40, $20, $10, $08, $04, $02, $01
+.endif

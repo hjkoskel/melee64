@@ -174,8 +174,9 @@ Campaign battles need more than SuperMelee battles (§7.11):
   - *Side 6 "Story"*: intro, ending, credits, and Sa-Matra.
   - The game asks for a side only when a file is missing. Each side
     has an ID file, and the loader checks it before it loads anything.
-- **Two drives (device 8 and 9)** are supported. Any side may be in
-  either drive, which removes most disk swaps.
+- **Two drives (device 8 and 9):** planned once, dropped (2027-01-01,
+  the user: one drive only). The fast loader needs every other device
+  on the bus silent (below), so a second drive is not supported.
 - **Saved games** go to a save disk (or a side of the player's choice)
   as small SEQ/PRG files (§7.14). The game never writes to its own
   sides without asking first.
@@ -337,8 +338,7 @@ Campaign battles need more than SuperMelee battles (§7.11):
     more; `drive.bin`, the 1541's, unchanged).
   - **Two drives:** the ATN-clocked transfer needs every other device on
     the bus to ignore ATN, because a second drive pulls DATA in answer.
-    The second drive has to be silenced (its own small drive code)
-    before §4's two-drive play works. This is open.
+    Not supported: one drive only (the user, 2027-01-01).
 - **Later builds** (Phase 10, optional): the 1541 D64 sides above, and an
   EasyFlash cartridge image (1 MB). Both use the same file names through
   the loader.
@@ -836,6 +836,21 @@ reductions and how it is checked.
     the ship's names; FUEL; CREW (green), ESCORTS; the date (green);
     AUTOPILOT. FUEL stays yellow: red on the grey paper is unreadable
     in multicolour text.
+- **The landers (2027-01-01, the user's request):** how many landers
+  the flagship carries, as UQM's `DrawLanders` (`sis.c`).
+  - **SOLARSYS:** in row 8, between the ship's name and FUEL, where
+    UQM draws them: each UQM's 3 x 3 icon (`flagshipstatus` frame 1:
+    .#. ### ###), 2 pixels apart, centred, up to 10 (`MAX_LANDERS`), on
+    a black strip of cells 33..38 (UQM's 50 pixels: 48). `ip_panel`
+    calls `ip_landers` (`game/ssr_c64.s`, about 90 bytes; the same loop
+    in C took 282). Not in `spnl`: it grew a block there and the game
+    disk was full; SOLARSYS's packed file kept its 126 blocks
+    (SOLARSYS: 834 → 706 bytes free). `make vice-panel` checks the row
+    too, the landers set to 10 (`PN_LANDERS`; `PN_SHOT` a screenshot).
+  - **HYPER:** a line LANDERS n under ESCORTS, the date a row lower.
+    Its code under the KERNAL had no room: the panel's 10-column rows
+    go through one `line_at` (10 calls, the two constant arguments
+    once), HYPER 717 → 706 bytes free.
 
 ### 7.3 Hyperspace
 
@@ -3219,7 +3234,11 @@ game made on the host until the last step's jump).
   its way into the gate).
 - **Repeated:** 9 runs before the drive fix (2 stuck at the end's
   credits: the crash above); a disk asked for again now fails the run
-  (as a finding) and a wait that runs out shows the screen.
+  (as a finding) and a wait that runs out shows the screen. 2027-01-01
+  two more of the test's own flakes: Mercury's lander lost all its crew
+  between two of the crew's reads (now read after each 0.4 s on a
+  node), and "HYPER does not fly" from one PC sample in HYPER's code
+  under the KERNAL (now one of six samples).
 - Shots: `play_*.png` (the title, Sol, the landers, the Ilwrath battle,
   the starbase's menu, the ship's menu, hyperspace, the Sa-Matra, the
   end's title). `PLAY_UNTIL=starbase|mercury|moon|alliance|pluto|load`
@@ -3280,8 +3299,8 @@ loader and the main mode switches.
    player can override it.
    *Phase 0:* the boot chooses by "1541" at $E5C4, so 1541 clones with
    their own ROM get the KERNAL. A key to force the KERNAL is still
-   missing. Untested so far: real 1541s, 1571, and two drives on the bus
-   (§4).
+   missing. Untested so far: real 1541s, 1571. Two drives on the bus:
+   not supported (§4).
 5. **How often the mode switches.** A fight in hyperspace loads HYPER →
    COMM → BATTLE → HYPER, about 10 s with the fast loader (the plan's
    estimate; Phase 0 measured 10.2 s for BATTLE alone, §4). If that

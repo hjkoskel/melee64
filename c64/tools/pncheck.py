@@ -7,6 +7,9 @@ another day set and the date's row read; the model draws the picture
 from data/panel64.inc and the state as pn_draw does, and every byte of
 its cells (32..39, rows PN_CY..24) and their colours must match, but
 the gauges' numbers' cells (ipdraw64.c's font: only some pixels there).
+The landers' row above the picture too (sis.c DrawLanders), their
+count set to PN_LANDERS (default 10, the most) as the file is run.
+PN_SHOT=file.png: a screenshot at the end.
 
 usage: pncheck.py D81 LABELS  (SOLARSYS's: ip_date)
 """
@@ -21,9 +24,11 @@ import vicecamp as vc                # noqa: E402
 
 PN_CY, CX0, PN_DATE = 9, 32, 22
 RES_GAME = 0xB6E0
-UG = dict(zip(("drive", "jet", "module", "nesc", "escrace", "day"), vc.offsets(
-    ["uqm_game.drive_slots", "uqm_game.jet_slots", "uqm_game.module_slots",
-     "uqm_game.n_escorts", "uqm_game.escort_race", "uqm_game.day_index"])))
+UG = dict(zip(("drive", "jet", "module", "nesc", "escrace", "day", "landers"),
+              vc.offsets(["uqm_game.drive_slots", "uqm_game.jet_slots",
+                          "uqm_game.module_slots", "uqm_game.n_escorts",
+                          "uqm_game.escort_race", "uqm_game.day_index",
+                          "uqm_game.landers"])))
 ESC_ROW = [2, 3, 1, 4, 0, 5]
 
 
@@ -104,6 +109,20 @@ def model(c, d, g):
     return bm, col
 
 
+def lander_row(n):
+    """the landers' row (UQM: 3 x 3 each, 2 apart, centred at 32): its
+    64 x 8 pixels, its 8 colours"""
+    bm = [[0] * 64 for _ in range(8)]
+    n = min(n, 10)
+    x = 32 - (5 * n - 2) // 2 if n else 0
+    for _ in range(n):
+        bm[3][x + 1] = 1
+        for y in (4, 5):
+            bm[y][x:x + 3] = [1, 1, 1]
+        x += 5
+    return bm, [0x1B] + [0x10] * 6 + [0x1B]
+
+
 def run_to(s, addr, times=1):
     """the C64 run until it executes addr (times calls), then stopped
     there (a fixed wait failed under a busy host: warp is slower)"""
@@ -134,17 +153,25 @@ def main():
     try:
         s = vc.connect()
         # SOLARSYS running (res64.h RES_STATE: the switches 2 or more, the
-        # program 4), then a second of its flight
-        vc.cmd(s, "x")
+        # program 4), at its panel file's unpacking (pn_load): the landers
+        # set
+        vc.cmd(s, "break exec %04x" % lab["_pn_unpack"])
         t0 = time.time()
         while True:
-            time.sleep(0.3)
+            s.sendall(b"x\n")
+            vc._running[0] = True
+            out = vc._read(s, rb"Stop on", 200)
+            vc._running[0] = False
+            if "Stop on" not in out or time.time() - t0 > 200:
+                sys.exit("pncheck: no SOLARSYS")
             st = vc.state(s)
             if st[5] >= 2 and st[3] == 4:
                 break
-            vc.cmd(s, "x")
-            if time.time() - t0 > 200:
-                sys.exit("pncheck: no SOLARSYS")
+        vc.cmd(s, "delete")
+        nland = int(os.environ.get("PN_LANDERS", "10"))
+        vc.cmd(s, "bank ram")
+        vc.poke(s, RES_GAME + UG["landers"], [nland])
+        vc.cmd(s, "bank cpu")
         # the panel drawn: at the flight's first ip_date
         run_to(s, lab["_ip_date"])
         vc.cmd(s, "bank ram")
@@ -158,6 +185,8 @@ def main():
         run_to(s, lab["_ip_date"], 2)       # (the new day drawn)
         vc.cmd(s, "bank ram")
         dbm = vc.mem(s, 0xE000 + PN_DATE * 320 + CX0 * 8, 64)
+        if os.environ.get("PN_SHOT"):       # (a screenshot, PNG)
+            vc.cmd(s, 'screenshot "%s" 2' % os.environ["PN_SHOT"])
     finally:
         vc.stop(v)
     g = dict(drive=gs[UG["drive"]:UG["drive"] + 11],
@@ -187,6 +216,20 @@ def main():
                     for y in range(8):
                         print("   %s  %s" % ("".join(".#"[v] for v in got[y]),
                                              "".join(".#"[v] for v in want[y])))
+    # the landers' row
+    lbm, lcol = lander_row(nland)
+    for cx in range(W):
+        a = (PN_CY - 1) * 320 + (CX0 + cx) * 8
+        got = [[bmp[a + y] >> (7 - b) & 1 for b in range(8)] for y in range(8)]
+        want = [lbm[y][cx * 8:cx * 8 + 8] for y in range(8)]
+        gc = scr[(PN_CY - 1) * 40 + CX0 + cx]
+        if got != want or gc != lcol[cx]:
+            bad += 1
+            print("pncheck: the landers' row, column %d differs (colour $%02X,"
+                  " the model's $%02X)" % (cx, gc, lcol[cx]))
+            for y in range(8):
+                print("   %s  %s" % ("".join(".#"[v] for v in got[y]),
+                                     "".join(".#"[v] for v in want[y])))
     # the date's digits: 2 of the day, on the panel's row (the font's
     # columns of the first two cells)
     ink = [sum(bin(b).count("1") for b in dbm[c * 8:c * 8 + 8])
@@ -194,8 +237,8 @@ def main():
     if sum(ink) < 20:
         bad += 1
         print("pncheck: day %d: no date drawn (%s)" % (day, ink))
-    print("pncheck: escorts %d, modules %s: %s" % (
-        g["nesc"], [m for m in g["module"] if m < 20],
+    print("pncheck: escorts %d, landers %d, modules %s: %s" % (
+        g["nesc"], nland, [m for m in g["module"] if m < 20],
         "%d cells differ" % bad if bad else "the C64 draws the model's panel"))
     sys.exit(1 if bad else 0)
 

@@ -326,6 +326,7 @@ ip_panel (ph_u8 planet)
     panel_mid (5, "CAPTAIN", C_CYAN);
     panel_name (6, g_uqm.captain_name, C_WHITE);
     panel_name (7, g_uqm.ship_name, C_YELLOW);
+    ip_landers ();                  /* (the row above the picture) */
     shown_day = 0xFF;               /* (the date: ip_date, drawn anew) */
     ip_date ();
 }

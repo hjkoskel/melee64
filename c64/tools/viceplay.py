@@ -237,6 +237,16 @@ def running(s, prg):
     return r and r[vc.RS_NEXT] == prg and vs.pc(s) < 0xB200
 
 
+def flies(s, prg, tries=6):
+    """prg running, by one of a few samples (its code under the KERNAL,
+    its IRQ's music, may hold the PC at one): the monitor left stopped"""
+    for _ in range(tries):
+        if running(s, prg):
+            return s
+        s = run(0.5)
+    return None
+
+
 def wait_prog(prg, limit=LIMIT, what=None):
     """prg running: the monitor left stopped"""
     t0 = time.time()
@@ -619,8 +629,9 @@ def land(take, what, order=None):
             vc.cmd(s, "bank ram")
             st = vc.mem(s, lnd, SZ_LND)
             vc.cmd(s, "bank cpu")
-            if st[L_GONE + i] or st[L_PHASE] != LP_PLAY:
-                break
+            if st[L_GONE + i] or st[L_PHASE] != LP_PLAY \
+                    or st[L_CREW] < LANDER_LEAST:
+                break               # (a disaster may strike again soon)
         if st[L_GONE + i]:
             got.append((nd[0] >> 5, nd[3], nd[5]))
         if word(st, L_ELEV) >= word(st, L_MAXEL) \
@@ -1108,7 +1119,9 @@ def main():
         vc.cmd(s, "x")
         s = wait_prog(P_HYPER, what="not out of Sol into HYPER")
         s = run(3)
-        need(running(s, P_HYPER), "HYPER does not fly")
+        s2 = flies(s, P_HYPER)
+        need(s2 is not None, "HYPER does not fly")
+        s = s2
         g = game(s)
         say("HYPER flies: activity %04x, fuel %d" % (
             gword(g, "activity"), gword(g, "fuel", 4)))
