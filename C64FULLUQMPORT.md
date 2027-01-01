@@ -624,6 +624,23 @@ assembler modules and the overlays' maps import, pointers in data).
   saved there is a byte for every program, but the state must survive
   the switches and the code is already tight.
 
+**Looked at again (2027-01-01).** Free below $B180: ORBIT 8,302,
+LANDER 5,182, STARMAP 2,105, battlec 1,045, SOLARSYS 706, HYPER 706
+(COMM 15,919 and SLIDES 18,227 load their overlays there). The
+reachability pass over the game builds, with their overlays' maps as
+roots, finds nothing worth taking: SOLARSYS 23 bytes, HYPER and
+battlec none. STARMAP has 1,178 unreached bytes and links the clock and
+all the events (5 KB) only for the debug keys' days; it needs no room.
+- **ORBIT's main RAM is unused while `orbtopo` runs** (its fixed
+  buffers are all at $C400 and up): `orbtopo`'s variables (655 bytes)
+  could go there and leave the overlay 779 bytes of code room (124
+  now), as could the sorted fault groups' tables (about 1 KB) that
+  would speed the half map's faults (48% of it). Not done: nothing
+  needs it yet.
+- **The disk:** the race code and the solar systems' generator overlays
+  (`ssfl*`, `ssgen*`) still pack to 57% (about 75 and 25 blocks); the
+  text, the portraits and the programs are packed already.
+
 **Done (2026-12-30): the unused code and the free areas.**
 
 | Program | Free before | Free after |
@@ -1709,6 +1726,28 @@ reductions and how it is checked.
   - **Disk room:** the campaign's battles show no ship picture while a
     ship loads (UQM has none): `data/pics` (80 blocks, 27 files) is
     MELEE64's only. `battlec` has 671 bytes free (306 before).
+  - **One race code file a race (2027-01-01):** `R<nn>A` and `R<nn>B`
+    are the same objects linked for slot 0 ($E000) and slot 1 ($EBC0),
+    so B is A with each address in the slot moved by $0BC0: a low byte
+    + $C0, a high byte + $0B or + $0C (the carry), or a word + $0BC0.
+    `tools/mkreloc.py` finds every byte in which B differs, writes those
+    as a table (a byte an entry: the kind and the gap since the last;
+    3,916 bytes for the 27 races, the largest 335) and checks that the
+    table applied to A gives B. The table rides in front of the race's
+    packed sprites (`ovlc/S<nn>`, written to the disk as `s<nn>`). With
+    `UQM_CAMP`, `r64_load_ship` loads that file into the slot's sounds'
+    buffer (`g_digi`, 1,536 bytes; their file comes last), unpacks the
+    sprites from past the table's end ($FF), always loads `r<nn>a`, at
+    the slot's address, and for slot 1 runs `r64_reloc`
+    (`game/reloc_c64.s`, 96 bytes) over it. The game disk has no
+    `r<nn>b`: 178 blocks fewer, the sprites' files 15 more, **162
+    blocks free** (0 before). `battlec` 1,045 bytes free (1,184).
+    MELEE64 and disk 2's SuperMelee (MELEE64's BATTLE, `ovl/`) are as
+    they were. `make vice-samatra` compares both slots with `R<nn>A` and
+    `R<nn>B` once the Sa-Matra is in (its writable segments left out, as
+    `ovlc/<race>.map` gives them): the Sa-Matra's 2,997 bytes in slot 1,
+    relocated on the C64, are B's byte for byte (its table has every
+    kind of entry).
   - **HYPER and SOLARSYS** had no room (SOLARSYS 41 bytes free, HYPER
     147 and 331 in hyhi). As built (2026-12-27): the missions and the
     rare events (`gameevr64.c` gev_rare: the Kohr-Ah's victory and

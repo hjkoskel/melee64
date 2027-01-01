@@ -14,15 +14,18 @@ done
 # BATTLE_OVL=dir: the BATTLE program's files (as tools/mkd64.sh writes
 # them, all the ships: the flagship's too; not the loading screen's
 # pictures, data/pics: UQM64's battles have none), its race code overlays
-# and the campaign overlay from dir
+# and the campaign overlay from dir: the sprites with slot 1's relocation
+# in front (dir/S<nn>, tools/mkreloc.py), so only slot 0's code, R<nn>A
+# (battlec relocates it for slot 1: game/reloc_c64.s)
 if [ -n "$BATTLE_OVL" ]; then
-    for f in data/ships/s*.spr; do
-        c1541 "$D" -write "$f" "$(basename "$f" .spr)" >/dev/null
+    for f in "$BATTLE_OVL"/S??; do
+        c1541 "$D" -write "$f" \
+            "$(basename "$f" | tr '[:upper:]' '[:lower:]')" >/dev/null
     done
     for f in data/digi/d?? data/digi/e??; do
         c1541 "$D" -write "$f" "$(basename "$f")" >/dev/null
     done
-    for f in "$BATTLE_OVL"/R??A "$BATTLE_OVL"/R??B; do
+    for f in "$BATTLE_OVL"/R??A; do
         c1541 "$D" -write "$f" \
             "$(basename "$f" | tr '[:upper:]' '[:lower:]')" >/dev/null
     done

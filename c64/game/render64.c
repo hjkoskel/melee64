@@ -196,6 +196,9 @@ extern ph_u8 g_digi[2 * DIGI_BUF];
 #define PIC_TOP 2
 #define PIC_TEXT R64_LOAD_TEXT_ROW
 void __fastcall__ show_picture (const ph_u8 *p);   /* pic_c64.s */
+#ifdef UQM_CAMP
+void __fastcall__ r64_reloc (const ph_u8 *table);  /* reloc_c64.s */
+#endif
 /* its description from row PIC_DESC (pic_c64.s) */
 #define PIC_DESC (PIC_TEXT + 4)
 /* a colour for text beside the picture: 0-7 (8-15 are multicolour) */
@@ -262,6 +265,25 @@ void r64_load_ship (ph_u8 slot, ph_u8 type)
     show_picture ((const ph_u8 *) base);
     name[0] = 's';
 #endif
+#ifdef UQM_CAMP
+    {
+        /* UQM64's disk: one race code file, R<nn>A, relocated here for
+         * slot 1 (reloc_c64.s); its table in front of the packed sprites
+         * (tools/mkreloc.py), loaded into the slot's sounds' buffer (their
+         * file comes last) */
+        ph_u8 *dg = slot ? g_digi + DIGI_BUF : g_digi;
+        const ph_u8 *z = dg;
+        r64_load_file (name, (ph_u16) dg);
+        while (*z++ != 0xFF)
+            ;
+        r64_unpack (z, (ph_u16) (0xD000 + slot * 0x400), 1024);
+        name[0] = 'r';
+        name[3] = 'a';
+        name[4] = 0;
+        r64_load_file (name, base);
+        if (slot)
+            r64_reloc (dg);
+#else
     r64_load_file (name, base);
     r64_unpack ((const ph_u8 *) base, (ph_u16) (0xD000 + slot * 0x400), 1024);
     {
@@ -270,6 +292,7 @@ void r64_load_ship (ph_u8 slot, ph_u8 type)
         name[3] = (char) (slot ? 'b' : 'a');
         name[4] = 0;
         r64_load_file (name, 0);
+#endif
         name[0] = 'd';              /* its sounds (digi_c64.s) */
         name[3] = 0;
         r64_load_file (name, (ph_u16) dg);

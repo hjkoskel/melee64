@@ -95,6 +95,7 @@ TABLE = {
     "EN_ACTIVE": S % "active", "EN_HYPER": S % "hyper", "EN_BOOM": S % "boom", "B_LINE": B % "line", "B_NLINES": B % "num_lines",
     # race64.h
     "O_TICK": "offsetof (b64_race_ops, tick)",
+    "RACE_SLOT1": "RACE_SLOT1",
     # element types, shapes, flags
     "EL_FREE": "EL_FREE", "EL_SHIP": "EL_SHIP", "EL_PLANET": "EL_PLANET",
     "EL_ASTEROID": "EL_ASTEROID", "EL_WEAPON": "EL_WEAPON",

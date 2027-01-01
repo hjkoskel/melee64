@@ -209,8 +209,9 @@ OVL_DEP   = $(RACE_SRC) $(wildcard game/races/*_c64.s) ovl.cfg tools/mkovl.sh \
 ovl: battle.prg $(OVL_DEP)
 	sh tools/mkovl.sh battle.lbl ovl
 # the campaign's BATTLE's (UQM64): with the campaign overlay "camp"
-ovlc: battlec.prg $(OVL_DEP)
+ovlc: battlec.prg $(OVL_DEP) tools/mkreloc.py $(wildcard data/ships/s*.spr)
 	sh tools/mkovl.sh battlec.lbl ovlc
+	$(PYTHON) tools/mkreloc.py ovlc data/ships  # (S<nn>: no R<nn>B on disk)
 	@touch $@                   # (a directory: its files rewritten)
 
 # the game, then per ship its sprites (S<nn>) and race code (R<nn>A/B)
@@ -341,7 +342,8 @@ BATTLE_SRC  = game/crt0_prg.s $(filter-out game/menu64.c,$(C64_SRC))
 # UQM64's BATTLE (battlec): SuperMelee's and the campaign's battles
 # (UQM_CAMP: game/camp64.c, the overlay "camp" from game/campovl64.c)
 # (no ship pictures while a ship loads: data/pics is MELEE64's only)
-BATTLEC_SRC = $(filter-out game/pic_c64.s,$(BATTLE_SRC)) game/camp64.c
+BATTLEC_SRC = $(filter-out game/pic_c64.s,$(BATTLE_SRC)) game/camp64.c \
+              game/reloc_c64.s
 
 prgs: boot.prg melee.pk battle.pk battlec.pk
 

@@ -193,6 +193,40 @@ def body_cells(s, blbl):
     return in_bg, on_scr, cells
 
 
+def race_files():
+    """the race overlays' names, by ship type (tools/mkovl.sh RACES)"""
+    t = open("tools/mkovl.sh").read()
+    return re.search(r'RACES="([^"]*)"', t).group(1).split()
+
+
+def slots_check(s, blbl, b):
+    """each side's race code in its slot as its file for that slot
+    (R<nn>A, R<nn>B: the game disk has only R<nn>A, relocated for slot 1
+    by battlec, game/reloc_c64.s), but for its variables (the writable
+    segments, ovlc/<race>.map)"""
+    ss = vc.mem(s, vc.label(blbl, "_g_side_slot"), 2)
+    races = race_files()
+    for side in (0, 1):
+        ty, slot = ship(b, side)[S_TYPE], ss[side]
+        want = open("ovlc/R%02d%s" % (ty, "AB"[slot]), "rb").read()[2:]
+        base = 0xEBC0 if slot else 0xE000
+        got = vc.mem(s, base, len(want))
+        rw = []
+        for m in re.finditer(r"^(R?DATA|R?BSS)\s+([0-9A-F]{6})\s+"
+                             r"([0-9A-F]{6})", open("ovlc/%s.map"
+                             % races[ty]).read(), re.M):
+            rw.append((int(m.group(2), 16) - 0xE000,
+                       int(m.group(3), 16) - 0xE000))
+        bad = [i for i in range(len(want)) if got[i] != want[i]
+               and not any(a <= i <= e for a, e in rw)]
+        print("vicesam: side %d: %s (R%02d%s) in slot %d, %d bytes, "
+              "variables %s; %d differ" % (side, races[ty], ty, "AB"[slot],
+                                          slot, len(want), rw, len(bad)))
+        check(not bad, "slot %d's code not its file's (at %s)"
+              % (slot, ["$%04X" % (base + i) for i in bad[:8]]))
+    check(ss[0] != ss[1], "both sides in one slot")
+
+
 def look(s, gb, t):
     """on for t s (warp), the flagship's crew kept: stopped again"""
     b = battle(s, gb)
@@ -300,6 +334,7 @@ def main():
         else:
             sys.exit("vicesam: no Sa-Matra in play")
         orig = vs.trap(s)               # (BATTLE runs: its end caught)
+        slots_check(s, blbl, battle(s, gb))
         s = look(s, gb, 0.3)
         b = battle(s, gb)
         p = parts(b)
