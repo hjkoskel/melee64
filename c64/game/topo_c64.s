@@ -24,6 +24,9 @@
 ;      4 cells, its bytes from the lowest).
 ;  void topo_validate_row (void): ValidateMap's row (topo_last: the cell
 ;      before).
+;  ph_u8 __fastcall__ topo_mod8 (ph_u8 v, ph_u8 d): v % d (d > 0), by
+;      subtraction (topo64.c's craters: their sizes' v / d up to 28, their
+;      places' up to 6; cc65's % is a 16-bit division).
 ;  void __fastcall__ topo_craters_row (ph_u8 y): MakeCrater's spans of
 ;      row y: the craters starting there join topo_act, each one's span
 ;      (topo_spans, its distance from the centre's row) rim, inner, rim,
@@ -42,7 +45,8 @@
 ;  ptr1 .. ptr4 and tmp1 .. tmp4 are cc65's scratch zero page; TFB_Random
 ;  (RAND_FAST) uses ptr1 .. tmp3 too (the callers keep nothing there).
 ;
-        .importzp ptr1, ptr2, ptr3, ptr4, tmp1, tmp2, tmp3, tmp4, sreg
+        .importzp ptr1, ptr2, ptr3, ptr4, tmp1, tmp2, tmp3, tmp4, sreg, sp
+        .import incsp1
         .import _topo_flt, _topo_row, _topo_nf, _topo_depth
         .import _topo_base0, _topo_last, _topo_acc
         .import _topo_dith_i, _topo_dith_r
@@ -50,7 +54,7 @@
         .import _TFB_Random
         .export _topo_asm_init, _topo_faults_init, _topo_faults_row
         .export _topo_dither_row
-        .export _topo_validate_row, _topo_craters_row
+        .export _topo_validate_row, _topo_craters_row, _topo_mod8
 .ifdef TOPO_HALF
         .export _topo_faults_double, _topo_compact, _topo_cr_skip
 .endif
@@ -1527,3 +1531,16 @@ pf_end:
         .bss
 pf_code: .res 1 + nsites * 3 + NFLD + 1
 .endif
+
+; ph_u8 __fastcall__ topo_mod8 (ph_u8 v, ph_u8 d): v % d by subtraction
+        .code
+_topo_mod8:
+        sta tmp1
+        ldy #0
+        lda (sp),y
+@m:     cmp tmp1
+        bcc @d
+        sbc tmp1                    ; (C set: v >= d, and after)
+        bcs @m
+@d:     ldx #0
+        jmp incsp1

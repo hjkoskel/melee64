@@ -2555,6 +2555,24 @@ entered and left):**
     15.21 → 14.83 s (it was 17.26 s before the 1581's directory cache
     was filled at once, §4). The overlay's BSS ends at $FF6A (143 bytes
     to $FFF9).
+  - **The craters' sizes and places (2027-01-01, exact):** each
+    crater's `% (W - cw)`, `% (H - cw)` and `crater_size`'s `% 18`,
+    `% 9` were cc65's 16-bit division (`tosumoda0`, a few hundred
+    cycles each); now `topo_mod8` (`topo_c64.s`) subtracts, v / d being
+    small (at most 1, 6, 14 and 28 times). The trip disk's world (230
+    faults, about 200 craters): the craters' set-up 635k → 420k
+    cycles, `orb_topo` 4.73M → 4.52M. LANDER's map runs the same code
+    (its check world, type 16, fewer craters: 7.66 s). `make
+    vice-orbit` and `vice-lander-all` (50 worlds) match the host. The
+    overlay's BSS ends at $FF7D.
+  - **Where the time goes now** (the trip disk, back from the lander,
+    14.9 s to the report): the switch 5.3 s, the system's generator
+    1.1 s, the set-up 0.6 s, `orbtopo`'s load 1.1 s, the half map
+    4.5 s (the faults' rows 48%, their set-up 5%, the craters' rows 14%,
+    the dither 11%), `orbsph`'s load and the sphere 1.5 s. The half map
+    made before the landing is lost with LANDER's RAM (about 1 KB of
+    packed rows, but no room survives LANDER, the switch's load and
+    the generators at $C400).
   - **Time:** from `orbtopo`'s start to the report 7.3M cycles (13.4M
     at first); with `orbtopo`'s load about 10 s on entering an orbit.
     Of it the 1581's sectors (about 50,000 cycles each) take about

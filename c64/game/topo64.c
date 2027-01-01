@@ -37,8 +37,13 @@ void topo_faults_double (void);
 void topo_compact (void);
 extern ph_u8 topo_cr_skip;
 #endif
+/* v % d by subtraction (the craters' sizes and places: v / d is small;
+ * cc65's modulo a 16-bit division) */
+ph_u8 __fastcall__ topo_mod8 (ph_u8 v, ph_u8 d);
+#define MOD8(v, d) topo_mod8 ((ph_u8) (v), (ph_u8) (d))
 #else
 #define SHARED static
+#define MOD8(v, d) ((ph_u8) ((ph_u8) (v) % (ph_u8) (d)))
 #endif
 
 #define W MAP_WIDTH
@@ -437,12 +442,12 @@ crater_size (ph_u16 w)
     switch (HIBYTE (w) & 31)
     {
         case 0:
-            return (ph_u8) (LOBYTE (w) % (H >> 2) + (H >> 2));
+            return (ph_u8) (MOD8 (LOBYTE (w), H >> 2) + (H >> 2));
         case 1:
         case 2:
         case 3:
         case 4:
-            return (ph_u8) (LOBYTE (w) % (H >> 3) + (H >> 3));
+            return (ph_u8) (MOD8 (LOBYTE (w), H >> 3) + (H >> 3));
         default:
             return (ph_u8) (LOBYTE (w) % (H >> 4) + 4);
     }
@@ -608,8 +613,8 @@ generate (ph_u32 seed, ph_u8 type, void *work_a, void *work_b,
         lo = LOWORD (TFB_Random ());
         cw = crater_size (lo);
         lo = LOWORD (TFB_Random ());
-        cx = (ph_u8) (HIBYTE (lo) % (W - cw));
-        cy = (ph_u8) (LOBYTE (lo) % (H - cw));
+        cx = MOD8 (HIBYTE (lo), W - cw);
+        cy = MOD8 (LOBYTE (lo), H - cw);
         c->half = (ph_u8) (cw >> 1);
         c->a = (ph_u8) (cx + c->half);
         c->b = (ph_u8) (cy + c->half);
