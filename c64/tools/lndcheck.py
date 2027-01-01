@@ -30,7 +30,10 @@ tools/lnd_host.s's binary:
   ld_ring: lnddraw64.c's (a node's character: a box of ld_rpat's
     pixels, ld_rdot's dot in its middle) on random characters, every
     size, the boxes of each level with "11" dots and the "11" boxes
-    with each level's dots.
+    with each level's dots;
+  ld_fput: lnddraw64.c's (a find's symbol into its four characters: its
+    box of ld_rpat's pixels, its pixels "11") on random characters and
+    symbols, each level's box.
 
 usage: tools/lndcheck.py lnd_host.bin lnd_host.lbl
 """
@@ -43,8 +46,8 @@ import m6502    # noqa: E402
 
 BASE = 0x1000                           # tools/lnd_host.cfg's
 (LD_COPY, REL_X, BM_SET, BM_MEETS, RAND_MOD, AT, AT_INIT, BM_NEAR,
- NODE_SCAN, OBJ_STEP, SPRITES, LC_SCAN, MM_ROWS, LD_RING) = (
-    BASE + 8 * i for i in range(14))   # lnd_host.s's
+ NODE_SCAN, OBJ_STEP, SPRITES, LC_SCAN, MM_ROWS, LD_RING, LD_FPUT) = (
+    BASE + 8 * i for i in range(15))   # lnd_host.s's
 MAP, LND, LND_WORLD, POOL = 0x4000, 0x5800, 0x5A00, 0x6000  # its places
 LND_X = 2                               # offsetof (lnd_state, x)
 L_GONE = 75                             # offsetof (lnd_state, node_gone)
@@ -661,13 +664,43 @@ def ld_ring(h, lab):
     return bad
 
 
+FPUT_AT = 0x7E00
+
+
+def fput_model(p, fs, pat):
+    """lnddraw64.c ld_fput's (the host's C)"""
+    return bytes((p[i] & ~fs[i + 32] & 0xFF) | (pat & fs[i + 32]) | fs[i]
+                 for i in range(32))
+
+
+def ld_fput(h, lab):
+    rnd = random.Random(89)
+    bad = n = 0
+    for pat in (0x00, 0x55, 0xAA):
+        for _ in range(100):
+            p = bytes(rnd.getrandbits(8) for _ in range(32))
+            fs = bytes(rnd.getrandbits(8) for _ in range(64))
+            h.mem[FPUT_AT - 1] = h.mem[FPUT_AT + 32] = 0xA5
+            h.mem[FPUT_AT:FPUT_AT + 32] = p
+            h.mem[lab["_ld_fs"]:lab["_ld_fs"] + 64] = fs
+            h.mem[lab["_ld_rpat"]] = pat
+            h.call(LD_FPUT, FPUT_AT & 0xFF, FPUT_AT >> 8)
+            n += 1
+            if (bytes(h.mem[FPUT_AT:FPUT_AT + 32]) != fput_model(p, fs, pat)
+                    or h.mem[FPUT_AT - 1] != 0xA5
+                    or h.mem[FPUT_AT + 32] != 0xA5):
+                bad += 1
+    print("lndcheck: ld_fput: %d symbols, %d different" % (n, bad))
+    return bad
+
+
 def main():
     h = Host(open(sys.argv[1], "rb").read())
     lab = labels(sys.argv[2])
     bad = (ld_copy(h, lab) + rel_x(h) + boxes(h, lab) + near(h, lab)
            + node_scan(h, lab) + obj_step(h) + rand_mod(h) + at(h)
            + sprites(h, lab) + lc_scan(h, lab) + mm_rows(h, lab)
-           + ld_ring(h, lab))
+           + ld_ring(h, lab) + ld_fput(h, lab))
     sys.exit(1 if bad else 0)
 
 

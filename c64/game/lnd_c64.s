@@ -35,6 +35,7 @@
         .export _node_scan, _ns_lo, _ns_cnt, _ns_node, _obj_step
         .export _rand_mod, _sprites, _ld_rot, _lc_scan
         .export _mm_rows, _mm_dx, _mm_dy
+        .export rows_lo, rows_hi    ; (game/lndfind_c64.s)
         .export _bm_x, _bm_y, _bm_l0, _bm_l1, _bm_l2, _bm_l3
         .import _ld_map, _ld_lev, _lnd_obj_pool, _lnd, _lnd_w, _TFB_Random
         .import _lnd_head, _lnd_spr_col, _lnd_life_col, _lnd_life_x2
@@ -1732,3 +1733,28 @@ rg_y:   .byte 2, 1, 1               ; ... its rows
 rg_y1:  .byte 6, 6, 7
 rg_d:   .byte $30, $3C, $3C         ; the dot's pixels
 rg_y1d: .byte 5, 5, 6               ; ... its rows: rg_y + 1 .. here - 1
+
+; void __fastcall__ ld_fput (ph_u8 *p): a find's symbol into its four
+; characters' 32 bytes at p (game/lnddraw64.c ld_finds): ld_fs's box
+; (its second 32 bytes) of ld_rpat's pixels, its pixels (its first 32)
+; "11"
+        .export _ld_fput, _ld_fs
+        .bss
+_ld_fs: .res 64
+        .code
+_ld_fput:
+        sta ptr1
+        stx ptr1 + 1
+        ldy #31
+:       lda _ld_fs + 32,y
+        eor #$FF
+        and (ptr1),y
+        sta tmp1
+        lda _ld_fs + 32,y
+        and _ld_rpat
+        ora tmp1
+        ora _ld_fs,y
+        sta (ptr1),y
+        dey
+        bpl :-
+        rts

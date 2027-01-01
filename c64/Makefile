@@ -775,7 +775,8 @@ LND_PRG_SRC = game/main_lander.c game/worlds64.c game/wlplay64.c game/lander64.c
               game/lnddraw64.c \
               game/physics64.c game/input_c64.c game/gstate64.c \
               game/crt0_prg.s game/stack_c64.s game/irq_c64.s \
-              game/lnd_c64.s game/keys_c64.s game/kbd_c64.s \
+              game/lnd_c64.s game/lndfind_c64.s game/keys_c64.s \
+              game/kbd_c64.s \
               game/rand_c64.s game/phys_c64.s game/disk_c64.s \
               game/sqrt_c64.s game/topunp_c64.s game/ls_c64.s
 LND_HDR     = $(LANDER_DEP) game/topo64.h data/plan64.h
@@ -1391,7 +1392,11 @@ topo-hist: topocheck
 LANDER_SRC   = game/lander64.c game/lndpick64.c game/lndauto64.c \
                game/lnddraw64.c
 LANDER_DEP   = game/lander64.h game/lndauto64.h game/lnddraw64.h \
-               data/lander64.h
+               data/lander64.h data/finds64.h
+# the special finds' symbols on the surface (tools/mkfinds.py: after
+# UQM's pictures, content/base/lander/energy)
+data/finds64.h: data/finds64.txt tools/mkfinds.py
+	$(PYTHON) tools/mkfinds.py data/finds64.txt $@
 test_lander: test_lander.c $(LANDER_SRC) $(LANDER_DEP) $(TOPO_PORT_SRC) \
              $(SYS_DEP)
 	$(CC) $(SANFLAGS) -I$(EV_DIR) -o $@ test_lander.c $(LANDER_SRC) \

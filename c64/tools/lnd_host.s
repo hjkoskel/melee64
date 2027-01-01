@@ -12,7 +12,7 @@
         .exportzp ptr1, ptr2, tmp1, tmp2, tmp3, tmp4, sreg
         .import _ld_copy, _lnd_rel_x, _bm_set, _bm_meets, _rand_mod
         .import _lnd_at, _lnd_at_init, _bm_near, _node_scan, _obj_step
-        .import _sprites, _lc_scan, _mm_rows, _ld_ring
+        .import _sprites, _lc_scan, _mm_rows, _ld_ring, _ld_fput
 ptr1          = $02
 ptr2          = $04
 tmp1          = $06
@@ -57,6 +57,7 @@ _mask_b       = $7D40
         call _lc_scan               ; $1058
         call _mm_rows               ; $1060
         call _ld_ring               ; $1068
+        call _ld_fput               ; $1070
 
 _TFB_Random:
         lda $12

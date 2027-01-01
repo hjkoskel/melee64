@@ -233,6 +233,8 @@ void lnd_crew_hurt (ph_u8 which);
  * 1 if it is taken (the node goes) */
 ph_u8 lnd_pick_energy (ph_u8 k);
 ph_u8 lnd_pick_life (ph_u8 k);
+/* the world's energy nodes' symbol (data/finds64.h LND_FIND_*) */
+ph_u8 lnd_find_sym (void);
 
 /* lander-relative x of a point (wrapped: -LND_W/2 .. LND_W/2 - 1; the
  * C64's: game/lnd_c64.s) */

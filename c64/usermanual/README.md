@@ -356,7 +356,11 @@ at most).
   cyan, rare earth green, precious and radioactive yellow, exotic
   purple.
 - **Life forms:** stun one first, then drive over it.
-- **Energy finds:** drive over them too.
+- **Energy finds:** drive over them too. Each special find has a
+  symbol of its own, after the original's pictures: a dome with a
+  mast for the moon base, columns for ruins, masts for the Burvixese
+  and Umgah casters, and so on. On each world they are drawn in the
+  colour that stands out most from its ground (usually white).
 - **Dangers:** the world's quakes, lightning, hot spots and some life
   forms cost crew. If the crew is lost, so is the lander.
 

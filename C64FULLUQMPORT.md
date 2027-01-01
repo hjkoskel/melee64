@@ -1131,13 +1131,34 @@ reductions and how it is checked.
     least of the two the most; `ld_box`, 27 bytes made by `ld_begin`).
     Two nodes in a character keep their plain dots.
   - **One palette for the elements (2027-01-01, the user):** the cargo
-    menu, ORBIT's scan and the lander's dots use `text64.h`
+    menu, ORBIT's scan and the lander's dots use `elemcol64.h`
     `ELEMENT_COLORS`: common blue, corrosive red, base metal white,
     noble gas cyan, rare earth green, precious and radioactive yellow,
     exotic purple. A multicolour character's own colour is one of the
     first 8, so UQM's orange (radioactive) and the menus' light blue,
     light grey and light red had no match on the surface; 7 colours
     show on black boxes and ground, so two categories share one.
+  - **The special finds' symbols (2027-01-01, the user: the moon base
+    looked like a mineral):** UQM draws each world's energy nodes with
+    its own picture (the generator's `PlanetSideFrame[1]`: moon base,
+    ruins, the casters, the Sun Device, ...). The port draws them as
+    2 x 2 multicolour characters (16 x 16 pixels), 14 shapes after UQM's
+    pictures (`data/finds64.txt`, `tools/mkfinds.py` ->
+    `data/finds64.h`; a ring for any other), taken from the top of the
+    72 node characters down. `lndpick64.c` `lnd_find_sym` names the
+    world's. Their colour is the world's: of the eight, the one
+    furthest in brightness from the ground's three (white on most); a
+    box a pixel wider each way (two rows up and down) of the level
+    that stands out most. The symbol is placed first, where its four
+    characters are the ground's (a deposit under it is hidden; another
+    find's node under it is shown by it). The symbol's table, the
+    choice and its expansion into 64 bytes (`ld_fs`) are start code
+    (`ld_begin`, ENTCODE, not kept); `game/lndfind_c64.s` `ld_finds`
+    places them (`ld_fput` in `lnd_c64.s`, checked by
+    `tools/lndcheck.py`), `ld_take` and `main_lander.c` `node_cells`
+    know a symbol's four characters. LANDER's main RAM: about 800
+    bytes more. The check's hand-over carries the star now, so the
+    host and VICE agree on the special worlds.
   - **Its files packed (later, for disk room):** `lndtopo` and
     `lndspr` are lzb-packed by `tools/toppack.py` (27 blocks). Each
     loads to end at $FE00 and is unpacked in place after its load by

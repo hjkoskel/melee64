@@ -56,8 +56,13 @@ extern ph_u8 ld_col[3];
 extern ph_u8 ld_ncol[LD_NODE_N];
 /* each node's character (0: none, a creature's or not drawn) */
 extern ph_u8 ld_node_ch[LND_MAX_NODES];
-/* the node characters in use (LD_NODE ..) */
-extern ph_u8 ld_n_ch;
+/* the node characters in use (LD_NODE ..), from the top down the
+ * special finds' symbols' (LD_NODE + ld_sym ..: 2 x 2 each, their top
+ * left's the node's, then top right, bottom left, bottom right) */
+extern ph_u8 ld_n_ch, ld_sym;
+/* ld_sym_xy: a symbol's top left character's map column, row */
+extern ph_u8 ld_fx, ld_fy;
+void ld_sym_xy (const lnd_node *n);
 
 /* lnd_w's world: the levels' thresholds and colours (its type, its
  * temperature: UQM's cold, normal or hot table); base: its type's
@@ -77,8 +82,8 @@ ph_u8 ld_take (ph_u8 k);
 /* the ground's level (0..2) at a point (lander units) */
 ph_u8 ld_level (ph_i16 x, ph_i16 y);
 
-/* the elements' categories' colours (the deposits), then the energy's */
-extern const ph_u8 ld_cat_col[9];
-#define LD_ENERGY_COL 1
+/* the elements' categories' colours (the deposits; the finds' symbols
+ * take one too) */
+extern const ph_u8 ld_cat_col[8];
 
 #endif

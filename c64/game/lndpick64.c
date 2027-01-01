@@ -17,6 +17,7 @@
 #include "lander64.h"
 #include "gstate64.h"
 #include "data/stars64.h"
+#include "data/finds64.h"
 
 #ifdef __CC65__
 #pragma static-locals (on)
@@ -96,39 +97,43 @@ set_fields (const ph_u16 *f, ph_u8 n)
 #define MAX_F 5
 typedef struct device
 {
-    ph_u8 star, planet, moon, kind;
+    ph_u8 star, planet, moon, kind, sym;
     ph_u16 f[MAX_F];
 } device;
 
 static const device devices[] =
 {
-    { SOL_DEFINED, 2, 1, TAKE,
+    { SOL_DEFINED, 2, 1, TAKE, LND_FIND_MOONBASE,
       { F (MOONBASE_DESTROYED, 1), F (MOONBASE_ON_SHIP, 1) } },
-    { BURVIXESE_DEFINED, 0, 0, TAKE,
+    { BURVIXESE_DEFINED, 0, 0, TAKE, LND_FIND_BURVIXCASTER,
       { F (BURVIXESE_BROADCASTERS, 1), F (BURV_BROADCASTERS_ON_SHIP, 1) } },
-    { SUN_DEVICE_DEFINED, 0, P, TAKE,
+    { SUN_DEVICE_DEFINED, 0, P, TAKE, LND_FIND_SUNDEVICE,
       { F (SUN_DEVICE, 1), F (SUN_DEVICE_ON_SHIP, 1), F (MYCON_VISITS, 0) } },
-    { EGG_CASE0_DEFINED, 0, P, TAKE, { F (EGG_CASE0_ON_SHIP, 1) } },
-    { EGG_CASE1_DEFINED, 0, P, TAKE, { F (EGG_CASE1_ON_SHIP, 1) } },
-    { EGG_CASE2_DEFINED, 0, P, TAKE, { F (EGG_CASE2_ON_SHIP, 1) } },
-    { TAALO_PROTECTOR_DEFINED, 1, 2, TAKE,
+    { EGG_CASE0_DEFINED, 0, P, TAKE, LND_FIND_EGGCASE,
+      { F (EGG_CASE0_ON_SHIP, 1) } },
+    { EGG_CASE1_DEFINED, 0, P, TAKE, LND_FIND_EGGCASE,
+      { F (EGG_CASE1_ON_SHIP, 1) } },
+    { EGG_CASE2_DEFINED, 0, P, TAKE, LND_FIND_EGGCASE,
+      { F (EGG_CASE2_ON_SHIP, 1) } },
+    { TAALO_PROTECTOR_DEFINED, 1, 2, TAKE, LND_FIND_TAALODEVICE,
       { F (TAALO_PROTECTOR, 1), F (TAALO_PROTECTOR_ON_SHIP, 1) } },
-    { AQUA_HELIX_DEFINED, 0, P, TAKE,
+    { AQUA_HELIX_DEFINED, 0, P, TAKE, LND_FIND_AQUAHELIX,
       { F (HELIX_VISITS, 0), F (AQUA_HELIX, 1), F (AQUA_HELIX_ON_SHIP, 1),
         F (HELIX_UNPROTECTED, 1) } },
-    { BOMB_DEFINED, 5, 1, TAKE,
+    { BOMB_DEFINED, 5, 1, TAKE, LND_FIND_UTWIGBOMB,
       { F (UTWIG_BOMB, 1), F (UTWIG_BOMB_ON_SHIP, 1), F (DRUUGE_MANNER, 1),
         F (DRUUGE_VISITS, 0), F (DRUUGE_HOME_VISITS, 0) } },
-    { MAIDENS_DEFINED, 0, P, TAKE,
+    { MAIDENS_DEFINED, 0, P, TAKE, LND_FIND_MAIDENS,
       { F (SHOFIXTI_MAIDENS, 1), F (MAIDENS_ON_SHIP, 1) } },
-    { SPATHI_DEFINED, 0, 0, TAKE,
+    { SPATHI_DEFINED, 0, 0, TAKE, LND_FIND_UMGAHCASTER,
       { F (UMGAH_BROADCASTERS, 1), F (UMGAH_BROADCASTERS_ON_SHIP, 1) } },
-    { DRUUGE_DEFINED, 0, P, RUIN,
+    { DRUUGE_DEFINED, 0, P, RUIN, LND_FIND_RUINS,
       { F (ROSY_SPHERE, 1), F (ROSY_SPHERE_ON_SHIP, 1) } },
-    { PKUNK_DEFINED, 0, P, RUIN,
+    { PKUNK_DEFINED, 0, P, RUIN, LND_FIND_RUINS,
       { F (CLEAR_SPINDLE, 1), F (CLEAR_SPINDLE_ON_SHIP, 1) } },
-    { SUPOX_DEFINED, 0, P, RUIN, { F (ULTRON_CONDITION, 1) } },
-    { URQUAN_WRECK_DEFINED, 6, P, RUIN,
+    { SUPOX_DEFINED, 0, P, RUIN, LND_FIND_RUINS,
+      { F (ULTRON_CONDITION, 1) } },
+    { URQUAN_WRECK_DEFINED, 6, P, RUIN, LND_FIND_URQUANWRECK,
       { F (PORTAL_KEY, 1), F (PORTAL_KEY_ON_SHIP, 1) } },
 };
 #define N_DEVICES (sizeof devices / sizeof devices[0])
@@ -212,6 +217,37 @@ lnd_pick_energy (ph_u8 k)
     }
     return 0;
 }
+
+/* the world's symbol for its energy nodes (lnddraw64.c ld_begin): UQM's
+ * picture, the generator's PlanetSideFrame[1] (the C64: the start's
+ * code, prg.cfg ENTCODE) */
+#if defined (__CC65__) && defined (PRG_LANDER)
+#pragma code-name (push, "ENTCODE")
+#endif
+ph_u8
+lnd_find_sym (void)
+{
+    ph_u8 i, star = g_uqm.star_index;
+    const device *d;
+
+    for (i = 0, d = devices; i < N_DEVICES; ++i, ++d)
+        if (d->star == star && at (d->planet, d->moon))
+            return d->sym;
+    if (star == SOL_DEFINED && at (8, P))
+        return LND_FIND_FWIFFO;
+    if (star == SHIP_VAULT_DEFINED && at (0, 0))
+        return LND_FIND_SYREENVAULT;
+    if (star == ANDROSYNTH_DEFINED && at (1, P))
+        return LND_FIND_RUINS;
+    if (at (0, P))
+        for (i = 0; i < sizeof ruins; ++i)
+            if (ruins[i] == star)
+                return LND_FIND_RUINS;
+    return LND_FIND_OTHER;
+}
+#if defined (__CC65__) && defined (PRG_LANDER)
+#pragma code-name (pop)
+#endif
 
 ph_u8
 lnd_pick_life (ph_u8 k)

@@ -262,32 +262,56 @@ events (void)
 
 /* --- the screen ---------------------------------------------------------- */
 
-/* buffer back's colour cells: the nodes' characters on its view */
+/* buffer back's colour cells: the nodes' characters on its view (a
+ * symbol's four) */
 static ph_u8
 node_cells (ph_u8 cc, ph_s8 cr)
 {
-    ph_u8 k, n = 0, sc, ch, i = (ph_u8) (back ? LD_CL_N : 0);
-    ph_s8 r;
+    ph_u8 k, n = 0, sc, ch, c, e, j, i = (ph_u8) (back ? LD_CL_N : 0);
+    ph_s8 r, y;
     ph_u16 at;
     const lnd_node *nd;
 
     for (k = 0, nd = lnd_w.node; k < lnd_w.n_nodes; ++k, ++nd)
     {
         ch = ld_node_ch[k];
-        if (!ch || n == LD_CL_N)
+        if (!ch)
             continue;
-        sc = (ph_u8) ((nd->x >> 1) - cc);
-        if ((nd->x >> 1) < cc)
-            sc = (ph_u8) (sc + LD_COLS);
-        r = (ph_s8) ((nd->y >> 1) - cr);
-        if (sc >= 40 || r < 0 || r >= LD_VIEW_ROWS)
-            continue;
-        at = (ph_u16) (0xD800u + (ph_u16) r * 40 + sc);
-        ld_cl_lo[i] = (ph_u8) at;
-        ld_cl_hi[i] = (ph_u8) (at >> 8);
-        ld_cl_c[i] = (ph_u8) (LD_CL_DEF | ld_ncol[ch - LD_NODE]);
-        ++i;
-        ++n;
+        if (ch >= (ph_u8) (LD_NODE + ld_sym))
+        {
+            ld_sym_xy (nd);
+            c = ld_fx;
+            y = (ph_s8) ld_fy;
+            e = 4;
+        }
+        else
+        {
+            c = (ph_u8) (nd->x >> 1);
+            y = (ph_s8) (nd->y >> 1);
+            e = 1;
+        }
+        for (j = 0; j < e; ++j, ++ch)
+        {
+            if (n == LD_CL_N)
+                return n;
+            if (j == 1 || j == 3)
+                if (++c == LD_COLS)
+                    c = 0;
+            if (j == 2)
+                c = ld_fx;
+            sc = (ph_u8) (c - cc);
+            if (c < cc)
+                sc = (ph_u8) (sc + LD_COLS);
+            r = (ph_s8) (y + (j >> 1) - cr);
+            if (sc >= 40 || r < 0 || r >= LD_VIEW_ROWS)
+                continue;
+            at = (ph_u16) (0xD800u + (ph_u16) r * 40 + sc);
+            ld_cl_lo[i] = (ph_u8) at;
+            ld_cl_hi[i] = (ph_u8) (at >> 8);
+            ld_cl_c[i] = (ph_u8) (LD_CL_DEF | ld_ncol[ch - LD_NODE]);
+            ++i;
+            ++n;
+        }
     }
     return n;
 }
@@ -510,6 +534,7 @@ main (void)
     WL_CLEAR ();
     memcpy (&g_uqm.seed, h + 1, 4);
     memcpy (&g_uqm.crew_enlisted, (const ph_u8 *) (h + 1) + 4, 2);
+    g_uqm.star_index = ((const ph_u8 *) (h + 1))[6];
     g_uqm.landers = 1;
     g_res.game_ok = 1;
 #endif

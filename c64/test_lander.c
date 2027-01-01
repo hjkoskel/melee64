@@ -116,6 +116,7 @@ write_ho (unsigned star, unsigned planet, int moon)
     }
     put (f, g_uqm.seed, 4);
     put (f, g_uqm.crew_enlisted, 2);
+    put (f, g_uqm.star_index, 1);
     fclose (f);
 }
 
@@ -493,8 +494,8 @@ story_run (void)
                 lnd.bio_level, lnd.rep_n);
         for (k = 0; k < lnd.rep_n; ++k)
             printf (" %u.%u", lnd.rep_disc[k], lnd.rep_index[k]);
-        printf ("%s%s\n", off ? ", taken off" : "",
-                sh ? " (its shield lifted)" : "");
+        printf ("%s%s, symbol %u\n", off ? ", taken off" : "",
+                sh ? " (its shield lifted)" : "", lnd_find_sym ());
         if (t->flag && getGameState (t->flag, t->flag_end) != t->flag_v)
             FAIL ("%s: the state %u", t->what,
                     getGameState (t->flag, t->flag_end));
@@ -580,6 +581,7 @@ main (int argc, char **argv)
                 if (wk >= 0 && ((int) i != wp || m != wm))
                     continue;
                 memcpy (&g_uqm, &saved, sizeof g_uqm);
+                g_uqm.star_index = star_table[k].index;
                 sys_load ((ph_u16) k);
                 w = &g_sys.planet[i];
                 if (m >= 0)
