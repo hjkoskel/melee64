@@ -37,6 +37,11 @@ rare (ph_u8 selector)
         gev_load ();
     ((void (*) (ph_u8)) gev_slot) (selector);
 }
+#elif defined (__CC65__) && defined (OR_RCHK)
+/* (ORBIT's check, orbit_t: it moves no clock, so no rare event falls
+ * due; gameevr64.c is left out for orbtopo's RAM, make vice-orbit
+ * compares with the host's) */
+#define rare(s) ((void) (s))
 #else
 #define rare gev_rare
 #endif

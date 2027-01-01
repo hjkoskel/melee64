@@ -697,6 +697,7 @@ define orb_ovl
 	ld65 -C orbovl.cfg -m $(1)ovl/orbtopo.map -o $(1)ovl/orbtopo.raw \
 	    $(1)ovl/thdr.o $(1)ovl/otopo.o $(1)ovl/otopoa.o $(1)ovl/topo.o \
 	    $(1)ovl/topoa.o $(1)ovl/rand.o $(1)ovl/syms.o c64.lib
+	$(PYTHON) tools/omain.py $(1).map
 	cc65 -t c64 -Ors -I. -DPRG_ORBIT -o $(1)ovl/osph.s game/orbsph64.c
 	ca65 -t c64 -o $(1)ovl/osph.o $(1)ovl/osph.s
 	ca65 -t c64 -o $(1)ovl/orend.o game/orbrend_c64.s
@@ -735,6 +736,7 @@ endef
 ORB_GEV_DEP = game/orbclk64.c game/clock64.c game/gameev64.c game/gameevr64.c \
               game/gstate64.h data/stars64.h
 ORB_OVL_DEP = game/orbtopo64.c game/orbtopo_c64.s game/orbsph64.c game/orbsph64.h \
+              tools/omain.py \
               game/topunp_c64.s game/unlzb.inc orbunp.cfg tools/toppack.py \
               tools/lzb.py \
               game/orbsphr_c64.s \
@@ -751,10 +753,13 @@ orbit_tripovl/orbtopo: orbit_trip.prg $(ORB_OVL_DEP) $(ORB_GEV_DEP)
 	$(call orb_ovl,orbit_trip)
 	$(if $(ORB_GEV),$(call orb_gevo,orbit_trip,$(OR_FLAGS) $(ORB_GEV) -DSS_OVL_MAIN -DOR_TRIP))
 
-# the orbit check (OR_RCHK: game/ortest64.c instead of the player)
+# the orbit check (OR_RCHK: game/ortest64.c instead of the player; no
+# rare events, gameevr64.c: it moves no clock, and orbtopo's sorted
+# faults need the main RAM, orbtopo.cfg)
 orbit_t.prg: $(ORBIT_SRC) game/ortest64.c $(GAME_HDR) $(SS_DATA) prg.cfg
 	$(CL65) $(UQM_PRG_FLAGS) $(OR_FLAGS) -DSS_OVL_MAIN -DOR_RCHK $(SS_ASFLAGS) $(SS_IOFLAGS) $(OR_ASFLAGS) \
-	    $(OR_LDFLAGS) -m orbit_t.map -Ln orbit_t.lbl -o $@ $(ORBIT_SRC) \
+	    $(OR_LDFLAGS) -m orbit_t.map -Ln orbit_t.lbl -o $@ \
+	    $(filter-out game/gameevr64.c,$(ORBIT_SRC)) \
 	    game/ortest64.c game/gnew64.c
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ orbit_t.map $(RES_LOW)

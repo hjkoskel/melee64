@@ -71,6 +71,12 @@
 #define ORB_PACKED  0xDC40u         /* ... its rows (not in $E000-$E2FF:
                                      * the loader's, loading orbsph)  */
 #define ORB_PACKED2 0xC000u         /* ... moved by orbsph            */
+/* orbtopo's faults sorted (topo_c64.s hsort): in ORBIT's main RAM, 20
+ * pages to $B0FF; below them, from ORB_TOPOHI, some of its variables
+ * (orbovl.cfg TOPOHI, 512 bytes): above each ORBIT build's BSS (checked
+ * by tools/omain.py), free while orbtopo runs */
+#define ORB_TOPOHI  0x9B00u
+#define ORB_FLT     0x9D00u
 
 /* the planet's place: its sprites' top left (the VIC's coordinates;
  * the sphere x 90 .. 159, y 2 .. 67 of the screen) */

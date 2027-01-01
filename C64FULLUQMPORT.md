@@ -635,8 +635,10 @@ all the events (5 KB) only for the debug keys' days; it needs no room.
   buffers are all at $C400 and up): `orbtopo`'s variables (655 bytes)
   could go there and leave the overlay 779 bytes of code room (124
   now), as could the sorted fault groups' tables (about 1 KB) that
-  would speed the half map's faults (48% of it). Tried the same day:
-  not worth it as it stands (§11, "ORBIT's turning planet").
+  would speed the half map's faults (48% of it). Done the same day
+  (§11, "ORBIT's turning planet": the faults sorted into $9D00-$B0FF,
+  some of `orbtopo`'s variables at $9B00; `tools/omain.py` checks that
+  each ORBIT build's BSS ends below $9B00).
 - **The disk:** the race code and the solar systems' generator overlays
   (`ssfl*`, `ssgen*`) still pack to 57% (about 75 and 25 blocks); the
   text, the portraits and the programs are packed already.
@@ -2625,7 +2627,25 @@ entered and left):**
     blocks (about 150k cycles more to load): 0.07 s in all. It would pay
     with the 8 loops made at the start from one (the file no bigger) and
     an out-of-place sort (the faults' 2.5 KB in main RAM, with `orbit_t`
-    taking its events as `gevo` too).
+    taking its events as `gevo` too): next.
+  - **The fault groups made at the start, in ORBIT's main RAM
+    (2027-01-01, exact):** `topo_c64.s` `hsort` (the half map only)
+    counts each chunk's faults in LANDER's 8 groups (the lines' ways,
+    the depth's sign), copies them in that order to ORBIT's main RAM
+    (`ORB_FLT` $9D00, a field at a time through their places, kept for
+    a moment where the packed rows go), and makes a loop for each group
+    that has faults, a page each, where the faults were: one template in
+    the file, its chunk's field pages added and its group's opcodes
+    turned (clc/sec, bcc/bcs, inc/dec: eor $20; adc/sbc: eor $80). A row
+    runs the pieces and patches nothing. The sums (`ORB_ACC`) and the
+    row (`orb_row`) are constants in the half map's code now (no
+    patching at the start), which keeps `orbtopo` at 21 blocks (5,256
+    packed bytes); its variables for this are at $9B00-$9CFF
+    (`orbovl.cfg` TOPOHI, with `topo_act`). `orbit_t` leaves the rare
+    events out (it moves no clock) to end its BSS at $9AC4. The trip
+    world: the faults' rows 58.4k → 48.3k cycles, their set-up and sort
+    494k → 597k; `orb_topo` 4.18M → 3.92M cycles (0.26 s an orbit).
+    `make vice-orbit` and `vice-lander-all` match the host.
   - **Where the time goes now** (the trip disk, back from the lander,
     14.9 s to the report): the switch 5.3 s, the system's generator
     1.1 s, the set-up 0.6 s, `orbtopo`'s load 1.1 s, the half map

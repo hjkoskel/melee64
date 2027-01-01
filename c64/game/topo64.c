@@ -97,7 +97,11 @@ static ph_u8 n_craters;
 #pragma bss-name (push, "TOPOFIRST")
 SHARED ph_u8 topo_first[H];
 #pragma bss-name (pop)
-SHARED ph_u8 topo_act[TOPO_MAX_CRATERS], topo_nact;
+/* (... topo_act in ORBIT's main RAM, orbovl.cfg TOPOHI) */
+#pragma bss-name (push, "TOPOHI")
+SHARED ph_u8 topo_act[TOPO_MAX_CRATERS];
+#pragma bss-name (pop)
+SHARED ph_u8 topo_nact;
 #else
 SHARED ph_u8 topo_first[H], topo_act[TOPO_MAX_CRATERS], topo_nact;
 #endif

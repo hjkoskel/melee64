@@ -36,6 +36,8 @@ TABLE = {
     "orbrend_c64.s:P1": "ORB_P1", "orbrend_c64.s:P2": "ORB_P2",
     "orbrend_c64.s:P3": "ORB_P3", "orbrend_c64.s:MSK": "ORB_MSK",
     "orbrend_c64.s:DST": "ORB_DST", "orbrend_c64.s:RT": "ORB_RENDT",
+    "topo_c64.s:ORB_ACC": "ORB_ACC", "topo_c64.s:ORB_FLT": "ORB_FLT",
+    "topo_c64.s:ORB_PACKED": "ORB_PACKED",
     "orbrend_c64.s:NROWS": "SPH_SY", "orbrend_c64.s:SPLIT": "21 - SPH_OY",
     "orbrend_c64.s:HW": "ORB_HW", "orbrend_c64.s:PTRS": "ORB_SPR - 8",
     "orbrend_c64.s:BLOCK": "ORB_BLOCK",
@@ -303,7 +305,7 @@ LEFT0 LEFT1 CA CB CHALF CNEXT CSPAN F_X0 F_X1L F_X1H F_G0 F_R0 F_Q0 F_G1
 F_R1 F_Q1 F_FL NFLD FL81 rptr rcnt ffix fbuf lit CMAX CKEEP CODE_END CHLO CHHI CTRK CSEC
 HSEED TOP_END OV_R2 OV_XL OV_XH OV_SA OV_SB OV_A1 OV_B1 OV_T OV_RX OV_SM
 OV_C OV_N OV_Q OV_RA OV_RB OV_SIZE BMP SCR LS_LINE LS_CLINE LS_GREY LS_LEN
-LS_COL""".split())
+LS_COL MAXPC ROW""".split())
 # (topo_c64.s's fault and crater layouts are topo64.c's own: fault_put,
 # its struct crater; checked by make vice-lander's map)
 

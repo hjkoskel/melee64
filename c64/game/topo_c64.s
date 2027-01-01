@@ -139,80 +139,31 @@ _topo_asm_init:
 .ifndef TOPO_HALF
         jsr pf_make
 .endif
+.ifndef TOPO_HALF
         lda _topo_acc               ; the sums' low bytes
         ldx _topo_acc + 1
-.ifdef TOPO_HALF
-        patch a_lo1
-        patch a_lo1s
-        patch a_lo2
-        patch a_lo2s
-        patch a_lo3
-        patch a_lo3s
-        patch a_lo4
-        patch a_lo4s
-        patch a_lo5
-        patch s_lo
-        patch s_lz
-        jsr patch1                  ; (the odd cells': + 1)
-        patch s_lo1
-        patch s_lz1
-        jsr unpatch1
-.endif
         patch c_lo
-.ifdef TOPO_HALF
-        clc                         ; their high bytes
-        adc #W + 1
-        bcc :+
-        inx
-:       patch a_hi1
-        patch a_hi2
-        patch a_hi3
-        patch a_hi4
-        patch a_hi5
-        patch s_hi
-        patch s_hz
-        jsr patch1
-        patch s_hi1
-        patch s_hz1
-        jsr unpatch1
-.else
         inx                         ; their high bytes: a page on
-.endif
         patch c_hi
+.endif
+.ifndef TOPO_HALF
         lda _topo_row
         ldx _topo_row + 1
         patch r_sum
         patch r_vl
         patch r_vl2
         patch r_vs
-.ifdef TOPO_HALF
-        patch r_c1
-        patch r_c2
-.endif
         jsr dpatch
+.endif
         ldx #W                      ; the sums cleared
         lda #0
-c_lo:   sta $FFFF,x
-c_hi:   sta $FFFF,x
+c_lo:   sta ACC_LO,x
+c_hi:   sta ACC_HI,x
         dex
         cpx #$FF
         bne c_lo
         rts
 
-.ifdef TOPO_HALF
-; A/X + 1 (patch1), - 1 (unpatch1)
-patch1: clc
-        adc #1
-        bcc :+
-        inx
-:       rts
-unpatch1:
-        sec
-        sbc #1
-        bcs :+
-        dex
-:       rts
-.endif
 
 ; --- DeltaTopography's row ----------------------------------------------
 
@@ -234,13 +185,26 @@ NFLD  = 10
 bas  = ptr1                         ; the row's sum
 fl   = tmp3                         ; the fault's bits
 blo  = tmp4                         ; l1's x, low
-.ifndef TOPO_HALF
 d2z  = tmp1                         ; 2 depth (the groups' loops)
 yend = tmp2                         ; ... the piece's end (0: 256)
+.ifdef TOPO_HALF
+; the sums (orbtopo64.c WORK_B, orbsph64.h ORB_ACC; make chkasm): W + 1
+; low bytes, then W + 1 high bytes (as topo_acc: the row's sum patched)
+ORB_ACC = $DA58
+ACC_LO = ORB_ACC
+ACC_HI = ACC_LO + W + 1
+; the faults sorted (orbsph64.h ORB_FLT): in ORBIT's main RAM, above each
+; ORBIT build's BSS (tools/omain.py), 2 chunks of NFLD pages at most
+ORB_FLT = $9D00
+; the row: ORBIT's orb_row (orbtopo64.c topo_row)
+        .import _orb_row
+ROW = _orb_row
+.else
 ; the sums (topo64.c generate: work B's start, main_lander.c TOPO_B; make
 ; chkasm), page aligned: no page crossed
 ACC_LO = $D400
 ACC_HI = ACC_LO + 256
+ROW = $FFFF                         ; (topo_row: patched)
 .endif
 ; ... the faults' making's (after its TFB_Randoms)
 x0t  = tmp1                         ; l0's top, bottom
@@ -314,20 +278,14 @@ _topo_faults_init:
         sta _topo_base0
         sta _topo_base0 + 1
         sta sgn
-.ifdef TOPO_HALF
-        lda #<fixone
-        sta fend + 1
-        lda #>fixone
-        sta fend + 2
-        lda #<init1
-        ldx #>init1
-        jmp each
-.else
         lda #1
         sta frst
         lda #<init1
         ldx #>init1
         jsr each
+.ifdef TOPO_HALF
+        jmp hsort
+.else
         jmp fsort
 .endif
 
@@ -496,171 +454,396 @@ lf_g:   eor #$FF                    ; g = 255 - f
         rts
 
 .ifdef TOPO_HALF
+
+; --- the faults' groups (the half map) ----------------------------------
+;
+; As LANDER's (below): each chunk's faults in 8 groups by their kind (the
+; lines' ways, the depth's sign), a loop each without the bits' tests.
+; Here the chunk is copied in its groups' order (a counting sort) into
+; ORBIT's main RAM (ORB_FLT), and the loops are made where the faults
+; were (work A: a page each, 8 of a chunk's 10) from one template, the
+; piece's chunk's field pages and its group's opcodes written in: the
+; overlay's file holds one loop, and a row patches nothing.
+
+; (sorting) each fault's group, then its place: where the packed rows go
+; (orbsph64.h ORB_PACKED; orbtopo64.c writes them after the map)
+ORB_PACKED = $DC40
+
+        .segment "TOPOHI"           ; (orbovl.cfg: main RAM, no file)
+gcl:    .res 8                      ; (sorting) each group's count
+gch:    .res 8
+gnx:    .res 8                      ; ... its next place
+son:    .res 1                      ; ... the chunk's faults (0: 256)
+dpg:    .res 1                      ; ... its sorted chunk's first page
+fcn:    .res 1                      ; ... the fields to copy
+lpg:    .res 1                      ; the first piece's loop's page
+frst:   .res 1                      ; not 0: the first row to come
+pci:    .res 1                      ; a piece
+npc:    .res 1                      ; ... their number
+gg:     .res 1                      ; (making a loop) its group
+gpg:    .res 1                      ; ... its chunk's first page
+MAXPC = 16                          ; 2 chunks x 8 groups
+pc_y0:  .res MAXPC                  ; each piece: its first fault, its end
+pc_y1:  .res MAXPC                  ; (0: 256)
+pc_pg:  .res MAXPC                  ; ... its chunk's first page
+pc_g:   .res MAXPC                  ; ... its group
+        .code
+
+        .assert <ORB_FLT = 0, error, "ORB_FLT: a page's start"
+        .assert ORB_FLT + 2 * NFLD * 256 <= $B180, error, "ORB_FLT: room"
+
+; the template's field operand (op field f,y: its high byte f, the
+; chunk's first page added)
+ntf .set 0
+        .macro tf op, f
+        .local site
+site:   op a:f * 256,y
+        .ident (.sprintf ("tfo%d", ntf)) = site + 2 - tmpl
+ntf     .set ntf + 1
+        .endmacro
+
+; the next instruction's opcode the other way in the groups with bit (1:
+; l0 to the left, 2: l1, 4: -depth): clc/sec, bcc/bcs, inc/dec (even
+; opcodes, eor $20), adc/sbc (odd, eor $80)
+nvs .set 0
+        .macro vs bit
+        .ident (.sprintf ("vso%d", nvs)) = * - tmpl
+        .ident (.sprintf ("vsb%d", nvs)) = bit
+nvs     .set nvs + 1
+        .endmacro
+
+; group 0's loop (+depth, both lines to the right), faults Y to yend (0:
+; 256): as LANDER's floop.  A line a row on: x += q, + 1 if g + r carries
+; (g then 108 more, C clear after); to the left x -= q, - 1 if it
+; carries: the opcodes' C for the x's sum set (or clear) on both ways
+tmpl:
+t_lf:   tf lda, F_X1H
+        bne t_w0                    ; b >= 256: past W
+        tf lda, F_X1L
+        tf cmp, F_X0
+        beq t_ls
+        bcc t_ls                    ; b <= a: nothing
+        cmp #W + 1
+        bcs t_w2                    ; b > W
+        tax
+        vs 4                        ; at b: - 2 depth
+        sec
+        lda ACC_LO,x
+        vs 4
+        sbc d2z
+        sta ACC_LO,x
+        vs 4
+        bcs :+
+        vs 4
+        dec ACC_HI,x
+:
+t_la:   tf ldx, F_X0                ; at a: + 2 depth
+        vs 4
+        clc
+        lda ACC_LO,x
+        vs 4
+        adc d2z
+        sta ACC_LO,x
+        vs 4
+        bcc :+
+        vs 4
+        inc ACC_HI,x
+:
+t_ls:   clc                         ; l0 a row on
+        tf lda, F_G0
+        tf adc, F_R0
+        bcc t_n0
+        adc #255 - DY               ; (C: 108; C clear after)
+        vs 1
+        sec
+        vs 1
+        bcs t_m0
+t_n0:   vs 1
+        clc
+t_m0:   tf sta, F_G0
+        tf lda, F_X0
+        vs 1
+        tf adc, F_Q0
+        tf sta, F_X0
+        clc                         ; l1
+        tf lda, F_G1
+        tf adc, F_R1
+        bcc t_n1
+        adc #255 - DY
+        vs 2
+        sec
+        vs 2
+        bcs t_m1
+t_n1:   vs 2
+        clc
+t_m1:   tf sta, F_G1
+        tf lda, F_X1L
+        vs 2
+        tf adc, F_Q1
+        tf sta, F_X1L
+        vs 2
+        bcc t_d1
+        tf lda, F_X1H
+        vs 2
+        adc #0
+        tf sta, F_X1H
+t_d1:   iny
+        cpy yend
+        bne t_lf
+        rts
+t_w0:   tf lda, F_X1L
+t_w2:   sec                         ; b - W (its low byte: b < 2 W)
+        sbc #W
+        tax
+        vs 4                        ; at b - W: - 2 depth
+        sec
+        lda ACC_LO,x
+        vs 4
+        sbc d2z
+        sta ACC_LO,x
+        vs 4
+        bcs :+
+        vs 4
+        dec ACC_HI,x
+:       vs 4                        ; the rest: + 2 depth
+        clc
+        lda bas
+        vs 4
+        adc d2z
+        sta bas
+        vs 4
+        bcc t_la
+        vs 4
+        inc bas + 1
+        clv
+        bvc t_la                    ; (always)
+tmpl_end:
+TSIZE = tmpl_end - tmpl
+        .assert TSIZE <= 256, error, "the loop: a page"
+
+tf_off: .repeat ntf, I
+        .byte .ident (.sprintf ("tfo%d", I))
+        .endrepeat
+; (the bit 1 ones, then 2, then 4)
+vn1 .set 0
+vn2 .set 0
+vs_off: .repeat 3, B
+        .repeat nvs, I
+        .if .ident (.sprintf ("vsb%d", I)) = 1 << B
+        .byte .ident (.sprintf ("vso%d", I))
+        .if B = 0
+vn1     .set vn1 + 1
+        .elseif B = 1
+vn2     .set vn2 + 1
+        .endif
+        .endif
+        .endrepeat
+        .endrepeat
+
+; the group of fault Y in A (fld: its chunk's fields patched)
+grp:    fld lda, F_FL
+        and #LEFT0 | LEFT1 | $80
+        bpl :+
+        eor #$80 | 4
+:       rts
+
+; topo_faults_init's end (the random numbers made): each chunk counted by
+; group, a piece each group that has any, the chunk copied in the groups'
+; order to ORB_FLT; then topo_flt is ORB_FLT, and the loops made where
+; the faults were
+hsort:  lda _topo_flt + 1
+        sta page
+        sta lpg
+        lda #>ORB_FLT
+        sta dpg
+        lda #0
+        sta npc
+        lda _topo_nf
+        sta cnt
+        lda _topo_nf + 1
+        sta cnt + 1
+        ora cnt
+        bne hs_chunk
+        jmp hs_end                  ; (no faults)
+hs_chunk:
+        lda cnt + 1                 ; 256 or more: 256 (0), the rest
+        beq :+
+        lda #0
+        beq :++
+:       lda cnt
+:       sta son
+        lda page                    ; its fields (grp)
+        jsr patch_fields
+        ldx #7                      ; the counts
+        lda #0
+:       sta gcl,x
+        sta gch,x
+        dex
+        bpl :-
+        ldy #0
+hs_cnt: jsr grp
+        sta ORB_PACKED,y
+        tax
+        inc gcl,x
+        bne :+
+        inc gch,x
+:       iny
+        cpy son
+        bne hs_cnt
+        ldx #0                      ; each group's first place, a piece
+        lda #0
+hs_pl:  sta gnx,x
+        ldy npc
+        sta pc_y0,y
+        clc
+        adc gcl,x
+        sta pc_y1,y                 ; (its end; the next one's first)
+        pha
+        lda gcl,x
+        ora gch,x
+        beq :+                      ; (none: no piece)
+        lda dpg
+        sta pc_pg,y
+        txa
+        sta pc_g,y
+        inc npc
+:       pla
+        inx
+        cpx #8
+        bne hs_pl
+        ldy #0                      ; each fault's place
+:       ldx ORB_PACKED,y
+        lda gnx,x
+        inc gnx,x
+        sta ORB_PACKED,y
+        iny
+        cpy son
+        bne :-
+        lda page                    ; each field copied there
+        sta hs_s + 2
+        lda dpg
+        sta hs_d + 2
+        lda #NFLD
+        sta fcn
+hs_f:   ldy son
+hs_c:   dey
+        ldx ORB_PACKED,y
+hs_s:   lda $FF00,y
+hs_d:   sta $FF00,x
+        tya
+        bne hs_c
+        inc hs_s + 2
+        inc hs_d + 2
+        dec fcn
+        bne hs_f
+        lda cnt + 1                 ; the next chunk
+        beq hs_end
+        dec cnt + 1
+        lda cnt
+        ora cnt + 1
+        beq hs_end
+        clc
+        lda page
+        adc #NFLD
+        sta page
+        clc
+        lda dpg
+        adc #NFLD
+        sta dpg
+        jmp hs_chunk
+hs_end: lda #<ORB_FLT
+        sta _topo_flt
+        lda #>ORB_FLT
+        sta _topo_flt + 1
+        ; each piece's loop: the template on its page, its chunk's field
+        ; pages, its group's opcodes
+        lda #0
+        sta ptr1
+        tax
+hg_pc:  cpx npc
+        bne :+
+        rts
+:       stx pci
+        txa
+        clc
+        adc lpg
+        sta ptr1 + 1
+        lda pc_pg,x
+        sta gpg
+        lda pc_g,x
+        sta gg
+        ldy #TSIZE - 1
+:       lda tmpl,y
+        sta (ptr1),y
+        dey
+        cpy #$FF
+        bne :-
+        ldx #ntf - 1
+:       ldy tf_off,x
+        lda (ptr1),y
+        clc
+        adc gpg
+        sta (ptr1),y
+        dex
+        bpl :-
+        ldx #nvs - 1
+hg_v:   lda #1
+        cpx #vn1
+        bcc :+
+        lda #2
+        cpx #vn1 + vn2
+        bcc :+
+        lda #4
+:       and gg
+        beq hg_vn
+        ldy vs_off,x
+        lda (ptr1),y
+        lsr a
+        lda #$20
+        bcc :+
+        lda #$80
+:       eor (ptr1),y
+        sta (ptr1),y
+hg_vn:  dex
+        bpl hg_v
+        ldx pci
+        inx
+        bne hg_pc                   ; (always)
+
+; the row: each piece's loop; the first row the steep lines' m back after
+; (fixl); then the sums
 _topo_faults_row:
-        lda _topo_depth             ; 2 depth into the code
-        asl a
-        sta d2a + 1
-        sta d2b + 1
-        sta d2c + 1
-        sta d2d + 1
-        sta d2e + 1
-        sta d2f + 1
         lda _topo_base0
         sta bas
         lda _topo_base0 + 1
         sta bas + 1
-        lda #<fault
-        ldx #>fault
+        lda _topo_depth
+        asl a
+        sta d2z
+        ldx #0
+fr_pc:  cpx npc
+        beq fr_end
+        stx pci
+        txa
+        clc
+        adc lpg
+        sta fr_j + 2
+        lda pc_y1,x
+        sta yend
+        ldy pc_y0,x
+fr_j:   jsr $FF00
+        ldx pci
+        inx
+        bne fr_pc                   ; (always)
+fr_end: lda frst
+        beq :+
+        lda #0
+        sta frst
+        lda #<fixl
+        ldx #>fixl
         jsr each
-        lda #<fnext                 ; (the first row's fix done)
-        sta fend + 1
-        lda #>fnext
-        sta fend + 2
-        jmp sum
+:       jmp sum
 
-fault:  fld lda, F_FL
-        sta fl
-        fld lda, F_X1L
-        sta blo
-        fld ldx, F_X0               ; a
-        fld lda, F_X1H
-        bne f_in                    ; b >= 256 > a
-        cpx blo
-        bcc f_in                    ; a < b
-        jmp steps                   ; (b <= a: nothing)
-f_in:   bit fl
-        bmi f_neg
-        ; +2 depth in [a, b): acc[a] += d2, acc[b] -= d2 (wrapping:
-        ; base += d2, acc[b - W] -= d2)
-        clc
-a_lo1:  lda $FFFF,x
-d2a:    adc #0
-a_lo1s: sta $FFFF,x
-        bcc :+
-a_hi1:  inc $FFFF,x
-:       fld lda, F_X1H
-        bne f_pw
-        ldx blo
-        cpx #W + 1
-        bcs f_pw
-f_ps:   sec
-a_lo2:  lda $FFFF,x
-d2b:    sbc #0
-a_lo2s: sta $FFFF,x
-        bcs steps
-a_hi2:  dec $FFFF,x
-        jmp steps
-f_pw:   lda blo                     ; (b - W < W: its low byte)
-        sec
-        sbc #W
-        tax
-        clc
-        lda bas
-d2c:    adc #0
-        sta bas
-        bcc f_ps
-        inc bas + 1
-        bcs f_ps
-        ; -2 depth: the same, negated
-f_neg:  sec
-a_lo3:  lda $FFFF,x
-d2d:    sbc #0
-a_lo3s: sta $FFFF,x
-        bcs :+
-a_hi3:  dec $FFFF,x
-:       fld lda, F_X1H
-        bne f_nw
-        ldx blo
-        cpx #W + 1
-        bcs f_nw
-f_na:   clc
-a_lo4:  lda $FFFF,x
-d2e:    adc #0
-a_lo4s: sta $FFFF,x
-        bcc steps
-a_hi4:  inc $FFFF,x
-        jmp steps
-f_nw:   lda blo
-        sec
-        sbc #W
-        tax
-        sec
-        lda bas
-d2f:    sbc #0
-        sta bas
-        bcs f_na
-        dec bas + 1
-        bcc f_na
-
-        ; the lines to the next row: x += q, + 1 if g + r carries (g
-        ; then 108 more); to the left the same, subtracted
-steps:  lda fl
-        lsr a
-        bcs l0_lf
-        clc
-        fld lda, F_G0
-        fld adc, F_R0
-        bcc :+
-        adc #255 - DY               ; (C: 108)
-        fld sta, F_G0
-        sec
-        bcs l0_r
-:       fld sta, F_G0
-l0_r:   fld lda, F_X0
-        fld adc, F_Q0
-        fld sta, F_X0
-        jmp line1
-l0_lf:  clc
-        fld lda, F_G0
-        fld adc, F_R0
-        bcc :+
-        adc #255 - DY
-        fld sta, F_G0               ; (C clear: x - q - 1)
-        bcc l0_l
-:       fld sta, F_G0
-        sec
-l0_l:   fld lda, F_X0
-        fld sbc, F_Q0
-        fld sta, F_X0
-
-line1:  lda fl
-        and #LEFT1
-        bne l1_lf
-        clc
-        fld lda, F_G1
-        fld adc, F_R1
-        bcc :+
-        adc #255 - DY
-        fld sta, F_G1
-        sec
-        bcs l1_r
-:       fld sta, F_G1
-l1_r:   fld lda, F_X1L
-        fld adc, F_Q1
-        fld sta, F_X1L
-        bcc fend
-        fld lda, F_X1H
-        adc #0
-        fld sta, F_X1H
-        jmp fend
-l1_lf:  clc
-        fld lda, F_G1
-        fld adc, F_R1
-        bcc :+
-        adc #255 - DY
-        fld sta, F_G1
-        bcc l1_l
-:       fld sta, F_G1
-        sec
-l1_l:   fld lda, F_X1L
-        fld sbc, F_Q1
-        fld sta, F_X1L
-        bcs fend
-        fld lda, F_X1H
-        sbc #0
-        fld sta, F_X1H
-
-fend:   jmp fnext                   ; (the first row: fixone)
 .else
 
 ; --- the faults' groups (LANDER) ----------------------------------------
@@ -962,11 +1145,9 @@ fg7:    floop 7
 .endif
 
         ; the first row: the steep lines' m back (x -= the step's sign m)
-.ifndef TOPO_HALF
 fixl:   fld lda, F_FL               ; (from each: its bits first)
         sta fl
-.endif
-fixone: lda fl
+        lda fl
         and #$0C
         beq fx1
         lsr a
@@ -1026,35 +1207,35 @@ sum:    clc
         ldx #0
         clc
 s_cell: lda blo
-s_lo:   adc $FFFF,x
+s_lo:   adc ACC_LO,x
         sta blo
         tya
-s_hi:   adc $FFFF,x
+s_hi:   adc ACC_HI,x
         tay
         bne s_cl
         lda blo
         eor #$80
-r_sum:  sta $FFFF,x
+r_sum:  sta a:ROW,x
 s_odd:  lda #0
-s_lz:   sta $FFFF,x
-s_hz:   sta $FFFF,x
+s_lz:   sta ACC_LO,x
+s_hz:   sta ACC_HI,x
         clc
         lda blo
-s_lo1:  adc $FFFF,x
+s_lo1:  adc ACC_LO + 1,x
         sta blo
         tya
-s_hi1:  adc $FFFF,x
+s_hi1:  adc ACC_HI + 1,x
         tay
         lda #0
-s_lz1:  sta $FFFF,x
-s_hz1:  sta $FFFF,x
+s_lz1:  sta ACC_LO + 1,x
+s_hz1:  sta ACC_HI + 1,x
         inx
         inx
         cpx #W
         bne s_cell
         lda #0                      ; acc[W] (b = W)
-a_lo5:  sta $FFFF,x
-a_hi5:  sta $FFFF,x
+a_lo5:  sta ACC_LO,x
+a_hi5:  sta ACC_HI,x
         rts
 s_cl:   bmi :+                      ; (Y's sign)
         lda #127
@@ -1224,8 +1405,8 @@ ndsites .set 0
         tay
         lda dtab,y
         clc
-rd:     adc a:$FFFF,x
-rs:     sta a:$FFFF,x
+rd:     adc a:ROW,x
+rs:     sta a:ROW,x
         inx
         .ident (.sprintf ("dsite%d", ndsites)) = rd
         .ident (.sprintf ("dsite%d", ndsites + 1)) = rs
@@ -1301,10 +1482,10 @@ _topo_validate_row:
         ldx #0
 v_cell: sec
         lda tmp1
-r_vl:   sbc $FFFF,x
+r_vl:   sbc a:ROW,x
         bvs v_big
 v_ok:
-r_vl2:  lda $FFFF,x
+r_vl2:  lda a:ROW,x
         sta tmp1
         inx
         cpx #RW
@@ -1313,7 +1494,7 @@ r_vl2:  lda $FFFF,x
 v_big:  cmp #$80
         beq v_ok
         lda tmp1
-r_vs:   sta $FFFF,x
+r_vs:   sta a:ROW,x
         inx
         cpx #RW
         bne v_cell
@@ -1486,8 +1667,8 @@ s_ret:  rts
 _topo_compact:
         ldx #0
         ldy #0
-r_c1:   lda $FFFF,y
-r_c2:   sta $FFFF,x
+r_c1:   lda ROW,y
+r_c2:   sta a:ROW,x
         iny
         iny
         inx
@@ -1498,10 +1679,12 @@ r_c2:   sta $FFFF,x
 
 ; the row's address (A, X) into the dither's operands (after them: their
 ; count known)
+.ifndef TOPO_HALF
 dpatch: .repeat ndsites, I
         patch .ident (.sprintf ("dsite%d", I))
         .endrepeat
         rts
+.endif
 
 .ifndef TOPO_HALF
 ; patch_fields' sites (pf_make): for each field, its first site + 2 from
