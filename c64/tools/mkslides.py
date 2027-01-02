@@ -42,6 +42,10 @@ in PAL frames (UQM's ms / 20), 16 bits, low byte first:
   $09         TFO: the text away
   $0A         CLS: black, no picture
   $0B n       MUSIC: tune n of TUNES (main_slides.c; tools/mkmusic.py)
+  $0C n       ANIM: the animation sa<n> played (tools/mkvictory.py)
+The ending's script ("sf") starts with UQM's victory sequences
+(cutscene/ending/ending.txt: victory1.txt, victory2.txt, then
+final.txt): each its tune, its animation, its fade (victory_ops).
 UQM's DIMS, TC, TBC, TE, FONT, TFC, TVA (the text: white on black at
 the bottom) are left out.
 """
@@ -76,7 +80,8 @@ PRES = (("si", "cutscene/intro/intro.txt"),
         ("sf", "cutscene/ending/final.txt"))
 SKIP = {"DIMS", "TC", "TBC", "TE", "FONT", "TFC", "TVA"}
 # MUSIC's tunes, in main_slides.c's order (game/slmus_c64.s)
-TUNES = ["cutscene/intro/introx.mod", "cutscene/ending/victoryf.mod"]
+TUNES = ["cutscene/intro/introx.mod", "cutscene/ending/victoryf.mod",
+         "cutscene/ending/victory1.mod", "cutscene/ending/victory2.mod"]
 
 
 def entries(path):
@@ -168,6 +173,17 @@ def script(content, path, pics):
         else:
             sys.exit("mkslides: %s: opcode %s" % (path, op))
     return bytes(out + [0])
+
+
+def victory_ops():
+    """victory1.txt and victory2.txt's opcodes but the drawing (the
+    animations'): CLS, MUSIC, ANIM, then victory1's WAIT 400 and FTB
+    400, victory2's FTB 800"""
+    return bytes(
+        [10, 11, TUNES.index("cutscene/ending/victory1.mod"), 12, 1,
+         2] + word(frames("400")) + [5] + word(frames("400") + 5) +
+        [10, 11, TUNES.index("cutscene/ending/victory2.mod"), 12, 2,
+         5] + word(frames("800") + 5))
 
 
 def petscii(c):
@@ -304,8 +320,14 @@ def main():
     os.makedirs(outdir, exist_ok=True)
     pics = []
     smax = zmax = 0
+    import mkvictory
+    anims = mkvictory.write(content, outdir)
+    amax = max(n for n, r in anims)
+    rmax = max(r for n, r in anims)
     for name, path in PRES:
         s = script(content, path, pics)
+        if name == "sf":
+            s = victory_ops() + s
         smax = max(smax, len(s))
         with open(os.path.join(outdir, name), "wb") as f:
             f.write(bytes([0, 0x60]) + s)      # (a load address)
@@ -329,8 +351,11 @@ def main():
                 "\n * generated) */\n#ifndef SLIDES64_H\n#define SLIDES64_H\n"
                 "#define SL_ROWS %d\n#define SL_SCRIPT_MAX %d\n"
                 "#define SL_PACKED_MAX %d\n#define SL_PICTURES %d\n"
+                "#define SL_ANIM_MAX %d\n#define SL_BIG %d\n"
                 "#endif\n" % (ROWS, (smax + 255) & ~255, (zmax + 255) & ~255,
-                              len(pics)))
+                              len(pics), amax, max(
+                                  ((zmax + 255) & ~255) + ROWS * 400,
+                                  amax + rmax)))
     if len(sys.argv) > 4:
         preview(looks, sys.argv[4])
 

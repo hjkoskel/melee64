@@ -431,6 +431,15 @@ left. Your flagship's captain is you.
   a bounty in resource units (RU).
 - **Lose the flagship** and the game is over.
 
+**The end.** When you win the battle at the Sa-Matra, the game asks for
+disk 2 and plays the ending as UQM does:
+1. Your flagship flies into the Sa-Matra and the escape pod comes out.
+2. From the pod, the countdown runs from 10.0 to 00.0 and the Sa-Matra
+   explodes.
+3. The slides with their text, the outtakes and the credits follow.
+
+Fire skips the animations. Then the game asks for disk 1 again.
+
 ---
 
 ## 11. The starbase

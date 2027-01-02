@@ -380,6 +380,15 @@ CS = vc.label("comm.lbl", "_comm_script")
 CS_I = CS + 24                      # (script_i, script_up: after it)
 
 
+def slides_end():
+    """SLIDES' RAM's end (its BSS, slides.map)"""
+    for ln in open("slides.map"):
+        m = re.match(r"BSS\s+([0-9A-F]{6})\s+([0-9A-F]{6})\s", ln)
+        if m:
+            return int(m.group(2), 16)
+    return 0xFFFF
+
+
 def comm_keys(s, keys):
     """COMM's keys, from the first (its read index set back)"""
     vc.poke(s, CS, list(keys) + [0])
@@ -712,8 +721,11 @@ def step_intro(img, story):
         vc.poke(s, script + presses[0], [IN_FIRE, 0])
         presses[0] += 1
     s = wait_prog(P_SLIDES)
-    need(vc.mem(s, CS_I, 1) == [1], "COMM's key index not after "
-         "comm_script (CS_I)")
+    # (COMM's RAM as it left it: where SLIDES' own does not reach, its
+    # buffer for the ending's animations above)
+    if CS_I > slides_end():
+        need(vc.mem(s, CS_I, 1) == [1], "COMM's key index not after "
+             "comm_script (CS_I)")
     t0 = time.time()
     asked = [False, False]
     while time.time() - t0 < LIMIT:

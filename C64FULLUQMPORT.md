@@ -1707,6 +1707,37 @@ reductions and how it is checked.
     `tools/viceend.py` and `tools/vicesam.py` change the disks there.
   - The game over (a lost game) stays the text screen of Phase 8: UQM
     shows no slides there either, only its own `RestartMenu`.
+  - **The victory sequences** (2027-01-02): before the ending's slides,
+    UQM's two animations (`cutscene/ending/victory1.txt`: the flagship
+    flies into the Sa-Matra, its escape pod comes out; `victory2.txt`:
+    the countdown 10.0 to 00.0 from the pod, the blast), as UQM draws
+    them (`intro.c`: the SIS is the flagship's skeleton with the
+    Chmmr's fit, drives, jets and the bomb; the player's own 6 modules
+    are fixed ones), each with its own tune (`victory1`, `victory2`).
+    - `tools/mkvictory.py` makes the story disk's `sa1` (17.5 KB) and
+      `sa2` (24.8 KB): the picture by `mkslides.py`'s conversion, what
+      moves as hardware sprites (multicolour, expanded while the ship
+      is close: it is drawn at 90% so that it fits 6 of them; a new
+      look every other step, 8 a second, the places at each, 16),
+      what is too large for sprites as the picture's changed cells
+      (the countdown's Sa-Matra close by, the blast; in parts of at
+      most 2 KB unpacked), the digits as two hires sprites SLIDES
+      draws from the file's font. `mkvictory.py ... PREVIEW` draws the
+      files as the C64 plays them (`simulate`).
+    - SLIDES' opcode ANIM (`$0C`): the file loaded into the buffer the
+      pictures use (`SL_BIG`, 26.9 KB; 2.4 KB of RAM left), its events
+      played at their times: the sprites' blocks in the RAM under the
+      I/O (`$D000`: two sets of 8 in turn, the one not shown written;
+      the timer's two; an empty one), their registers put in by the
+      IRQ at line 251 once per time's events. The unpacking and the
+      cells are assembly (`slides_c64.s`; the pictures load faster
+      too). Fire ends an animation.
+    - The sprites end with the picture: the IRQ at line 219 turns them
+      off, and as a sprite begun goes on to its last row anyway, the
+      text's screen's sprite pointers are an empty block.
+    - `make vice-slides` (`--final`) sees the sprites;
+      `tools/viceslides.py` runs at the C64's pace under
+      `tools/vicerec.py` too (the ending on video: 4 minutes).
   - Not yet (then): the presentations' music (`introx.mod`,
     `victoryf.mod`; they came with §7.16).
 
@@ -1746,8 +1777,8 @@ reductions and how it is checked.
     is `mus_switch` (`res64.h`): the music stopped, then the resident
     switch.
   - **SLIDES:** the scripts' MUSIC (`mkslides.py`'s opcode $0B): the
-    intro plays `introx`, the ending `victoryf` (`victory1` and
-    `victory2` belong to UQM's movies, which the port does not have).
+    intro plays `introx`, the ending `victoryf`, its victory
+    sequences `victory1` and `victory2` (§7.15).
     The tune pauses while a picture loads, as the script's clock does.
     `make vice-slides` checks that it plays.
   - **LANDER:** UQM's orbit tune, from the landing on; its tick is at

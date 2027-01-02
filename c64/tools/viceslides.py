@@ -73,7 +73,7 @@ def subtitles(path):
     while i < len(b) and b[i]:
         op = b[i]
         i += 1
-        if op in (1, 11):           # DRAW, MUSIC: a byte
+        if op in (1, 11, 12):       # DRAW, MUSIC, ANIM: a byte
             i += 1
         elif op in (2, 3, 5, 6, 7):
             i += 2
@@ -115,8 +115,12 @@ def main():
     shutil.copyfile(d81, img)
     story = os.path.abspath(story)
     script = vc.label(slbl, "_sl_script")
+    # (tools/vicerec.py: at the C64's pace, with its sound)
+    pace = ["+warp", "-sound", "-sounddev", "pulse", "-soundrate", "44100",
+            "-soundbufsize", "150", "-VICIIfilter", "0",
+            "+VICIIshowstatusbar"] if vc.RECORD else ["-warp", "+sound"]
     vice = subprocess.Popen(
-        ["x64sc", "-pal", "-default", "-warp", "+sound", "-drive8type",
+        ["x64sc", "-pal", "-default"] + pace + ["-drive8type",
          "1581", "-remotemonitor", "-remotemonitoraddress",
          "ip4://127.0.0.1:%d" % vc.PORT, "-autostart", img],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -158,13 +162,19 @@ def main():
         music = [0, 0]                  # looks with the music playing, all
         t1 = time.time()
         n_shot = 0
-        while time.time() - t1 < 300:
+        spr = 0             # looks with sprites (the ending's animations)
+        while time.time() - t1 < 300 * (3 if vc.RECORD else 1):
             time.sleep(1)
             s = vc.connect()
             rs = rows(s)
             if any("game disk" in ln for ln in rs):
                 break
             split = vc.mem(s, vc.label(slbl, "_sl_split"), 1)[0]
+            if vc.mem(s, 0xD015, 1)[0]:
+                if spr < 6:
+                    vc.cmd(s, 'screenshot "%s" 2'
+                           % (shot[:-4] + "_anim%d.png" % spr))
+                spr += 1
             music[0] += vc.mem(s, busy, 1)[0] > 0
             music[1] += 1
             if split:
@@ -185,7 +195,10 @@ def main():
         print("viceslides: the presentation over after %d s: %d pictures, %d "
               "subtitles seen:%s" % (time.time() - t1, len(pics), len(subs),
                                      "".join("\n    | " + t for t in subs)))
+        print("viceslides: sprites in %d looks" % spr)
         check(len(pics) >= (3 if final else 4), "too few pictures")
+        if final:
+            check(spr >= 2, "the victory's animations not seen")
         check(len(subs) >= 6, "too few subtitles")
         # (the script's MUSIC: its tune plays on to the end; not at the
         # first looks, before the opcode)

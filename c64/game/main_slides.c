@@ -20,6 +20,14 @@
  *  while a picture loads, as the script's clock does).  RUN/STOP ends it
  *  (UQM's cancel).  The screen: game/slides_c64.s.
  *
+ *  ANIM n: UQM's victory sequences before the ending's slides (the
+ *  flagship into the Sa-Matra, the escape pod; the countdown, the
+ *  blast): the file "sa<n>" (tools/mkvictory.py, its format there)
+ *  loaded and played: the picture's cells changed, the sprites (their
+ *  blocks in the RAM under the I/O, $D000-: two sets of 8 taken in
+ *  turn, the one not shown written; the timer's two after them), the
+ *  countdown's digits drawn.  Fire ends it.
+ *
  *  Strict C89 (cc65 only).
  */
 
@@ -77,8 +85,13 @@ load_new (const char *name, ph_u16 addr)
 #define C_GREY   12
 
 static ph_u8 script[SL_SCRIPT_MAX];
-static ph_u8 packed[SL_PACKED_MAX];
-static ph_u8 pic[PIC_LEN];
+/* a picture's packed bytes and its unpacked, or an animation's file
+ * and a part of its cells unpacked */
+static ph_u8 big[SL_BIG];
+#define packed big
+#define pic    (big + SL_PACKED_MAX)
+#define anim_f big
+#define anim_raw (big + SL_ANIM_MAX)
 static ph_u8 cur;                       /* the picture drawn, 0xFF none */
 static ph_u8 stop, prev_keys, auto_play;
 static ph_u16 t_sync;
@@ -125,8 +138,86 @@ static void wait_frame (void)
         ;
 }
 
+/* --- the sprites (slides_c64.s sl_spr) ------------------------------- */
+
+extern ph_u8 sl_spr[39];
+extern volatile ph_u8 sl_spr_go;
+
+#define SPR_SLOT0 64                    /* $D000: the blocks' first    */
+#define SPR_TIMER (SPR_SLOT0 + 16)
+
+static ph_u8 spr_n, spr_set, timer_col;
+static ph_u8 spr_x[8], spr_y[8], spr_fl[8], spr_col[8], spr_ptr[8];
+static ph_u16 spr_blk[2][8];            /* each slot's block, 0xFFFF   */
+static ph_u16 timer_x;
+static ph_u8 timer_y;
+
+/* a block copied to its slot, in the RAM under the I/O */
+static void blk_copy (ph_u8 slot, const ph_u8 *src)
+{
+    ph_u8 *d = (ph_u8 *) (0xD000 + (ph_u16) slot * 64);
+
+    __asm__ ("sei");
+    *(volatile ph_u8 *) 1 = 0x34;
+    memcpy (d, src, 64);
+    *(volatile ph_u8 *) 1 = 0x35;
+    __asm__ ("cli");
+}
+
+/* the sprites' registers as the state has them, put in at the next
+ * frame (slides_c64.s) */
+static void spr_commit (void)
+{
+    ph_u8 i, b, en = 0, msb = 0, xe = 0, ye = 0, mc = 0;
+    ph_u16 x;
+
+    while (sl_spr_go)
+        ;
+    for (i = 0, b = 1; i < spr_n; ++i, b <<= 1)
+    {
+        en |= b;
+        mc |= b;
+        if (spr_fl[i] & 1)
+            xe |= b;
+        if (spr_fl[i] & 2)
+            ye |= b;
+        if (spr_fl[i] & 4)
+            msb |= b;
+        sl_spr[i * 2] = spr_x[i];
+        sl_spr[i * 2 + 1] = spr_y[i];
+        sl_spr[21 + i] = spr_col[i];
+        sl_spr[29 + i] = spr_ptr[i];
+    }
+    if (timer_col)
+        for (i = 6, b = 0x40; i < 8; ++i, b <<= 1)
+        {
+            en |= b;
+            x = timer_x + (i - 6) * 24;
+            if (x > 255)
+                msb |= b;
+            sl_spr[i * 2] = (ph_u8) x;
+            sl_spr[i * 2 + 1] = timer_y;
+            sl_spr[21 + i] = timer_col;
+            sl_spr[29 + i] = (ph_u8) (SPR_TIMER + i - 6);
+        }
+    sl_spr[16] = msb;
+    sl_spr[17] = en;
+    sl_spr[18] = ye;
+    sl_spr[19] = mc;
+    sl_spr[20] = xe;
+    sl_spr_go = 1;
+}
+
+static void spr_off (void)
+{
+    spr_n = timer_col = 0;
+    spr_commit ();
+}
+
 static void blank (ph_u8 border)
 {
+    if (sl_spr[17])
+        spr_off ();
     sl_den = 0;
     VIC[0x20] = border;
     /* (bit 7 read is the raster's bit 8: written, the IRQ's line) */
@@ -241,31 +332,9 @@ static ph_u8 prompt (const char *a, const char *b, const char *c)
 
 /* --- the pictures ------------------------------------------------------ */
 
-/* tools/mkslides.py pack: a literal run, or a copy from behind */
-static void unpack (const ph_u8 *s, ph_u8 *d, ph_u16 n)
-{
-    ph_u8 *e = d + n, *p, b, c;
-
-    while (d < e)
-    {
-        b = *s++;
-        if (b < 0x80)
-        {
-            c = (ph_u8) (b + 1);
-            memcpy (d, s, c);
-            d += c;
-            s += c;
-        }
-        else
-        {
-            c = (ph_u8) (((b >> 3) & 15) + 3);
-            p = d - ((((ph_u16) (b & 7) << 8) | *s++) + 1);
-            do
-                *d++ = *p++;
-            while (--c);
-        }
-    }
-}
+/* tools/mkslides.py pack undone (slides_c64.s) */
+void __fastcall__ sl_unpack (const ph_u8 *s, ph_u8 *d, ph_u16 n);
+#define unpack sl_unpack
 
 static void draw (ph_u8 n)
 {
@@ -295,6 +364,157 @@ static void draw (ph_u8 n)
     sl_split = 1;
     if (shown)
         show ();
+}
+
+/* --- the animations (tools/mkvictory.py) ------------------------------ */
+
+static ph_u16 word_at (const ph_u8 *p)
+{
+    return (ph_u16) (p[0] | (ph_u16) p[1] << 8);
+}
+
+/* an event's cells: the runs (kept, changed), then the cells' bytes
+ * (slides_c64.s) */
+void __fastcall__ sl_cells (const ph_u8 *r);
+
+/* the countdown's digits (tenths) in the timer's two blocks */
+static void timer_draw (const ph_u8 *f, ph_u8 v)
+{
+    static ph_u8 rows[78], blk[2][64];
+    ph_u8 dig[3], p, r, o, *q;
+    const ph_u8 *g;
+
+    memcpy (rows, f, 78);
+    dig[0] = (ph_u8) (v / 100);
+    dig[1] = (ph_u8) (v / 10 % 10);
+    dig[2] = (ph_u8) (v % 10);
+    for (p = 0; p < 3; ++p)
+    {
+        g = f + 81 + (p * 10 + dig[p]) * 39;
+        o = f[78 + p];
+        for (r = 0, q = rows + o; r < 13; ++r, q += 6, g += 3)
+        {
+            q[0] |= g[0];
+            q[1] |= g[1];
+            q[2] |= g[2];
+        }
+    }
+    memset (blk, 0, sizeof blk);
+    for (r = 0, q = rows; r < 13; ++r, q += 6)
+    {
+        memcpy (blk[0] + r * 3, q, 3);
+        memcpy (blk[1] + r * 3, q + 3, 3);
+    }
+    blk_copy (16, blk[0]);
+    blk_copy (17, blk[1]);
+}
+
+/* ANIM n: the file loaded and played (fire ends it) */
+static void anim (ph_u8 n)
+{
+    const ph_u8 *p, *blocks, *font;
+    ph_u16 t0, t, b, last = 0;
+    ph_u8 k, i, shown = 0, pend = 0;
+
+    blank (C_BLACK);
+    name[0] = 's';
+    name[1] = 'a';
+    name[2] = (char) ('0' + n);
+    name[3] = 0;
+    mus_pause (1);
+    k = disk_load (name, (ph_u16) anim_f);
+    mus_pause (0);
+    cur = 0xFF;
+    if (k)
+    {
+        stop = 1;
+        return;
+    }
+    memset (BITMAP, 0, PIC_BMP);        /* (the cells: from black) */
+    memset (PIC_SCR, 0, PIC_CELLS);
+    memset (COL, 0, PIC_CELLS);
+    sl_split = 1;
+    blocks = anim_f + word_at (anim_f);
+    font = anim_f + word_at (anim_f + 4);
+    sl_spr[37] = anim_f[2];
+    sl_spr[38] = anim_f[3];
+    timer_x = word_at (anim_f + 6);
+    timer_y = anim_f[8];
+    memset (spr_blk, 0xFF, sizeof spr_blk);
+    p = anim_f + 9;
+    t0 = now ();
+    while (!stop)
+    {
+        t = word_at (p);
+        k = p[2];
+        p += 3;
+        if (t != last || !k)
+        {
+            /* the events at a time done: the sprites' registers once
+             * (a frame's wait at most), the screen on after the first */
+            if (pend)
+                spr_commit ();
+            pend = 0;
+            if (!shown)
+                show ();
+            shown = 1;
+            last = t;
+        }
+        while (!auto_play && !stop && (ph_u16) (now () - t0) < t)
+        {
+            i = keys ();
+            if (i & IN_BACK)
+                stop = 1;
+            if (i & ~prev_keys & IN_FIRE)
+                k = 0;                  /* (fire: the end) */
+            prev_keys = i;
+            if (!k)
+                break;
+        }
+        switch (k)
+        {
+        case 1:                         /* cells */
+            unpack (p + 4, anim_raw, word_at (p + 2));
+            sl_cells (anim_raw);
+            p += 4 + word_at (p);
+            break;
+        case 2:                         /* sprites */
+            n = *p++;
+            if (!pend)
+            {
+                while (sl_spr_go)       /* (the set shown: the other) */
+                    ;
+                spr_set ^= 1;
+            }
+            for (i = 0; i < n; ++i, p += 6)
+            {
+                b = word_at (p + 4);
+                k = (ph_u8) (spr_set * 8 + i);
+                if (spr_blk[spr_set][i] != b)
+                {
+                    blk_copy (k, blocks + b * 64);
+                    spr_blk[spr_set][i] = b;
+                }
+                spr_fl[i] = p[0];
+                spr_x[i] = p[1];
+                spr_y[i] = p[2];
+                spr_col[i] = p[3];
+                spr_ptr[i] = (ph_u8) (SPR_SLOT0 + k);
+            }
+            spr_n = n;
+            pend = 1;
+            break;
+        case 3:                         /* the timer */
+            if (p[1])
+                timer_draw (font, p[0]);
+            timer_col = p[1];
+            p += 2;
+            pend = 1;
+            break;
+        default:                        /* the end */
+            return;
+        }
+    }
 }
 
 /* --- the script -------------------------------------------------------- */
@@ -365,6 +585,9 @@ static void run (void)
         case 11:                        /* MUSIC */
             mus_start (sl_tunes[*p++]);
             break;
+        case 12:                        /* ANIM */
+            anim (*p++);
+            break;
         default:
             return;
         }
@@ -398,6 +621,8 @@ int main (void)
     mus_stop ();
     blank (C_BLACK);
     sl_split = 0;
+    while (sl_spr_go)
+        ;
     if (asked)
         while (load_new (marker, (ph_u16) packed))
             prompt ("Insert the game disk (disk 1)", "and press fire.", 0);
