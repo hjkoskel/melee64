@@ -61,8 +61,8 @@ void ip_panel (ph_u8 planet);
  * after ip_panel) */
 #define PN_CY   9
 #define PN_DATE 22
-#define PN_X    256                 /* its boxes: cells 32..39 (31: the
-                                     * margin) */
+#define PN_X    256                 /* the panel: cells 32..39 (31: black,
+                                     * the space) */
 #ifdef SS_PANEL
 void ip_date (void);
 /* the landers in the row above the picture (game/ssr_c64.s): each

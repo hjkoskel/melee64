@@ -826,8 +826,9 @@ reductions and how it is checked.
 - **As built (2026-12-30): UQM's status panel.** The panel now looks
   like UQM's (`status.c`, `flagship.c` DrawFlagshipStats; the user
   chose the solar system first, and UQM's ship icons).
-  - **SOLARSYS** (`SS_PANEL`): cells 32..39 (cell 31: a grey margin,
-    as the view's ovals clip at x 256). `ip_panel` draws the star's
+  - **SOLARSYS** (`SS_PANEL`): cells 32..39 (cell 31: black, as the
+    space, cleared as the view's ovals clip at x 256; a grey margin
+    until 2027-01-02, the user: one character too wide). `ip_panel` draws the star's
     name, the position and the planet (rows 0..3), the captain's box
     (CAPTAIN, the captain's name, the ship's name: rows 5..7) and the
     date's green bar (row 22, `ip_date`, called from the main loop as

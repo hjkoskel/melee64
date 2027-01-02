@@ -120,7 +120,7 @@ ip_world_frame (const sys_desc *world)
 static void
 panel_line (ph_u8 y, const char *s, ph_u8 fg)
 {
-    bm_text (SSR_PANEL_X + 2, y, s, fg, 0);
+    bm_text (PN_X + 2, y, s, fg, 0);
 }
 #endif
 
@@ -294,10 +294,11 @@ ip_panel (ph_u8 planet)
     const star64 *s = &g_uqm.star;
     char *p;
 
-    /* (the margin, cell column 31: what the view's ovals drew there
-     * gone, they clip at x 256, bitmap64.h) */
+    /* (cell column 31, between the view and the panel: black, as the
+     * space; what the view's ovals drew there gone, they clip at x 256,
+     * bitmap64.h.  The panel is cells 32..39, as wide as its boxes) */
     bm_clear_cells (SSR_PANEL_X >> 3, 0, 1, BM_HEIGHT >> 3, C_WHITE,
-            C_DGREY);
+            C_BLACK);
     bm_clear_cells (PN_X >> 3, 0, (BM_WIDTH - PN_X) >> 3, PN_CY, C_WHITE,
             C_DGREY);
     bm_clear_cells (PN_X >> 3, 5, (BM_WIDTH - PN_X) >> 3, 2, C_CYAN,
@@ -337,7 +338,10 @@ ip_panel (ph_u8 planet)
     char buf[16];
     const star64 *s = &g_uqm.star;
 
-    bm_clear_cells (SSR_PANEL_X >> 3, 0, (BM_WIDTH - SSR_PANEL_X) >> 3,
+    /* (cell column 31 black, the panel cells 32..39: as HYPER's) */
+    bm_clear_cells (SSR_PANEL_X >> 3, 0, 1, BM_HEIGHT >> 3, C_WHITE,
+            C_BLACK);
+    bm_clear_cells (PN_X >> 3, 0, (BM_WIDTH - PN_X) >> 3,
             BM_HEIGHT >> 3, C_WHITE, C_DGREY);
     bm_clip (SSR_PANEL_X, 0, BM_WIDTH, BM_HEIGHT);
     /* (g_uqm.star_name: uqm_set_star's) */
