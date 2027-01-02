@@ -112,7 +112,7 @@ def parts(b):
     return out
 
 
-def any_switch(orig, limit=120):
+def any_switch(orig, limit=120 * vc.SLOW):
     """the next switch caught, whatever its program"""
     t0 = time.time()
     while time.time() - t0 < limit:
@@ -144,7 +144,7 @@ def trap_at(s, n):
     return orig
 
 
-def wait_trap(orig, limit=120):
+def wait_trap(orig, limit=120 * vc.SLOW):
     """the switch trap_at waits for: the monitor stopped in its loop,
     the state read, res_switch made itself again"""
     t0 = time.time()
@@ -316,7 +316,7 @@ def main():
         # the battle: its ship in (warp: short looks, the flagship's crew
         # kept up between them)
         t1 = time.time()
-        while time.time() - t1 < 120:
+        while time.time() - t1 < 120 * vc.SLOW:
             time.sleep(0.5)
             s = vc.connect()
             r = vs.state(s)
@@ -390,7 +390,7 @@ def main():
         # 4. ORBIT: on to the end
         vc.cmd(s, "x")
         t1 = time.time()
-        while time.time() - t1 < 120:
+        while time.time() - t1 < 120 * vc.SLOW:
             time.sleep(1)
             s = vc.connect()
             r = vs.state(s)
@@ -412,7 +412,7 @@ def main():
         skipped = False
         at = 0                          # (this COMM's keys so far)
         asked = [False, False]
-        while time.time() - t1 < 600:
+        while time.time() - t1 < 600 * vc.SLOW:
             time.sleep(0.25)
             s = vc.connect()
             rows = vc.screen_rows(vc.mem(s, 0xC000, 1000))

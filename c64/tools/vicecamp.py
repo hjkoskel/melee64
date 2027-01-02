@@ -65,6 +65,9 @@ def free_port():
 # VICE started while another still holds its port runs without a
 # monitor, silently, and the checks then talk to the old one or to none
 _FIXED_PORT = os.environ.get("CAMP_PORT")
+# (tools/vicerec.py: the run recorded at the C64's pace, no warp)
+RECORD = bool(os.environ.get("VICE_RECORD"))
+SLOW = 8 if RECORD else 1          # (its fixed waits: times as long)
 PORT = int(_FIXED_PORT) if _FIXED_PORT else free_port()
 
 
@@ -377,6 +380,8 @@ def cmd(s, c, wait=2.0):
     """a monitor command and its reply ("x": none, the emulation goes on).
     A command sent while the emulation runs first stops it, with a prompt
     of its own: so the first after "x" syncs on a register dump."""
+    if RECORD and c.startswith("warp on"):
+        return ""                   # (a recording: the C64's pace)
     if not _running[0]:
         _drain(s)
     if c == "x":

@@ -3,9 +3,14 @@
 race code file a race, R<nn>A (linked for code slot 0, $E000), and
 relocates it itself when it goes into slot 1 ($EBC0): the game disk
 holds no R<nn>B (27 files, 178 blocks).  The relocation rides in front
-of the race's packed sprites: <dir>/S<nn> is
+of the race's packed sprites, after its captains' names: <dir>/S<nn> is
 
     the load address (2 bytes, as the sprites' file's: unused)
+    the names' count N (0: the flagship's, the Sa-Matra's)
+    the names, 8 bytes each (ASCII, upper case, padded with spaces):
+        UQM's race_strings from NAME_OFFSET (build.h) on, the last
+        ones beyond NUM_CAPTAINS_NAMES the special captains (Fwiffo;
+        Tanaka, Katana); game/camp64.c camp_captain shows them
     the relocation table, ended by $FF
     the packed sprites (data/ships/s<nn>.spr after its load address)
 
@@ -27,14 +32,55 @@ Every byte in which R<nn>B differs from R<nn>A must be one of these
 (ld65 links the same objects at both slots), and the table applied to
 A must give B exactly: checked here.
 
-usage: mkreloc.py OVLDIR SHIPDIR [MAX]
-  (MAX: the largest S<nn> file's contents allowed, default 1536: the
-  sounds' buffer of a slot, game/render64.c DIGI_BUF)
+usage: mkreloc.py OVLDIR SHIPDIR UQMSHIPS [MAX]
+  (UQMSHIPS: UQM's content/base/ships; MAX: the largest S<nn> file's
+  contents allowed, default 1536: the sounds' buffer of a slot,
+  game/render64.c DIGI_BUF)
 """
 import os
 import sys
 
 DELTA = 0x0BC0          # race64.h RACE_SLOT1 - RACE_SLOT0
+
+# the battle's ship types (game/ships64.h, text64.c r64_short_names):
+# their UQM folders (None: no captains)
+RACES = ["human", "spathi", "arilou", "yehat", "shofixti", "ilwrath",
+         "mycon", "urquan", "androsynth", "chenjesu", "chmmr", "druuge",
+         "kohrah", "melnorme", "mmrnmhrm", "orz", "pkunk", "slylandro",
+         "supox", "syreen", "thraddash", "umgah", "utwig", "vux",
+         "zoqfotpik", None, None]
+NAME_OFFSET = 5         # build.h
+CAPT_MAX = 18           # game/camp64.h
+CAPT_LEN = 8            # the battle status's width (render64.c HUD_COL)
+
+
+def names (uqm, n):
+    """the race's captains, as the S<nn> file holds them"""
+    if RACES[n] is None:
+        return b"\x00"
+    d = os.path.join (uqm, RACES[n])
+    txt = [f for f in os.listdir (d) if f.endswith (".txt")]
+    if len (txt) != 1:
+        raise ValueError ("%s: not one .txt" % d)
+    strs = []
+    for line in open (os.path.join (d, txt[0]), encoding="latin-1"):
+        line = line.rstrip ("\r\n")
+        if line.startswith ("#("):
+            strs.append ("")
+        elif strs and not strs[-1]:
+            strs[-1] = line
+    caps = strs[NAME_OFFSET:]
+    if not 16 <= len (caps) <= CAPT_MAX:
+        raise ValueError ("%s: %d captains" % (d, len (caps)))
+    out = bytearray ([len (caps)])
+    for c in caps:
+        if len (c) > CAPT_LEN and c[0] == c[-1] == "*":
+            c = c[1:-1]             # (the Orz's *Frumple*: no room)
+        c = c[:CAPT_LEN].upper ()
+        if any (not 32 <= ord (ch) < 96 for ch in c):
+            raise ValueError ("%s: %r, not in the font" % (d, c))
+        out += c.ljust (CAPT_LEN).encode ("ascii")
+    return bytes (out)
 TYPES = {0xC0: 0, 0x0B: 1, 0x0C: 2}
 
 
@@ -91,8 +137,8 @@ def apply (t, a):
 
 
 def main ():
-    o, s = sys.argv[1], sys.argv[2]
-    mx = int (sys.argv[3]) if len (sys.argv) > 3 else 1536
+    o, s, u = sys.argv[1], sys.argv[2], sys.argv[3]
+    mx = int (sys.argv[4]) if len (sys.argv) > 4 else 1536
     n = 0
     tt = 0
     while os.path.exists (os.path.join (o, "R%02dA" % n)):
@@ -104,7 +150,7 @@ def main ():
         if apply (t, a[2:]) != b[2:]:
             raise ValueError ("R%02d: the table does not give B" % n)
         spr = open (os.path.join (s, "s%02d.spr" % n), "rb").read ()
-        f = spr[:2] + t + spr[2:]
+        f = spr[:2] + names (u, n) + t + spr[2:]
         if len (f) - 2 > mx:
             raise ValueError ("S%02d: %d bytes, the buffer %d"
                               % (n, len (f) - 2, mx))

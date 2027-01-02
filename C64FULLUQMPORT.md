@@ -1036,6 +1036,15 @@ reductions and how it is checked.
   (`tools/mksphere.py`), in the world's three terrain colours (a
   shielded world's red), lit from its sun; it turns 10 columns a
   second.
+- **The shield glow (2027-01-02, the user: cheap extras):** a shielded
+  world (UQM `CreateShieldMask`, `SetShieldThrobEffect`) has a red halo
+  7 pixels wide around the sprites, in the bitmap. `tools/mkhalo.py`
+  makes it (data/halo64.h: 51 cells, 510 bytes), dithered so it fades
+  outward. `orbr_report` ORs it in after the text, in the cells no text
+  took. The tick (`orbtick_c64.s`) steps its colour every 8th frame,
+  brown, red and light red, so it throbs about once a second. The
+  game's ORBIT has it (`OR_GLOW`); the checks (`orbit_t`, the trip)
+  leave it out.
 - **Scans:**
   - mineral, energy and bio scans plot their nodes (positions from the
     exact generator, §7.6) on a flat map view;
@@ -2903,9 +2912,19 @@ over, `test_fuzz` covers the flagship's builds):**
   HYPER 311, SOLARSYS 19 (the trip build 306). SOLARSYS's room came from
   its `ENTRY` code, `SSRAM` (the systems' BSS) and `LOWBSS`.
 - **Not done:** the red alert (the encounter's music and flash, with
-  COMM's encounter screen); the captains' names in battle (they are
-  carried); the IP planet in the arena (`BATTLE_PLANET`); the Sa-Matra
-  (Phase 9).
+  COMM's encounter screen); the IP planet in the arena
+  (`BATTLE_PLANET`); the Sa-Matra (Phase 9).
+- **The captains' names (2027-01-02, the user: cheap extras):** in the
+  status, under the ship's race, as UQM's `shipstat.c`. Each race's
+  names (UQM's `race_strings` from `NAME_OFFSET`, 16 to 18 with
+  Fwiffo, Tanaka and Katana) ride at the front of its `S<nn>` file
+  (`tools/mkreloc.py`: 8 characters each, upper case; the Orz's
+  "*Frumple*" without its stars). `r64_load_ship` keeps them for the
+  race slot (`g_capt`, 288 bytes), and `camp_captain` picks the name:
+  the enemy's from `g_res.u.camp.name`, an escort's from `ESC_NAME`,
+  the flagship's the commander's. `camp_pick` has the status drawn
+  anew for each ship, since two ships of one race differ only in
+  their captains. MELEE64's battles show none.
 
 **Phase 5 status (2026-12-24, done, branch `uqm64-phase0`; the exit
 criteria met: every script passes `commwalk`, every race talks in VICE
@@ -3382,6 +3401,51 @@ game made on the host until the last step's jump).
   the starbase's menu, the ship's menu, hyperspace, the Sa-Matra, the
   end's title). `PLAY_UNTIL=starbase|mercury|moon|alliance|pluto|load`
   stops after a step; `PLAY_LIMIT` (s) the waits.
+- **2027-01-02, two more of the test's own races:** the Ilwrath battle's
+  `RBF_AUTO` was taken off only when a poll (0.4 s) saw BATTLE's
+  switch; in warp COMM could load and start before it and play the
+  commander's talk by itself (`auto_play`: no "cook their butts", the
+  alliance's name and the RU different, the starbase's menu never
+  seen). Now BATTLE's switch is caught at the resident switch's entry
+  (a breakpoint at $B200). And a full page's '>' is not looked for on
+  the starbase's screens (`sb_scr`): their colours at $C000 can read
+  as one. (The captains' names had made the files bigger, moving the
+  timing.)
+
+**The playthrough recorded** (`make vice-record`, `tools/vicerec.py`,
+2027-01-02, the user: a video with sound to look the game over): the
+same playthrough at the C64's pace, as a video.
+- VICE gets its own X display (Xvfb: package `xorg-server-xvfb`) and its
+  own sound card (a PulseAudio null sink, loaded for the run and
+  removed after), so the desktop and the speakers are left alone.
+  ffmpeg records both in real time (x11grab and the sink's monitor).
+  The moments the test stops the C64 stop its picture and sound alike,
+  so they stay together; the music has no gaps from them.
+- `VICE_RECORD` (set by `vicerec.py`) makes `viceplay.py` start VICE
+  without warp, with its sound on (`-sounddev pulse`, no CRT filter, no
+  status bar), turns `vicecamp.py`'s `warp on` off, waits longer
+  (`PLAY_LIMIT` 1500 s) and keeps COMM's full pages and choices up
+  `PLAY_READ` seconds (2.5) to be read.
+- Then the recording is cut to the C64's screen (found at the start:
+  the BASIC screen's blue), encoded (H.264, AAC) as `PLAY_VIDEO`
+  (`uqm64_play.mp4`), with the run's lines as subtitles (in the file,
+  off by default, and as a `.srt` beside it) and its steps as chapters.
+  `--keep` keeps the raw recording, `--crop WxH+X+Y` sets the screen.
+- The part up to the first starbase visit (`PLAY_UNTIL=starbase`): 4.5
+  minutes. The whole playthrough (2027-01-02): 22 minutes, 42 MB, 46
+  chapters, every check passed.
+- At the C64's pace the test met waits it had only ever passed in warp;
+  now:
+  - ORBIT's menu is pressed once the world turns (`orb_sp`'s shown
+    byte), not 1.5 s after its music starts: the planet's build took
+    the presses;
+  - the ship's menu from SOLARSYS waits for the flight's loop
+    (`ss_flying`), and a message COMM shows first (the Ur-Quan drone's
+    warning, when the game's clock brings it) is paged through: the
+    menu follows in the same COMM (`ship_menu`);
+  - HYPER's Load Game keys each wait until COMM has read them;
+  - the tests' fixed waits are `SLOW` (8) times as long
+    (`vicecamp.py`).
 
 
 The **first vertical slice** (phases 0–2, 3 for Sol, 5 for the

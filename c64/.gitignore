@@ -150,3 +150,8 @@ __pycache__/
 /odpic.png
 /odicon
 /*.lz
+
+# the recorded playthrough (make vice-record: tools/vicerec.py)
+/*.mp4
+/*.srt
+/*.raw.mkv

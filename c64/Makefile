@@ -211,7 +211,7 @@ ovl: battle.prg $(OVL_DEP)
 # the campaign's BATTLE's (UQM64): with the campaign overlay "camp"
 ovlc: battlec.prg $(OVL_DEP) tools/mkreloc.py $(wildcard data/ships/s*.spr)
 	sh tools/mkovl.sh battlec.lbl ovlc
-	$(PYTHON) tools/mkreloc.py ovlc data/ships  # (S<nn>: no R<nn>B on disk)
+	$(PYTHON) tools/mkreloc.py ovlc data/ships $(UQM)/ships  # (S<nn>: no R<nn>B)
 	@touch $@                   # (a directory: its files rewritten)
 
 # the game, then per ship its sprites (S<nn>) and race code (R<nn>A/B)
@@ -669,9 +669,9 @@ OR_MUS      = game/music_c64.s game/orbmus_c64.s
 ORB_GEV    ?= -DORB_GEV
 ORBIT_GSRC  = $(if $(ORB_GEV),$(filter-out game/gameev64.c game/gameevr64.c,$(ORBIT_SRC)),$(ORBIT_SRC))
 orbit.prg: $(ORBIT_SRC) $(GAME_HDR) $(SS_DATA) prg.cfg $(OR_MUS) \
-           game/music64.h uqmmusic/stamp
+           game/music64.h uqmmusic/stamp data/halo64.h
 	$(CL65) $(UQM_PRG_FLAGS) $(OR_FLAGS) $(ORB_GEV) -DSS_OVL_MAIN $(SS_ASBASE) $(MUS_MODE) \
-	    --asm-define MUS_LITE $(SS_IOFLAGS) $(OR_ASFLAGS) \
+	    --asm-define MUS_LITE $(SS_IOFLAGS) $(OR_ASFLAGS) -DOR_GLOW --asm-define OR_GLOW \
 	    $(OR_LDFLAGS) -m orbit.map -Ln orbit.lbl -o $@ $(ORBIT_GSRC) $(OR_MUS)
 	@rm -f game/*.o *.o
 	@$(PYTHON) tools/prginfo.py $@ orbit.map $(RES_LOW)
@@ -1120,6 +1120,14 @@ vice-samatra: uqm64.d81 uqm64s.d81 test_save
 vice-play: uqm64.d81 uqm64s.d81 test_save
 	$(PYTHON) tools/viceplay.py uqm64.d81 uqm64s.d81 play
 
+# the playthrough recorded as a video with its sound, to look over
+# (tools/vicerec.py: Xvfb, ffmpeg, a PulseAudio null sink; at the C64's
+# pace, 20 to 30 minutes): PLAY_VIDEO, its subtitles (.srt) beside it
+PLAY_VIDEO ?= uqm64_play.mp4
+vice-record: uqm64.d81 uqm64s.d81 test_save
+	$(PYTHON) tools/vicerec.py $(PLAY_VIDEO) -- \
+	    $(PYTHON) tools/viceplay.py uqm64.d81 uqm64s.d81 rec
+
 # the rare game events' files (tools/vicegev.py): a saved game in HYPER,
 # then one in Sol's system, the Yehat's rebellion due the next day: the
 # file loaded, the event run, the screen drawn again
@@ -1395,6 +1403,11 @@ LANDER_DEP   = game/lander64.h game/lndauto64.h game/lnddraw64.h \
                data/lander64.h data/finds64.h
 # the special finds' symbols on the surface (tools/mkfinds.py: after
 # UQM's pictures, content/base/lander/energy)
+# ORBIT's shield glow (game/orbr64.c orbr_halo; the game's ORBIT alone:
+# OR_GLOW)
+data/halo64.h: tools/mkhalo.py
+	$(PYTHON) tools/mkhalo.py $@
+
 data/finds64.h: data/finds64.txt tools/mkfinds.py
 	$(PYTHON) tools/mkfinds.py data/finds64.txt $@
 test_lander: test_lander.c $(LANDER_SRC) $(LANDER_DEP) $(TOPO_PORT_SRC) \

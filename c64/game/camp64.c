@@ -75,6 +75,30 @@ void camp_take (ph_u8 cur)
 
 /* (the host: test_camp.c picks, and runs the battles) */
 #ifdef __CC65__
+ph_u8 g_capt[2][CAPT_MAX * CAPT_LEN];
+ph_u8 g_capt_n[2];
+
+void camp_captain (ph_u8 side, char *t)
+{
+    const char *p = g_uqm.captain_name;
+    ph_u8 k = g_battle.ship[side].cur, slot = g_side_slot[side], i;
+
+    if (side)
+        k = g_res.u.camp.name[k];
+    else if ((k = g_camp_idx[k]) != CAMP_SIS)
+        k = ESC_NAME (k);
+    if (k != CAMP_SIS)                  /* (the flagship: the commander) */
+    {
+        k = (ph_u8) (k - 5);            /* NAME_OFFSET */
+        p = "";
+        if (k < g_capt_n[slot])
+            p = (const char *) g_capt[slot] + (ph_u8) (k << 3);
+    }
+    for (i = 0; i < CAPT_LEN; ++i)      /* (the names: no NUL in them) */
+        t[i] = *p ? *p++ : ' ';
+    t[CAPT_LEN] = 0;
+}
+
 static void wait_release (void)
 {
     while ((in_joy (1) | in_joy (2)) & (IN_FIRE | IN_UP | IN_DOWN))
@@ -86,7 +110,11 @@ void camp_pick (ph_u8 side)
 {
     b64_ship *s = &g_battle.ship[0];
     ph_u8 first = s->fleet_next, i, k, cur, j;
+    extern ph_u8 g_hud[2][2][5];
 
+    /* the status drawn anew, its captain too (render64.c hud_newship:
+     * else only for another race) */
+    g_hud[0][side][4] = g_hud[1][side][4] = 0;
     if (side || (ph_u8) (s->fleet_count - first) < 2)
         return;
     if (g_res.u.camp.flags & RBF_AUTO)

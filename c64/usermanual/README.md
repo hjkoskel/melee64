@@ -307,7 +307,9 @@ The panel on the right is the original game's status panel:
 
 In orbit, the world turns in the middle of the screen. Around it is its
 report: orbit, atmosphere, temperature, weather, tectonics, mass,
-radius, gravity, day and tilt. Under it is the scan menu.
+radius, gravity, day and tilt. Under it is the scan menu. A world under
+a shield is red, with a glowing red halo, and cannot be scanned or
+landed on.
 
 | Control | What it does |
 |---|---|
@@ -412,8 +414,9 @@ PRESS FIRE**.
 ![A battle](img/battle.png)
 
 The ships fight one at a time. The planet in the middle pulls ships in,
-and asteroids drift around. The panel shows each side's ship, its crew,
-its battery (energy) and how many ships are left.
+and asteroids drift around. The panel shows each side's ship and its
+captain's name, its crew, its battery (energy) and how many ships are
+left. Your flagship's captain is you.
 
 | Control | What it does |
 |---|---|
@@ -672,3 +675,22 @@ a minute or so.
 If a session fails, the others still run. The failed session's own
 shots are left as they were, and its screen at the failure is kept in a
 temporary folder, which the script names.
+
+### A video of a playthrough
+
+`make vice-record` plays the game through in VICE, from the title to
+the end, and records it as a video with its sound: `uqm64_play.mp4` in
+`c64/` (another name: `make vice-record PLAY_VIDEO=name.mp4`). The
+computer plays, at the C64's own speed, so the video takes about as long
+as the run (20 to 30 minutes). Conversation pages stay up long enough
+to read. Each step of the run is a chapter, so a player such as mpv or
+VLC can jump between them. The run's messages are subtitles, off until
+you turn them on; they are also saved beside the video as
+`uqm64_play.srt`.
+
+VICE runs on a screen and a sound card of its own (Xvfb and a
+PulseAudio null sink), so nothing shows on the desktop and nothing
+plays on the speakers while it records. It needs `Xvfb` (Arch/Manjaro:
+`xorg-server-xvfb`), `ffmpeg` and `pactl` (PulseAudio or PipeWire).
+`PLAY_UNTIL=starbase` stops it after the first starbase visit, for a
+short video.

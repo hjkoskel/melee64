@@ -21,6 +21,9 @@
 #include "game64.h"
 #include "input64.h"
 #include "music64.h"
+#ifdef UQM_CAMP
+#include "camp64.h"
+#endif
 #ifdef __CC65__
 /* math_c64.s puts 1 KB of tables, g_battle (in 1536 bytes) and the
  * fighters' 1 KB velocity table here */
@@ -272,8 +275,14 @@ void r64_load_ship (ph_u8 slot, ph_u8 type)
          * (tools/mkreloc.py), loaded into the slot's sounds' buffer (their
          * file comes last) */
         ph_u8 *dg = slot ? g_digi + DIGI_BUF : g_digi;
-        const ph_u8 *z = dg;
+        const ph_u8 *z, *t;
+        ph_u8 n;
         r64_load_file (name, (ph_u16) dg);
+        /* first its captains' names (camp64.c camp_captain) */
+        g_capt_n[slot] = *dg;
+        n = (ph_u8) (*dg * CAPT_LEN);
+        memcpy (g_capt[slot], dg + 1, n);
+        z = t = dg + 1 + n;
         while (*z++ != 0xFF)
             ;
         r64_unpack (z, (ph_u16) (0xD000 + slot * 0x400), 1024);
@@ -282,7 +291,7 @@ void r64_load_ship (ph_u8 slot, ph_u8 type)
         name[4] = 0;
         r64_load_file (name, base);
         if (slot)
-            r64_reloc (dg);
+            r64_reloc (t);
 #else
     r64_load_file (name, base);
     r64_unpack ((const ph_u8 *) base, (ph_u16) (0xD000 + slot * 0x400), 1024);
@@ -644,6 +653,14 @@ void hud_newship (ph_u8 side)
     r64_put_text (g_screen, HUD_COL, r0, "        ", C_WHITE);
     r64_put_text (g_screen, HUD_COL, r0, r64_short_names[s->type],
             gfx_ship_colour[s->type]);
+#ifdef UQM_CAMP
+    {                                   /* its captain, under it (UQM's
+                                         * shipstat.c) */
+        char t[CAPT_LEN + 1];
+        camp_captain (side, t);
+        r64_put_text (g_screen, HUD_COL, (ph_u8) (r0 + 1), t, C_LGREY);
+    }
+#endif
     c[0] = c[1] = c[2] = c[3] = 0xFF;
     g_recip[side][0] = bar_recip (s->d->max_crew);
     g_recip[side][1] = bar_recip (s->d->max_energy);

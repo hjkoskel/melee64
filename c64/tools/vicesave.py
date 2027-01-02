@@ -466,7 +466,7 @@ def main():
             st = vc.UG_STATE + ARILOU_SPACE_SIDE // 8
             side = (g[st] >> (ARILOU_SPACE_SIDE & 7)) & 3
             mi = vc.mem(s, vc.label(hlbl, "_mus_in"), 1)[0]
-            if side > 1 and mi == 2 or time.time() - t3 > 30:
+            if side > 1 and mi == 2 or time.time() - t3 > 30 * vc.SLOW:
                 break
             vc.cmd(s, "x")
             time.sleep(1)

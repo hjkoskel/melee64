@@ -70,7 +70,10 @@ COMM_SHIPS, COMM_ENDING = 0xFF, 0xFB
 IN_LAST_BATTLE, WON_LAST_BATTLE = 1, 5
 END_INTERPLANETARY = 0x0800        # (gstate64.h: checked below)
 COMM_SLOT = 0x7380
-LIMIT = int(os.environ.get("PLAY_LIMIT", "300"))
+RECORD = vc.RECORD                  # (tools/vicerec.py: make vice-record)
+LIMIT = int(os.environ.get("PLAY_LIMIT", "1500" if RECORD else "300"))
+# a recording: how long COMM's full pages and choices stay, to be read
+READ = float(os.environ.get("PLAY_READ", "2.5" if RECORD else "0"))
 ENERGY_SCAN, MINERAL_SCAN = 1, 0
 SPATHI_SHIP = 6                     # data/fleet64.h
 
@@ -384,7 +387,11 @@ def comm_keys(s, keys):
 
 
 def comm_window_more(s):
-    """the alien's window full, waiting for fire ('>' in its corner)"""
+    """the alien's window full, waiting for fire ('>' in its corner); not
+    on the starbase's screens (sbovl64.c sb_scr: their colours at $C000
+    may read as '>')"""
+    if vc.mem(s, lbl("comm", "_sb_scr"), 1)[0]:
+        return False
     bot = 19 if vc.mem(s, lbl("comm", "_comm_split"), 1) == [1] else 15
     return vc.mem(s, 0xC000 + bot * 40 + 39, 1)[0] & 0x7F == 0x3E
 
@@ -398,6 +405,25 @@ def rows_c000(s):
 missed = [0]                        # (choices found by their screen)
 ALL_PICKS = []                      # (race, response): every choice
 ON_WAY = []                         # the prefs of COMM's on the way
+
+
+def read_wait(s):
+    """(a recording) 1 while a page or a choice waits its READ seconds
+    to be read (it is the one the screen shows): the emulation let go on
+    """
+    scr = bytes(vc.mem(s, 0xC000, 1000))
+    now = time.time()
+    if read_wait.scr != scr:
+        read_wait.scr, read_wait.t = scr, now
+    if now - read_wait.t < READ:
+        vc.cmd(s, "x")
+        return 1
+    read_wait.scr = None
+    return 0
+
+
+read_wait.scr = None
+read_wait.t = 0.0
 
 
 def converse(prefs, done, limit=LIMIT, on_choice=None, idle=None):
@@ -438,6 +464,9 @@ def converse(prefs, done, limit=LIMIT, on_choice=None, idle=None):
                     at = True
                     missed[0] += 1
             if at:
+                if READ:                # (a recording: the choices read)
+                    vc.cmd(s, "x")
+                    time.sleep(READ)
                 last[0] = time.time()
                 n = vc.mem(s, n_resp, 1)[0]
                 rr = vc.mem(s, refs, 2 * n)
@@ -464,7 +493,8 @@ def converse(prefs, done, limit=LIMIT, on_choice=None, idle=None):
                     on_choice(s, race, offer[k])
                 comm_keys(s, [IN_DOWN] * k + [IN_FIRE])
             elif comm_window_more(s):
-                comm_keys(s, [IN_FIRE])
+                if not (READ and read_wait(s)):
+                    comm_keys(s, [IN_FIRE])
             elif idle:
                 idle(s)
             vc.cmd(s, "x")
@@ -543,12 +573,16 @@ def to_orbit(planet, orbit):
 # --- ORBIT and LANDER ---------------------------------------------------------
 
 def orbit_menu(s):
-    """ORBIT's scan menu up (its music on, a moment more)"""
+    """ORBIT's scan menu up (its music on, the world turning: main_orbit.c
+    planet's orb_sp.shown, the report and the menu next; not a world's:
+    a minute at most; a moment more)"""
     busy = lbl("orbit", "_mus_busy")
+    shown = lbl("orbit", "_orb_sp")             # (its first byte)
     t0 = time.time()
-    while time.time() - t0 < 120:
+    while time.time() - t0 < 120 + LIMIT * RECORD:
         s = settle(P_ORBIT)
-        if vc.mem(s, busy, 1)[0]:
+        if vc.mem(s, busy, 1)[0] and (vc.mem(s, shown, 1)[0]
+                                      or time.time() - t0 > 60):
             return run(1.5)
         vc.cmd(s, "x")
         time.sleep(0.5)
@@ -597,7 +631,8 @@ def land(take, what, order=None):
         vc.cmd(s, "bank cpu")
         if st[L_PHASE] == LP_PLAY:
             break
-        need(time.time() - t0 < 120, "the lander did not land (%s)" % what)
+        need(time.time() - t0 < 120 * vc.SLOW,
+             "the lander did not land (%s)" % what)
         s = run(0.5)
     vc.cmd(s, "bank ram")
     n = vc.mem(s, lw + W_N, 1)[0]
@@ -759,6 +794,44 @@ def starbase_menu_leave(s, race, name):
     """(converse's on_choice) nothing: the menu is left by keys"""
 
 
+def ship_menu():
+    """SOLARSYS's ship's menu (fire): COMM, its "Flagship" screen.  A
+    message that comes first (the Ur-Quan drone's warning: when, the
+    game's clock decides) is paged through; the menu follows in the same
+    COMM.  Returns the monitor stopped at the menu and the game as it
+    was at the switch"""
+    for _ in range(3):
+        s = ss_flying()                 # (its flight's loop reads fire)
+        orig = vs.trap(s)
+        vc.cmd(s, "x")
+        press("solarsys", IN_FIRE)
+        s, r, g1 = vs.wait_switch(orig, P_COMM)
+        vc.cmd(s, "x")
+        t0 = time.time()
+        said = False
+        while time.time() - t0 < 120 * vc.SLOW:
+            time.sleep(0.5)
+            s = vc.connect()
+            r = vs.state(s)
+            if not r or r[vc.RS_NEXT] != P_COMM:
+                break                   # (back in SOLARSYS: again)
+            rows = rows_c000(s)
+            if any("Flagship" in ln for ln in rows):
+                return s, g1
+            if comm_window_more(s):
+                if not said:
+                    say("COMM before the menu: %s" % " / ".join(
+                        ln.strip() for ln in rows[14:17] if ln.strip()))
+                    said = True
+                if READ and read_wait(s):
+                    continue
+                comm_keys(s, [IN_FIRE])
+            vc.cmd(s, "x")
+        vc.cmd(vc.connect(), "x")
+    diag(vc.connect())
+    need(False, "no ship's menu")
+
+
 def fight(s):
     """COMM's switch to BATTLE: the computer flies both sides (RBF_AUTO),
     the flagship's crew kept up; at BATTLE's end RBF_AUTO off again"""
@@ -770,12 +843,15 @@ def fight(s):
     vc.poke(s, u + vc.RB_FLAGS, [fl | RBF_AUTO])
     gb = lbl("battlec", "_g_battle")
     import vicesam as vm
+    # BATTLE's switch caught (the resident switch's entry): RBF_AUTO off
+    # before COMM starts, else COMM plays itself (main_comm.c auto_play)
+    vc.cmd(s, "break exec %04x" % RES_SWITCH)
     t0 = time.time()
     shots = 0
-    while time.time() - t0 < 600:
+    while time.time() - t0 < LIMIT:
         s = run(0.4)
         r = vs.state(s)
-        if r[vc.RS_NEXT] != P_BATTLE:
+        if r[vc.RS_NEXT] != P_BATTLE or vs.pc(s) == RES_SWITCH:
             break
         if vs.pc(s) < 0xB200:
             b = vm.battle(s, gb)
@@ -788,14 +864,16 @@ def fight(s):
                 shots = 1
     r = vs.state(s)
     over = r[vc.RS_U + vc.RB_OVER]
-    say("BATTLE over (%s) in %.1f s (warp), %d killed, the enemy's crew "
+    say("BATTLE over (%s) in %.1f s%s, %d killed, the enemy's crew "
         "%d; back to %s" % (
             {1: "won", 2: "lost", 3: "not decided"}.get(over, over),
-            time.time() - t0, r[vc.RS_U + vc.RB_KILLED],
+            time.time() - t0, "" if RECORD else " (warp)",
+            r[vc.RS_U + vc.RB_KILLED],
             r[vc.RS_U + RB_CREW], PNAME.get(r[vc.RS_NEXT], r[vc.RS_NEXT])))
     check(over == 1, "the battle not won")
     vc.poke(s, u + vc.RB_FLAGS, [vc.mem(s, u + vc.RB_FLAGS, 1)[0]
                                   & ~RBF_AUTO & 255])
+    vc.cmd(s, "delete")
     vc.cmd(s, "x")
 
 
@@ -841,7 +919,7 @@ def end_game(s, r, g, img, story):
     vc.cmd(s, "x")
     gb = lbl("battlec", "_g_battle")
     t1 = time.time()
-    while time.time() - t1 < 120:
+    while time.time() - t1 < 120 * vc.SLOW:
         time.sleep(0.5)
         s = vc.connect()
         r = vs.state(s)
@@ -902,7 +980,7 @@ def end_game(s, r, g, img, story):
     again = [time.time(), 0]
     progs = []
     t1 = time.time()
-    while time.time() - t1 < 900:
+    while time.time() - t1 < 900 * vc.SLOW:
         time.sleep(0.4)
         s = vc.connect()
         r = vs.state(s)
@@ -940,7 +1018,7 @@ def end_game(s, r, g, img, story):
                 if (nxt, w) not in asked:
                     say("COMM: %s" % w)
                     asked.append((nxt, w))
-                elif time.time() - again[0] > 8:
+                elif time.time() - again[0] > 8 * vc.SLOW:
                     # (asked again: the disk not taken; logged, as a
                     # player would put it in again)
                     again[1] += 1
@@ -951,7 +1029,7 @@ def end_game(s, r, g, img, story):
                 again[0] = time.time()
                 vs.attach(s, disk)
                 comm_keys(s, [IN_FIRE])
-            if comm_window_more(s):
+            if comm_window_more(s) and not (READ and read_wait(s)):
                 comm_keys(s, [IN_FIRE])
             if len(titles) >= 8 and (P_COMM, "Insert disk 2") in asked \
                     and not skipped[0] and rows[24].strip() \
@@ -985,8 +1063,13 @@ def main():
     story = os.path.join(tmp, "story.d81")
     shutil.copyfile(sd81, story)
     saves = vs.save_disk(tmp, [])
+    # (a recording: the C64's speed, its sound into vicerec.py's sink,
+    # the picture as it is: no CRT filter, no status bar)
+    pace = ["+warp", "-sound", "-sounddev", "pulse", "-soundrate", "44100",
+            "-soundbufsize", "150", "-VICIIfilter", "0",
+            "+VICIIshowstatusbar"] if RECORD else ["-warp", "+sound"]
     vice = subprocess.Popen(
-        ["x64sc", "-pal", "-default", "-warp", "+sound", "-drive8type",
+        ["x64sc", "-pal", "-default"] + pace + ["-drive8type",
          "1581", "-remotemonitor", "-remotemonitoraddress",
          "ip4://127.0.0.1:%d" % vc.PORT, "-autostart", img],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -1085,13 +1168,7 @@ def main():
             return
 
         # 8. the ship's menu: Save Game (slot 0, the blank save disk)
-        s = vc.connect()
-        orig = vs.trap(s)
-        vc.cmd(s, "x")
-        press("solarsys", IN_FIRE)
-        s, r, g1 = vs.wait_switch(orig, P_COMM)
-        vc.cmd(s, "x")
-        s, rows = vs.wait_screen("Flagship")
+        s, g1 = ship_menu()
         say("the ship's menu (fire in SOLARSYS): Save Game, slot 0")
         shot(s, "menu")
         vs.attach(s, saves)
@@ -1139,6 +1216,10 @@ def main():
         for k in [IN_DOWN] * 4 + [IN_FIRE, IN_FIRE, IN_FIRE]:
             comm_keys(s, [k])
             s = run(1.0)
+            t1 = time.time()            # (a recording: each key read
+            while RECORD and not vc.mem(s, CS_I, 1)[0] \
+                    and time.time() - t1 < 60:  # before the next)
+                s = run(0.5)
             if os.environ.get("PLAY_DEBUG"):
                 say("key %02x:%s" % (k, "".join("\n    | " + ln for ln in
                                                  rows_c000(s) if ln.strip())))

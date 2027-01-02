@@ -28,6 +28,18 @@ void camp_pick (ph_u8 side);
  * flagship: the last one, UQM's battle_counter = 1) */
 void camp_take (ph_u8 cur);
 
+/* the captains' names (UQM shipstat.c), in the battle status under the
+ * ship's: the race's from its S<nn> file (tools/mkreloc.py: CAPT_LEN
+ * bytes a name, upper case, padded with spaces), kept per race slot by
+ * r64_load_ship; the flagship's, the commander's (g_uqm.captain_name) */
+#define CAPT_MAX 18                 /* NUM_CAPTAINS_NAMES and Fwiffo;
+                                     * the Shofixti's Tanaka, Katana    */
+#define CAPT_LEN 8
+extern ph_u8 g_capt[2][CAPT_MAX * CAPT_LEN];
+extern ph_u8 g_capt_n[2];
+/* side's ship's captain into t (CAPT_LEN characters and a NUL) */
+void camp_captain (ph_u8 side, char *t);
+
 /* the overlay (campovl64.c): the set-up but the first ships, the end */
 typedef struct camp_ovl_ops
 {

@@ -19,6 +19,41 @@
 
 #define WIN_X1 (SSR_X0 + SSR_W)
 
+#ifdef OR_GLOW
+/* the shield glow (UQM plangen.c CreateShieldMask, SetShieldThrobEffect):
+ * red around the turning planet in the bitmap's cells no text took
+ * (data/halo64.h, tools/mkhalo.py); orbtick_c64.s throbs their colour
+ * (the screen's cells: orb_glow_lo/hi, orb_glow_n of them) */
+#define HALO64_DATA
+#include "data/halo64.h"
+ph_u8 orb_glow_n;
+ph_u8 orb_glow_lo[HALO_N], orb_glow_hi[HALO_N];
+
+static void
+orbr_halo (void)
+{
+    const ph_u8 *b = halo_bits;
+    ph_u8 k, i, n = 0;
+    ph_u16 c;
+    ph_u8 *p;
+
+    for (k = 0; k < HALO_N; ++k, b += 8)
+    {
+        c = halo_cell[k];
+        if (bm_prio[c])
+            continue;
+        p = BM_BITMAP + (c << 3);
+        for (i = 0; i < 8; ++i)
+            p[i] |= b[i];
+        p = BM_SCREEN + c;
+        *p = C_RED << 4 | C_BLACK;
+        orb_glow_lo[n] = (ph_u8) (ph_u16) p;
+        orb_glow_hi[n++] = (ph_u8) ((ph_u16) p >> 8);
+    }
+    orb_glow_n = n;
+}
+#endif
+
 static char *
 put_u32 (char *p, ph_u32 v)
 {
@@ -86,6 +121,9 @@ window_clear (void)
     bm_clear_cells (0, 0, SSR_PANEL_X >> 3, BM_HEIGHT >> 3, C_WHITE,
             C_BLACK);
     bm_clip (SSR_X0, 0, WIN_X1, BM_HEIGHT);
+#ifdef OR_GLOW
+    orb_glow_n = 0;
+#endif
 }
 
 void
@@ -187,6 +225,10 @@ orbr_report (sys_desc *world)
     rep_line (REP_L, REP_CNT_Y + REP_CNT_DY, "Energy: ", buf);
     put_u32 (buf, counts[2]);
     rep_line (REP_L, REP_CNT_Y + 2 * REP_CNT_DY, "Life: ", buf);
+#ifdef OR_GLOW
+    if (world->data_index & PLANET_SHIELDED)
+        orbr_halo ();               /* (after the text: its cells kept) */
+#endif
 }
 
 /* --- the scans ---------------------------------------------------------- */
