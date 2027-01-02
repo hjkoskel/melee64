@@ -1411,7 +1411,11 @@ TS_BEYOND   = $40
 TS_GRAV     = $80
 VEL_SIZE    = 17
 
+.ifdef UQM_CAMP
+        .segment "LOWBSS"           ; (UQM64's BATTLE: the RAM it leaves)
+.else
         .bss
+.endif
 th_v:   .res 2
 th_face: .res 1
 th_cur: .res 1
@@ -2211,7 +2215,11 @@ IN_THRUST   = 4
 IN_WEAPON   = 8
 IN_SPECIAL  = $10
 
+.ifdef UQM_CAMP
+        .segment "HIBSS"            ; (UQM64's BATTLE: the RAM it leaves)
+.else
         .bss
+.endif
 ai_side: .res 1
 ai_rate: .res 1
 ai_in:  .res 1
@@ -2756,3 +2764,128 @@ _b64_enemy:
 @null:  lda #0
         tax
         rts
+
+.ifdef WARP
+; ---------------------------------------------------------------------------
+; The ships' warp (battle64.c B64_WARP; UQM ship_transition): the ship
+; itself moves WARP_STEP (TRANSITION_SPEED, DISPLAY_TO_WORLD (40)) along
+; its facing a frame, intangible, unmoved by the step, drawn as its
+; shadow (render_c64.s).
+; void __fastcall__ b64_warp_in (ph_u8 side): the warp in's start:
+;   hyper HYPER_WARP | WARP_LIFE, the ship WARP_LIFE - 1 steps behind
+;   (not the Sa-Matra: UQM's ship_preprocess, in the last battle)
+; void __fastcall__ b64_warp_out (ph_u8 side): after the flee's colour
+;   cycle: hyper HYPER_WARP | HYPER_OUT | WARP_LIFE + 1 (unless warping
+;   already), flee 1 (held there until the ship is gone, as the flee's
+;   tick comes back each frame: b64_flee starts none)
+; ph_u8 __fastcall__ b64_warp (ph_u8 side): a frame of it: 0 not warping
+;   (hyper: Arilou's), 1 a step, then 1 (in) or $41 (out: gone) at its
+;   end, hyper 0
+        .export _b64_warp_in, _b64_warp_out, _b64_warp
+        .code
+
+WARP_STEP = 160
+WARP_LIFE = 15
+WM_HYPER  = _g_battle + SHIPS + S_HYPER_W
+WM_FLEE   = _g_battle + SHIPS + 21  ; b64_ship.flee (render64.c checks)
+
+_b64_warp_out:
+        tax
+        ldy gv_soff,x
+        lda #1
+        sta WM_FLEE,y
+        lda WM_HYPER,y
+        bmi :+
+        lda #$C0 | (WARP_LIFE + 1)
+        sta WM_HYPER,y
+:       rts
+
+_b64_warp_in:
+        tax
+        ldy gv_soff,x
+        lda _g_battle + SHIPS + 2,y ; b64_ship.type: the Sa-Matra is there
+        cmp #26                     ; (B64_SAMATRA; ship.c: no transition)
+        beq @out
+        lda #$80 | WARP_LIFE
+        sta WM_HYPER,y
+        lda #<(-(WARP_LIFE - 1) * WARP_STEP)
+        ldx #>(-(WARP_LIFE - 1) * WARP_STEP)
+        bne wm_go                   ; (always)
+@out:   rts
+
+_b64_warp:
+        tax
+        ldy gv_soff,x
+        lda WM_HYPER,y
+        bpl @no
+        sec
+        sbc #1
+        sta WM_HYPER,y
+        and #$3F
+        bne @step
+        lda WM_HYPER,y              ; the end
+        and #$40
+        ora #1
+        tax
+        lda #0
+        sta WM_HYPER,y
+        txa
+@no:    ldx #0
+        rts
+@step:  lda #<WARP_STEP
+        ldx #>WARP_STEP
+        jsr wm_go
+        lda #1
+        ldx #0
+        rts
+
+; Y = the ship's offset, A/X = d: the ship d world units along its facing
+wm_go:  sta ptr3                    ; d
+        stx ptr3+1
+        lda _g_battle + SHIPS + S_ELEM_T,y
+        sta sreg+1
+        lda _g_battle + SHIPS + S_FACING_T,y
+        asl a                       ; FACING_TO_ANGLE
+        asl a
+        sta sreg
+        jsr wm_sine                 ; dy = ph_sine (angle, d)
+        sta ptr4
+        stx ptr4+1
+        lda sreg                    ; dx = ph_cosine (angle, d)
+        clc
+        adc #16
+        jsr wm_sine
+        ldy sreg+1
+        pha
+        lda el_lo,y
+        sta ptr1
+        lda el_hi,y
+        sta ptr1+1
+        pla
+        ldy #E_X                    ; b64_place (e, x + dx, y + dy)
+        clc
+        adc (ptr1),y
+        sta tmp3
+        txa
+        iny
+        adc (ptr1),y
+        and #$0F
+        sta tmp4
+        iny
+        lda (ptr1),y
+        clc
+        adc ptr4
+        sta tmp1
+        iny
+        lda (ptr1),y
+        adc ptr4+1
+        sta tmp2
+        jmp place_core
+
+wm_sine:
+        ldx ptr3
+        stx mulb
+        ldx ptr3+1
+        stx mulb+1
+        jmp sine_core
+.endif

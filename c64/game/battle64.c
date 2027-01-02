@@ -236,6 +236,64 @@ ph_u8 b64_fleet_crew[2][B64_MAX_FLEET];
 #endif
 #endif
 
+#ifdef B64_WARP
+/* the ships' warp (UQM ship_transition): the ship itself moves
+ * WARP_STEP (TRANSITION_SPEED: its shadows' spacing, one a frame) along
+ * its facing a frame, intangible, unmoved by the step, drawn as its
+ * shadow (the render).  b64_warp_in: the start, WARP_LIFE - 1 steps
+ * behind the spot; b64_warp_out: after the flee's colour cycle (flee
+ * held at 1 until gone, so b64_flee starts none); b64_warp: a frame of
+ * it, 0 if the ship is not warping (hyper: Arilou's), 1, at its end
+ * hyper 0 and 0x40 set if it was going out (gone).  C64: math_c64.s */
+void b64_warp_in (ph_u8 side);
+void b64_warp_out (ph_u8 side);
+ph_u8 b64_warp (ph_u8 side);
+#ifndef __CC65__
+static void warp_move (const b64_ship *s, ph_i16 d)
+{
+    b64_element *e = B64_EL (&g_battle, s->elem);
+    ph_u8 a = FACING_TO_ANGLE (s->facing);
+
+    b64_place (e, (ph_i16) (e->x + ph_cosine (a, d)),
+            (ph_i16) (e->y + ph_sine (a, d)));
+}
+
+void b64_warp_in (ph_u8 side)
+{
+    b64_ship *s = B64_SHIP (&g_battle, side);
+    if (s->type == B64_SAMATRA)
+        return;             /* (ship.c ship_preprocess: there already) */
+    s->hyper = HYPER_WARP | WARP_LIFE;
+    warp_move (s, -(WARP_LIFE - 1) * WARP_STEP);
+}
+
+void b64_warp_out (ph_u8 side)
+{
+    b64_ship *s = B64_SHIP (&g_battle, side);
+    if (!(s->hyper & HYPER_WARP))
+        s->hyper = HYPER_WARP | HYPER_OUT | (WARP_LIFE + 1);
+    s->flee = 1;
+}
+
+ph_u8 b64_warp (ph_u8 side)
+{
+    b64_ship *s = B64_SHIP (&g_battle, side);
+    ph_u8 h = s->hyper;
+    if (!(h & HYPER_WARP))
+        return 0;
+    if (--h & ~(HYPER_WARP | HYPER_OUT))
+    {
+        s->hyper = h;
+        warp_move (s, WARP_STEP);
+        return 1;
+    }
+    s->hyper = 0;
+    return (ph_u8) ((h & HYPER_OUT) | 1);
+}
+#endif
+#endif
+
+
 static void enter_ship (b64_battle *b, int side)
 {
     b64_ship *s = B64_SHIP (b, side);
@@ -291,6 +349,9 @@ static void enter_ship (b64_battle *b, int side)
     else
         b64_random_free_spot (b, &x, &y);
     b64_place (e, x, y);
+#ifdef B64_WARP
+    b64_warp_in ((ph_u8) side);     /* the warp in */
+#endif
     if (g_race_ops[side] != NULL)
         race_enter ((ph_u8) side);
 }
@@ -1016,7 +1077,11 @@ static void flee_tick (ph_u8 side)
         s->status = (ph_u8) (s->status & ~(SS_AT_MAX | SS_BEYOND_MAX));
     }
     if (--s->flee == 0)
+#ifdef B64_WARP
+        b64_warp_out (side);        /* (flee held at 1: b64_warp) */
+#else
         ship_gone (side);
+#endif
 }
 #endif /* B64_CAMPAIGN */
 
@@ -1024,10 +1089,20 @@ static void flee_tick (ph_u8 side)
 /*  Step                                                                    */
 /* ---------------------------------------------------------------------- */
 
-/* Arilou hyperspace: intangible until it re-appears */
+/* Arilou hyperspace: intangible until it re-appears; the warp (B64_WARP) */
 static void hyper_tick (ph_u8 side)
 {
-    b64_ship *s = B64_SHIP (&g_battle, side);
+    b64_ship *s;
+#ifdef B64_WARP
+    ph_u8 w = b64_warp (side);
+    if (w)
+    {
+        if (w & HYPER_OUT)
+            ship_gone (side);       /* warped out */
+        return;
+    }
+#endif
+    s = B64_SHIP (&g_battle, side);
     if (--s->hyper == 0)
     {
         ph_i16 x, y;

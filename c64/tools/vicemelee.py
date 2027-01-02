@@ -8,7 +8,9 @@ vice-melee; C64FULLUQMPORT.md section 7.1), in VICE:
      mode screen with the way back;
   3. MELEE's menu (its melee_script): CPU vs CPU, fire, fire: MELEE64's
      BATTLE from disk 2 (its ships, race files and loading pictures
-     there), its frames moving; a shot (SHOT_melee.png); its end, back
+     there; battle_u: the ships warp in, b64_ship.hyper HYPER_WARP and
+     the frames left, drawn yellow: warp_watch), its frames moving; a
+     shot (SHOT_melee.png); its end, back
      to MELEE (up to 30 s with warp: the fleets are random), else cut
      short (the resident's switch, next MELEE, as its end does);
   4. back in MELEE; disk 1 put in; RUN/STOP (MELEE_STOP): the game's
@@ -18,6 +20,7 @@ usage: tools/vicemelee.py GAME_D81 STORY_D81 COMM_LBL MELEE_LBL BATTLE_LBL
 (run from c64/)
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -74,6 +77,43 @@ def wait_prg(prg, text=None, limit=120):
              % (prg, text, limit))
 
 
+def warp_watch(s, blbl, prg):
+    """the two ships' warp in, at BATTLE's draws (plat_flip_request: a
+    breakpoint, BATTLE's code there checked; vicecamp.py flee_watch): the
+    states seen each side, and any that was not yellow"""
+    at = vc.label(blbl, "_plat_flip_request")
+    gb = vc.label(blbl, "_g_battle")
+    scol = vc.label(blbl, "_g_spr_col")
+    code = open(prg, "rb").read()
+    want = list(code[at - 0x0801 + 2:at - 0x0801 + 10])
+    seen, wrong = [set(), set()], []
+    vc.cmd(s, "break exec %04x" % at)
+    t0 = time.time()
+    draws = 0
+    while time.time() - t0 < 120 and draws < 40:
+        s.sendall(b"x\n")
+        vc._running[0] = True
+        out = vc._read(s, rb"Stop on", 60)
+        vc._running[0] = False
+        if "Stop on" not in out:
+            break
+        if vc.mem(s, at, 8) != want:
+            continue                    # (not BATTLE yet)
+        draws += 1
+        col = vc.mem(s, scol, 2)
+        for k in (0, 1):
+            h = vc.mem(s, gb + 1344 + 26 * k + 18, 1)[0]
+            if h & 0x80:
+                seen[k].add(h)
+                if col[k] & 15 != 7:
+                    wrong.append((k, h, col[k] & 15))
+        if draws > 20 and not any(h & 0x80 for h in vc.mem(
+                s, gb + 1344 + 18, 27)[::26]):
+            break
+    vc.cmd(s, "delete")
+    return seen, wrong
+
+
 def main():
     d1, d2, clbl, mlbl, blbl = sys.argv[1:6]
     img1 = os.path.abspath("uqm64_ml.d81")
@@ -116,6 +156,11 @@ def main():
         t1 = time.time()
         s, r, rows = wait_prg(PRG_BATTLE)
         check(r[vc.RS_PREV] == PRG_MELEE, "BATTLE not from MELEE")
+        seen, wrong = warp_watch(s, blbl, re.sub(r"\.lbl$", ".prg", blbl))
+        print("vicemelee: the warp in: %d and %d states, %d not yellow"
+              % (len(seen[0]), len(seen[1]), len(wrong)))
+        check(len(seen[0]) >= 5 and len(seen[1]) >= 5 and not wrong,
+              "the warp in (%s)" % wrong[:4])
         # its frames counting (the first ships may still load); with
         # warp and random fleets it may also end on its own soon, back to
         # MELEE (prev BATTLE), as it should

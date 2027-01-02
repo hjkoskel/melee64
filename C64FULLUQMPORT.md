@@ -611,7 +611,8 @@ assembler modules and the overlays' maps import, pointers in data).
   the clock and all the events are its file `gevo` (`ORB_GEV`; see the
   orbit view's entry speed below); the program keeps `ValidateEvent`.
 - **Small areas left:** LOWBSS free LANDER 384, STARMAP 280, BATTLE 160
-  (and HIBSS 250), SOLARSYS 36, HYPER 28, ORBIT 6: BSS moved there frees
+  (and HIBSS 250; the game's `battlec` 8 and 4 since the warp, §7.11),
+  SOLARSYS 36, HYPER 28, ORBIT 6: BSS moved there frees
   as much below $B200. LANDER's start-up unpacker at $FE00–$FF1F (288
   bytes) and $FF20–$FFF9 (218) are free once it runs (variables written
   before read, as SOLARSYS's `TOPBSS`).
@@ -765,7 +766,10 @@ reductions and how it is checked.
   MELEE64's BATTLE with its loading pictures (`battle_u`, the same
   `battle.prg` packed for UQM64's resident block, 88 blocks), the ship
   files, the race overlays (`ovl/`, MELEE64's), the sounds and the
-  pictures `p??`: 730 blocks, 2,198 left. Super Melee asks for disk 2
+  pictures `p??`: 730 blocks, 2,198 left. *(2027-01-02: `battle_u` is
+  its own build of MELEE64's BATTLE, `-DUQM_WARP`, for the ships' warp
+  in (§7.11), with its race overlays `ovlu/` linked against it;
+  MELEE64's files stay as they were.)* Super Melee asks for disk 2
   ("Insert disk 2 (the story disk) and press fire", RUN/STOP back to
   the menu); fire looks for the intro's script `si` on the disk in the
   drive (the loader's directory cache flushed: `res_state.fast` bit 7)
@@ -1460,6 +1464,43 @@ reductions and how it is checked.
   - if the flagship dies, the game is over (§7.15).
 - **Fleet size:** the fleet arrays grow from 7 to 14 per side (done in
   Phase 4, outside `g_battle`: the checksums did not change).
+- **The warp and running away** (`tactrans.c` ship_transition,
+  flee_preprocess; done 2027-01-02, the user chose the game and disk 2's
+  SuperMelee, MELEE64 as it was): `B64_WARP` (`battle64.h`: UQM_CAMP,
+  or UQM_WARP for `battle_u` and the host's `test_camp`; not MELEE64,
+  nor `game_main_host`, vice-bench's reference).
+  - A ship entering (not the Sa-Matra, as `ship.c` has it; a Pkunk
+    reborn does not enter) warps in for `WARP_LIFE` 15 frames
+    (HYPERJUMP_LIFE): `b64_ship.hyper` holds `HYPER_WARP` and the frames
+    left, so it is intangible, unmoved by the step, unseen by the AI and
+    the weapons as an Arilou in hyperspace. UQM draws a chain of
+    shadows `TRANSITION_SPEED` (40 display px) apart, one a frame, each
+    fading from START_ION_COLOR; with one sprite a ship, the C64 moves
+    the ship itself `WARP_STEP` (160 world units, 10 px) along its
+    facing a frame, from 14 steps behind its spot, and draws it yellow
+    (the chain's head).
+  - Running away (RUN/STOP, `b64_flee`): the ship stops as before and
+    its colour cycles UQM's 20 reds, two frames each for 80 frames,
+    then one each, to the pink peak at `FLEE_FRAMES` 131 (the nearest
+    C64 colours: brown, red, orange, light red, light grey, white);
+    then it warps out, 16 frames ahead along its facing in yellow, and
+    is gone (its crew kept, as before). `flee` is held at 1 meanwhile,
+    so RUN/STOP starts no second flee.
+  - The C64: `math_c64.s` `b64_warp_in`, `b64_warp_out`, `b64_warp`
+    (the step: `sine_core`, `place_core`), `render_c64.s` `ds_flee`
+    and the yellow; the C versions for the host. `battlec` had 225
+    bytes free: the thrust's and the AI's scratch variables (46, 21
+    bytes) went to its LOWBSS and HIBSS (8 and 4 bytes left there),
+    5 bytes free below $B180 after it.
+  - Found by the host's Sa-Matra test: the Earthling's point defence
+    shot down the Sa-Matra's body, gate and generators (shots to it,
+    in the port); in campaign builds its parts that last are spared
+    (UQM's laser does 1 point of damage, which the body and gate
+    ignore). MELEE64's overlay is as it was.
+  - Checked: `make vice-camp` (`vicecamp.py --flee`: the warp in, each
+    frame's colour of the flee against the table, the warp out, the
+    ship gone; shots `SHOT_flee_*.png`) and `make vice-melee` (both
+    ships' warp in on disk 2).
 
 ### 7.12 Devices, cargo, roster
 

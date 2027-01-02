@@ -152,6 +152,22 @@ typedef struct b64_ship
 #define B64_CAMPAIGN
 #endif
 
+/* the ships' warp in and out (UQM ship_transition): a ship entering is
+ * intangible and unseen for WARP_LIFE frames (HYPERJUMP_LIFE) while its
+ * shadow comes in from behind (the render), and a ship running away
+ * leaves the same way after its colour cycle (flee_tick).  b64_ship.hyper
+ * then holds HYPER_WARP (| HYPER_OUT) and the frames left.  UQM64's
+ * BATTLE (UQM_CAMP), SuperMelee's on disk 2 (battle_u, UQM_WARP) and the
+ * host's test_camp; not MELEE64's (the same as before, as is
+ * game_main_host, vice-bench's reference) */
+#if defined(UQM_CAMP) || defined(UQM_WARP)
+#define B64_WARP
+#endif
+#define HYPER_WARP  0x80
+#define HYPER_OUT   0x40
+#define WARP_LIFE   15
+#define WARP_STEP   160             /* world units: DISPLAY_TO_WORLD (40) */
+
 /* each side's ships (b64_ship.fleet_*), and their crews as they enter
  * (0: the ship's max_crew) and after they left (0: destroyed; a
  * campaign's, game64.c); apart from g_battle, which has no room */

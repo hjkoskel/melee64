@@ -1058,6 +1058,7 @@ S_SHIELD    = 15
 S_CLOAKED   = 16
 S_HYPER     = 18
 S_BOOM      = 19
+S_FLEE      = 21
 B_FRAME     = 1430
 SPR_BOOM_BLOCK = 96                 ; render64.c
 COL_WHITE   = 1
@@ -1093,6 +1094,9 @@ ds_one:
         beq @none
         lda SHIP0 + S_HYPER,x
         beq :+
+.ifdef WARP
+        bmi :+                      ; warping in or out: its shadow
+.endif
 @none:  rts
 :       lda SHIP0 + S_BOOM,x
         beq @alive
@@ -1139,8 +1143,20 @@ ds_one:
 :       lda #COL_YELLOW
         bne @col
 @nosh:  ldy SHIP0 + S_CLOAKED,x
+.ifdef WARP
+        beq @flee
+.else
         beq @col
+.endif
         lda #COL_BLACK              ; cloaked: a black shape
+.ifdef WARP
+@flee:  ldy SHIP0 + S_FLEE,x
+        beq :+
+        jsr ds_flee                 ; running away: its colour cycle
+:       ldy SHIP0 + S_HYPER,x
+        bpl @col
+        lda #COL_YELLOW             ; warping: START_ION_COLOR
+.endif
 @col:   sta ds_col
         ldy SHIP0 + S_ELEM,x        ; element -> ptr1
         lda el_lo,y
@@ -1178,6 +1194,34 @@ ds_one:
         ora _g_spr_en
         sta _g_spr_en
         rts
+
+.ifdef WARP
+; the ship's colour running away (battle64.c flee_tick), of Y = flee
+; (FLEE_FRAMES .. 1): UQM flee_preprocess's 20 reds, two frames each
+; for 80 frames, then one each (FLEE_FRAMES 131)
+ds_flee:
+        tya
+        cmp #52
+        eor #$FF                    ; 255 - flee
+        bcc @fast
+        sbc #124                    ; (131 - flee) / 2
+        lsr a
+        bpl @mod
+@fast:  sbc #203                    ; 51 - flee (C = 0)
+@mod:   cmp #20
+        bcc :+
+        sbc #20
+        bcs @mod
+:       tay
+        lda fl_col,y
+        rts
+
+        .rodata
+; C64 colours for flee_preprocess's colorTab (nearest, tools/mkslides.py
+; C64_PALETTE)
+fl_col: .byte 9, 9, 2, 2, 2, 8, 8, 10, 10, 15
+        .byte 1, 15, 10, 10, 8, 8, 2, 2, 2, 9
+.endif
 
         .rodata
 ds_bit: .byte 1, 2
@@ -1282,6 +1326,9 @@ _rk_hud:
         bne @st
 :       lda SHIP0 + S_HYPER,x
         beq :+
+.ifdef WARP
+        bmi :+                      ; (warping: none)
+.endif
         lda #3
         bne @st
 :       lda SHIP0 + S_GLORY,x

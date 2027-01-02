@@ -45,6 +45,14 @@ static ph_u8 special (ph_u8 side)
         if ((e->type != EL_WEAPON && e->type != EL_FIGHTER)
                 || e->side == side)
             continue;
+#ifdef B64_CAMPAIGN
+        /* the Sa-Matra's parts that last (its body, gate, generators:
+         * no shots; UQM's laser does 1 point of damage, which the body
+         * and gate ignore) */
+        if (!(e->flags & EF_FINITE)
+                && B64_SHIP (b, e->side)->type == B64_SAMATRA)
+            continue;
+#endif
         if (b64_dist (ship, e) <= HUMAN_LASER_RANGE)
         {
             b64_add_line (ship, e->x, e->y, C_WHITE);

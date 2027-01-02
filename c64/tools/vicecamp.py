@@ -38,8 +38,18 @@ COMM's screen is taken as it talks (SHOT_comm.png).
 
 --orbit: into Mercury's orbit, ORBIT's music looked at.
 
-usage: tools/vicecamp.py [--solo|--strong] [--comm|--talk|--orbit] D81
-                         SOLARSYS_LBL [SHOT.png]
+--flee: the battle's ships warp in (b64_ship.hyper HYPER_WARP and the
+frames left: drawn yellow, moving), then the first of the game's runs
+away (its flee set as RUN/STOP sets it, b64_flee): it stops, cycles
+UQM's reds (the sprite's colour each frame as render_c64.s ds_flee
+has it), warps out (yellow) and is gone; shots along the way
+(<SHOT>_warp<n>.png, _flee<n>, _out<n>).  From BATTLE's frames as each
+is drawn (plat_flip_request: a breakpoint, BATTLE's code there checked;
+its step and its draw's sprite colours agree there, not at the flip in
+the raster interrupt, which the next step may have begun by).
+
+usage: tools/vicecamp.py [--solo|--strong] [--comm|--talk|--orbit|--flee]
+                         D81 SOLARSYS_LBL [SHOT.png]
 (run from c64/)
 """
 import os
@@ -274,6 +284,106 @@ def watch_comm(shot, done, limit=120, titles=()):
         print("vicecamp: the music played in %d of %d looks at a portrait"
               % (watch_comm.music[1], watch_comm.music[0]))
     return seen
+
+
+FLEE_FRAMES = 131                   # game/battle64.h
+FL_COL = [9, 9, 2, 2, 2, 8, 8, 10, 10, 15, 1, 15, 10, 10, 8, 8, 2, 2, 2, 9]
+
+
+def flee_colour(f):
+    """render_c64.s ds_flee: the colour at flee f"""
+    return FL_COL[((FLEE_FRAMES - f) >> 1 if f >= 52 else 51 - f) % 20]
+
+
+def flee_watch(shot, blbl="battlec.lbl", prg="battlec.prg"):
+    """--flee (see the top): 0 when it passed; the C64 left running"""
+    flip = label(blbl, "_plat_flip_request")
+    gb = label(blbl, "_g_battle")
+    scol = label(blbl, "_g_spr_col")
+    ship0, frame = gb + 1344, gb + 1430
+    code = open(prg, "rb").read()
+    want = list(code[flip - 0x0801 + 2:flip - 0x0801 + 2 + 8])
+    base = re.sub(r"\.png$", "", shot)
+    s = connect()
+    cmd(s, "break exec %04x" % flip)
+    t0 = time.time()
+    warp_in = set()
+    warp_out = set()
+    flee_seen = {}
+    bad_col = []
+    gone = poked = False
+    shots = 0
+    last_in = None
+    # the shots: as each of these is passed (draws may skip steps)
+    at = {"warp": [14, 8, 2], "flee": [130, 100, 60, 30, 5],
+          "out": [14, 8, 2]}
+
+    def shoot(kind, v):
+        if at[kind] and v <= at[kind][0]:
+            while at[kind] and v <= at[kind][0]:
+                at[kind].pop(0)
+            cmd(s, 'screenshot "%s_%s%d.png" 2' % (base, kind, v))
+            return 1
+        return 0
+    while time.time() - t0 < 300 and not gone:
+        s.sendall(b"x\n")
+        _running[0] = True
+        out = _read(s, rb"Stop on", 60)
+        _running[0] = False
+        if "Stop on" not in out:
+            break
+        if mem(s, flip, 8) != want:
+            continue                    # (not BATTLE yet)
+        fr = mem(s, frame, 1)[0]
+        sh = mem(s, ship0, 26)
+        col = mem(s, scol, 1)[0] & 15
+        active, hyper, boom, flee = sh[4], sh[18], sh[19], sh[21]
+        if not poked:
+            if active and hyper & 0x80 and not hyper & 0x40:
+                if col != 7:
+                    bad_col.append(("in", hyper, col))
+                shots += shoot("warp", hyper & 0x3F)
+                warp_in.add(hyper)
+                last_in = fr
+            elif active and not hyper and not boom and last_in is not None \
+                    and fr - last_in > 20:
+                poke(s, ship0 + 21, [FLEE_FRAMES + 1])     # b64_flee (0)
+                poked = fr
+                print("vicecamp: flee from frame %d (the warp in: %d"
+                      " states seen)" % (fr, len(warp_in)))
+            continue
+        if not active:
+            gone = fr
+            break
+        if hyper & 0xC0 == 0xC0:
+            if col != 7:
+                bad_col.append(("out", hyper, col))
+            shots += shoot("out", hyper & 0x3F)
+            warp_out.add(hyper)
+        elif flee and not hyper:
+            if col != flee_colour(flee):
+                bad_col.append(("flee", flee, col))
+            shots += shoot("flee", flee)
+            flee_seen[flee] = col
+    cmd(s, "delete")
+    cmd(s, "x")
+    print("vicecamp: warp in %d, flee %d frames (colours %s), warp out %d,"
+          " gone at frame %s; %d shots"
+          % (len(warp_in), len(flee_seen),
+             "".join("%x" % flee_seen[f] for f in sorted(flee_seen,
+                                                          reverse=True)),
+             len(warp_out), gone, shots))
+    bad = 0
+    for ok, what in ((len(warp_in) >= 5, "the warp in seen"),
+                     (poked, "the flee started"),
+                     (len(flee_seen) >= 20, "the flee's colours seen"),
+                     (not bad_col, "colours: %s" % bad_col[:6]),
+                     (len(warp_out) >= 5, "the warp out seen"),
+                     (gone, "the ship gone")):
+        if not ok:
+            print("vicecamp: FAIL: " + what)
+            bad += 1
+    return bad
 
 
 def music_ok():
@@ -650,6 +760,9 @@ def main():
     starbase = "--starbase" in args or outfit
     if "--starbase" in args:
         args.remove("--starbase")
+    flee = "--flee" in args
+    if flee:
+        args.remove("--flee")
     d81, lbl = args[0], args[1]
     shot = os.path.abspath(args[2] if len(args) > 2 else "camp.png")
     main_lo = label(lbl, "_main")
@@ -741,6 +854,8 @@ def main():
         t1 = time.time()
         shot_mid = re.sub(r"\.png$", "", shot) + "_mid.png"
         mid = False
+        if flee:
+            talk_bad += flee_watch(shot)
         if history:
             talk_bad += history_check(s)
         if comm:

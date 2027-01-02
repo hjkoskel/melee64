@@ -30,6 +30,7 @@
 # tools/raceprof.sh's in ovl_rprof/); they are on the d64
 /ovl/
 /ovlc/
+/ovlu/
 # the dialogue's script overlays and text (make commovl/stamp,
 # commtext/stamp; on uqm64.d81)
 /commovl/

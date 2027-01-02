@@ -257,6 +257,7 @@ static int at_gate (unsigned long seed, int bomb, int gens, ph_u8 *crew_lost,
             if (g_battle.el[i].type == EL_WEAPON && g_battle.el[i].aux == 1)
                 g_battle.el[i].type = EL_FREE;
     parts (2, &g);
+    g_battle.ship[0].hyper = 0;     /* (its warp in over: placed here) */
     e = &g_battle.el[g_battle.ship[0].elem];
     b64_place (e, g->x, (ph_i16) (g->y + 40 * 16));
     ph_velocity_set_angle (&e->vel, 40, ph_arctan (0, -1));

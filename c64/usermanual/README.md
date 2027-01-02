@@ -413,8 +413,9 @@ PRESS FIRE**.
 
 ![A battle](img/battle.png)
 
-The ships fight one at a time. The planet in the middle pulls ships in,
-and asteroids drift around. The panel shows each side's ship and its
+The ships fight one at a time. Each ship warps in: for a moment it is a
+yellow shadow flying in from behind its spot, and nothing can hit it.
+The planet in the middle pulls ships in, and asteroids drift around. The panel shows each side's ship and its
 captain's name, its crew, its battery (energy) and how many ships are
 left. Your flagship's captain is you.
 
@@ -424,7 +425,7 @@ left. Your flagship's captain is you.
 | up | thrust |
 | fire | the ship's weapon |
 | down | the ship's special (cloaking, a shield, a dart and so on) |
-| RUN/STOP | run away (when it is allowed; costs fuel) |
+| RUN/STOP | run away (when it is allowed; costs fuel): your ship stops and flashes through reds, faster and faster, then warps out as a yellow shadow |
 
 - **When your ship is destroyed**, choose the next one.
 - **Win** when the other side has no ships left. Destroyed enemies pay

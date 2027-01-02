@@ -81,6 +81,8 @@ TABLE = {
     "S_GLORY": S % "glory",
     "S_HYPER": S % "hyper", "S_HYPER_W": S % "hyper", "A_HYPER": S % "hyper",
     "S_BOOM": S % "boom", "S_BOOM_W": S % "boom", "A_BOOM": S % "boom",
+    "WARP_LIFE": "WARP_LIFE", "WARP_STEP": "WARP_STEP",
+    "S_FLEE": S % "flee",
     "P_BOOM": S % "boom",
     "S_FLEETCNT": S % "fleet_count", "S_FLEETNXT": S % "fleet_next",
     # b64_ship_desc

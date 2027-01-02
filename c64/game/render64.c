@@ -720,7 +720,11 @@ void rk_hud (ph_u8 side)
             hud_field ();
         }
     }
-    status = s->shield ? 1 : s->cloaked ? 2 : s->hyper ? 3
+    status = s->shield ? 1 : s->cloaked ? 2
+#ifdef B64_WARP
+            : s->hyper & HYPER_WARP ? 0     /* (warping: none) */
+#endif
+            : s->hyper ? 3
             : s->glory ? (ph_u8) (3 + s->glory) : 0;
     if (c[3] != status)
     {
@@ -858,7 +862,14 @@ typedef char r64_chk_ship_shield[1 / !(offsetof (b64_ship, shield) - 15)];
 typedef char r64_chk_ship_hyper[1 / !(offsetof (b64_ship, hyper) - 18)];
 typedef char r64_chk_ship_facing[1 / !(offsetof (b64_ship, facing) - 7)];
 typedef char r64_chk_frame[1 / !(offsetof (b64_battle, frame) - 1430)];
+typedef char r64_chk_flee[1 / !(offsetof (b64_ship, flee) - 21)];
 #else
+#ifdef B64_WARP
+/* render_c64.s: ds_flee */
+static const ph_u8 fl_col[20] =
+    { 9, 9, 2, 2, 2, 8, 8, 10, 10, 15, 1, 15, 10, 10, 8, 8, 2, 2, 2, 9 };
+#endif
+
 void rk_draw_ships (void)
 {
     const b64_battle *b = &g_battle;
@@ -869,8 +880,14 @@ void rk_draw_ships (void)
         const b64_element *e;
         ph_u16 x;
         ph_u8 ptr, col;
+#ifdef B64_WARP
+        ph_u8 n;
+        if (!s->active || (s->hyper && !(s->hyper & HYPER_WARP)))
+            continue;
+#else
         if (!s->active || s->hyper)
             continue;
+#endif
         e = B64_EL (b, s->elem);
         if (s->boom)
         {
@@ -887,6 +904,17 @@ void rk_draw_ships (void)
                 col = (ph_u8) ((b->frame & 1) ? C_WHITE : C_YELLOW);
             else if (s->cloaked)
                 col = C_BLACK;              /* a black shape: hides stars */
+#ifdef B64_WARP
+            if (s->flee)
+            {
+                /* running away: flee_preprocess's cycle (FLEE_FRAMES) */
+                n = (ph_u8) (s->flee >= 52 ? (131 - s->flee) >> 1
+                                           : 51 - s->flee);
+                col = fl_col[n % 20];
+            }
+            if (s->hyper)
+                col = C_YELLOW;     /* warping: START_ION_COLOR */
+#endif
         }
         disp_poke ((ph_u16) (g_screen + 0x3F8 + k), ptr);
         x = (ph_u16) (e->px + 12);
