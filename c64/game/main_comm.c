@@ -1067,6 +1067,8 @@ static void to_battle (void)
     c->flags &= RBF_AUTO;
     if (GET_GAME_STATE (STARBASE_AVAILABLE) && !GET_GAME_STATE (BOMB_CARRIER))
         c->flags |= RBF_RUN;
+    if (GET_GAME_STATE (PROBE_ILWRATH_ENCOUNTER))
+        c->flags |= RBF_NO_CLOAK;   /* (ilwrath.c's intelligence) */
     c->over = RB_NONE;
     c->killed = 0;
     g_res.battle = RES_BATTLE_CAMP;

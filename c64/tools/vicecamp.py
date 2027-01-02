@@ -43,7 +43,9 @@ frames left: drawn yellow, moving), then the first of the game's runs
 away (its flee set as RUN/STOP sets it, b64_flee): it stops, cycles
 UQM's reds (the sprite's colour each frame as render_c64.s ds_flee
 has it), warps out (yellow) and is gone; shots along the way
-(<SHOT>_warp<n>.png, _flee<n>, _out<n>).  From BATTLE's frames as each
+(<SHOT>_warp<n>.png, _flee<n>, _out<n>).  Its hand-over also has
+RBF_NO_CLOAK (as COMM sets it for the Ilwrath the probe called): the
+Ilwrath never cloaks.  From BATTLE's frames as each
 is drawn (plat_flip_request: a breakpoint, BATTLE's code there checked;
 its step and its draw's sprite colours agree there, not at the flip in
 the raster interrupt, which the next step may have begun by).
@@ -311,6 +313,7 @@ def flee_watch(shot, blbl="battlec.lbl", prg="battlec.prg"):
     warp_out = set()
     flee_seen = {}
     bad_col = []
+    cloaked = 0
     gone = poked = False
     shots = 0
     last_in = None
@@ -338,6 +341,7 @@ def flee_watch(shot, blbl="battlec.lbl", prg="battlec.prg"):
         sh = mem(s, ship0, 26)
         col = mem(s, scol, 1)[0] & 15
         active, hyper, boom, flee = sh[4], sh[18], sh[19], sh[21]
+        cloaked += mem(s, ship0 + 26 + 16, 1)[0] != 0   # (RBF_NO_CLOAK)
         if not poked:
             if active and hyper & 0x80 and not hyper & 0x40:
                 if col != 7:
@@ -368,18 +372,19 @@ def flee_watch(shot, blbl="battlec.lbl", prg="battlec.prg"):
     cmd(s, "delete")
     cmd(s, "x")
     print("vicecamp: warp in %d, flee %d frames (colours %s), warp out %d,"
-          " gone at frame %s; %d shots"
+          " gone at frame %s; %d shots; the Ilwrath cloaked in %d"
           % (len(warp_in), len(flee_seen),
              "".join("%x" % flee_seen[f] for f in sorted(flee_seen,
                                                           reverse=True)),
-             len(warp_out), gone, shots))
+             len(warp_out), gone, shots, cloaked))
     bad = 0
     for ok, what in ((len(warp_in) >= 5, "the warp in seen"),
                      (poked, "the flee started"),
                      (len(flee_seen) >= 20, "the flee's colours seen"),
                      (not bad_col, "colours: %s" % bad_col[:6]),
                      (len(warp_out) >= 5, "the warp out seen"),
-                     (gone, "the ship gone")):
+                     (gone, "the ship gone"),
+                     (not cloaked, "the Ilwrath cloaked (RBF_NO_CLOAK)")):
         if not ok:
             print("vicecamp: FAIL: " + what)
             bad += 1
@@ -835,7 +840,7 @@ def main():
         en_crew = [0, 0, 0] if strong else [5, 5] if solo else [0, 0, 5]
         camp = [n_en, 0] + [ILWRATH] * n_en + [0] * (14 - n_en) + en_crew \
             + [0] * (14 - n_en) + [5, 6, 7][:n_en] + [0] * (14 - n_en) \
-            + [4, 6 if talk else 2, 0xEE, 0xEE]
+            + [4, (6 if talk else 2) | (8 if flee else 0), 0xEE, 0xEE]
         poke(s, u, camp)
         if comm:
             # camp_call (PRG_ID_SOLARSYS, COMM_SHIPS): to COMM

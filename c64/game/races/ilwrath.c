@@ -12,6 +12,9 @@
 
 #include "../race64.h"
 #include "../ai64.h"
+#ifdef UQM_CAMP
+#include "../res64.h"
+#endif
 
 static ph_u8 fire (ph_u8 side)
 {
@@ -40,12 +43,18 @@ static ph_u8 special (ph_u8 side)
 }
 
 /* ilwrath_intelligence, simplified: always closing in (the flame is
- * short); cloak when far */
+ * short); cloak when far, except in UQM64's battles with the Ilwrath
+ * the probe called (IN_ENCOUNTER and PROBE_ILWRATH_ENCOUNTER: COMM's
+ * RBF_NO_CLOAK; their cloak broken, as they say) */
 static ph_u8 ai (ph_u8 side, ph_u8 in)
 {
     if (ai_pd >= AI_PLANET_DANGER && ai_err < OCTANT)
         in |= B64_THRUST;
-    if (ai_ds > 120 && !B64_SHIP (&g_battle, side)->cloaked)
+    if (ai_ds > 120 && !B64_SHIP (&g_battle, side)->cloaked
+#ifdef UQM_CAMP
+            && !(g_res.u.camp.flags & RBF_NO_CLOAK)
+#endif
+            )
         in |= B64_SPECIAL;
     return in;
 }

@@ -92,6 +92,12 @@ typedef struct res_battle
                                      * COMM attacks at once            */
 #define RBF_TALK    4               /* (with RBF_AUTO) COMM converses,
                                      * the responses by rule           */
+#define RBF_NO_CLOAK 8              /* the Ilwrath's AI never cloaks
+                                     * (ilwrath.c ilwrath_intelligence:
+                                     * IN_ENCOUNTER and the state
+                                     * PROBE_ILWRATH_ENCOUNTER, the one
+                                     * the probe called: its cloak
+                                     * broken, ilwrathc.c)             */
 #define RBF_AUTO_STEPS 6000
 /* res_battle.over */
 #define RB_NONE     0               /* not fought yet                  */

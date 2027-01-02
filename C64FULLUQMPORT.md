@@ -1497,6 +1497,16 @@ reductions and how it is checked.
     in the port); in campaign builds its parts that last are spared
     (UQM's laser does 1 point of damage, which the body and gate
     ignore). MELEE64's overlay is as it was.
+  - *The Ilwrath the probe called (2027-01-02, the user's find):* UQM's
+    `ilwrath_intelligence` never cloaks IN_ENCOUNTER while
+    `PROBE_ILWRATH_ENCOUNTER` is set (the Commander's "here come the
+    Ilwrath": their cloak broken, as they say). BATTLE has no game
+    state, so COMM's `to_battle` passes it as `RBF_NO_CLOAK` in
+    `res_battle.flags` (every campaign battle through COMM is UQM's
+    IN_ENCOUNTER but the last one), and the race overlay reads it
+    (`UQM_CAMP` only: MELEE64's and disk 2's overlays unchanged).
+    `vicecamp.py --flee` hands it over and checks that the Ilwrath never
+    cloaks.
   - Checked: `make vice-camp` (`vicecamp.py --flee`: the warp in, each
     frame's colour of the flee against the table, the warp out, the
     ship gone; shots `SHOT_flee_*.png`) and `make vice-melee` (both
