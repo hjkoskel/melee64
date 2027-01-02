@@ -12,7 +12,8 @@ usage: mklrep.py UQM_SRC_DIR UQM_CONTENT_DIR OUTDIR HEADER
              bank is (its load address, the data, the load address
              again).  A table is never split between banks.
     HEADER   (data/lrep64.h) each table's bank and offset there
-    credits  the credits (content/base/cutscene/credits/credits.txt) for
+    credits  the credits (content/base/cutscene/credits/credits.txt,
+             after the C64 port's own: PORT_CREDITS) for
              COMM's end (game/main_comm.c credits): its lines, each a
              colour byte (1 a heading, 0 the rest) and the text, centred
              (two columns: either side of the middle) in 40 columns, in
@@ -47,12 +48,24 @@ ASCII = {"\u00e4": "a", "\u00f6": "o", "\u00e5": "a", "\u00e9": "e",
          "\u00fc": "u", "\u00c4": "A", "\u00d6": "O"}
 
 
+# the C64 port's own, before UQM's (a heading, its line, a space)
+PORT_CREDITS = """#(C64 port)
+18 C
+The C64 port
+#(C64 port's authors)
+13 C
+Henri Koskela and Claude Code
+
+"""
+
+
 def credits(path):
-    """the credits' lines (see the top)"""
+    """the credits' lines (see the top); the C64 port's first"""
     out = bytearray()
     spec = None
     lines = 0
-    for line in open(path, encoding="utf-8"):
+    for line in PORT_CREDITS.split("\n")[:-1] + \
+            open(path, encoding="utf-8").read().split("\n"):
         line = line.rstrip("\r\n")
         if line.startswith("#("):
             spec = None

@@ -881,6 +881,7 @@ static ph_u8 title (void)
         center (6, "Star Control II", C_LTGREY);
         center (8, "for the Commodore 64", C_GREY);
         comm_rule (10);
+        center (20, "C64 port: Henri Koskela and Claude Code", C_GREY);
         sb_help ("Up/Down: choose   Fire: select", 0);
         sel = choose (item, 3, 13, sel);
         if (sel == 0)
@@ -1099,7 +1100,9 @@ static void edit_name (char *name, ph_u8 y)
     name_release ();
 }
 
-static char cap_item[30], ship_item[30];
+/* (the words, a name: SIS_NAME_SIZE with its NUL) */
+static char cap_item[sizeof "Captain: " - 1 + SIS_NAME_SIZE],
+            ship_item[sizeof "Ship: " - 1 + SIS_NAME_SIZE];
 
 static void name_item (char *it, const char *what, const char *name)
 {
